@@ -1,6 +1,6 @@
 -- id: X172
 -- titulo: 0452 (Ricardo, 30/11: "vamos precisar colocar em lista os dois blocos … Adicione filtros de data"): o painel da Fila Vero devolve as duas listas sem o corte de 50 e 30 e com os cliques de 60 dias; clique antigo vem com o contato por fora e o destino, para a tela não mandar chamar de novo
--- tipo: regra_nova
+-- tipo: atual
 select sim.como('servico');
 insert into sim.cw (conv, telefone, nome) values ('997201', '5531999720001', 'Ana X172');
 insert into public.fila_vero (nome, telefone, segmento, status, template, wamid, codigo)
