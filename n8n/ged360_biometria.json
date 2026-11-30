@@ -150,10 +150,10 @@
       "credentials": {
         "httpCustomAuth": {
           "id": "Gac1r8b9xdReUMtY",
-          "name": "GED360 (TT837722 · robô)"
+          "name": "GED360 (TT837725 · robô)"
         }
       },
-      "notes": "Usuário e senha vêm SÓ da credencial \"GED360 (TT837722 · robô)\" (Custom Auth, body). Login a cada rodada (a sessão cai em < 1 h).",
+      "notes": "Usuário e senha vêm SÓ da credencial \"GED360 (TT837725 · robô)\" (Custom Auth, body). Login a cada rodada (a sessão cai em < 1 h).",
       "notesInFlow": true
     },
     {

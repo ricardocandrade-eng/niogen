@@ -4,14 +4,14 @@
 #   login no GED360 / BrPronto (login TT837725 desde 30/11 — o mesmo das outras automações (Ricardo); era TT837722 até a senha cair em 27/11. Login dessa matrícula aberto no navegador derruba o robô: "não é permitido" sessão simultânea) → Relatório Detalhado em CSV (Data de Envio dos últimos 15 dias)
 #   → RPC ged360_registrar(p_linhas, p_erro) no Supabase Nio (tabela nio_biometria, casa pelo CPF, aplica o mapa).
 # Regra 5 (exceção do Ricardo, 10/11 12h39): só login + Relatório Detalhado (leitura/CSV). Nenhuma outra tela, nenhum envio de
-# link, nenhuma reanálise. Sem contornar bloqueio de IP. Senha SÓ na credencial do n8n "GED360 (TT837722 · robô)" (Custom Auth,
+# link, nenhuma reanálise. Sem contornar bloqueio de IP. Senha SÓ na credencial do n8n "GED360 (TT837725 · robô)" (Custom Auth,
 # o Ricardo grava). Nunca em arquivo, log, chat ou Supabase.
 # 10/11 ~14h40 (1ª rodada): o login do GED360 é AJAX (login.js) e manda os campos CODIFICADOS — prkUsuario = btoa(usuário) e
 # desSenha = btoa(encodeURIComponent(senha)); em texto puro a resposta é {"erro":"Falha ao tentar autenticar no sistema."}.
 # A credencial guarda os valores já codificados: {"body": {"dominio": "1", "prkUsuario": "VFQ4Mzc3MjU=" (TT837725), "desSenha": "<btoa(encodeURIComponent(senha))>"}}.
 # Falha (login, CSV, rede) → a RPC recebe p_erro e o Painel avisa depois de 2 rodadas seguidas. Nada de retry em laço.
 #
-# Credenciais (só nomes, nunca valores): "Supabase Nio (service role)", "GED360 (TT837722 · robô)". Chave da API do n8n: N8N_API_KEY_NIO.
+# Credenciais (só nomes, nunca valores): "Supabase Nio (service role)", "GED360 (TT837725 · robô)". Chave da API do n8n: N8N_API_KEY_NIO.
 #
 # Uso:
 #   python n8n/deploy_ged360_biometria.py teste_ip   # workflow temporário (webhook) faz GET no login do GED360 a partir da VPS e diz o HTTP; apaga depois
@@ -44,7 +44,7 @@ REPO = os.path.dirname(AQUI)
 EXPORT = os.path.join(AQUI, 'ged360_biometria.json')
 WF_NOME = 'nio_ged360_biometria'
 ID_KEY = 'ged360_biometria_workflow_id'
-CRED_GED = 'GED360 (TT837722 · robô)'
+CRED_GED = 'GED360 (TT837725 · robô)'
 BASE = 'https://ged360.niointernet.com.br/brprontopdv'
 LOGIN_PAGINA = f'{BASE}/autenticacao/index'
 LOGIN_POST = f'{BASE}/autenticacao/autenticar-usuario'
@@ -204,7 +204,7 @@ def build(ids, agora_path=None):
         'sendBody': True, 'contentType': 'form-urlencoded',
         'bodyParameters': {'parameters': [{'name': 'dominio', 'value': '1'}, {'name': 'redirect', 'value': ''}]},
         'options': full}, 660, 0, credentials=ged_cred,
-        notes='Usuário e senha vêm SÓ da credencial "GED360 (TT837722 · robô)" (Custom Auth, body). Login a cada rodada (a sessão cai em < 1 h).',
+        notes='Usuário e senha vêm SÓ da credencial "GED360 (TT837725 · robô)" (Custom Auth, body). Login a cada rodada (a sessão cai em < 1 h).',
         notesInFlow=True)
     add('5 · Datas e cookie', 'n8n-nodes-base.code', 2, {'jsCode': DATAS_JS}, 880, 0)
     js6 = EXPORTAR_JS.replace('__UA__', UA).replace('__REL__', RELATORIO).replace('__LOGOUT__', LOGOUT).replace('__BASE__', BASE)
@@ -333,7 +333,7 @@ def cmd_estrutura():
 def cmd_ativar():
     ids = dm.ler_ids()
     if not ids.get('credenciais', {}).get('ged360'):
-        raise SystemExit('credencial "GED360 (TT837722 · robô)" ainda não registrada em mari_ids.json (credenciais.ged360) — nada ligado.')
+        raise SystemExit('credencial "GED360 (TT837725 · robô)" ainda não registrada em mari_ids.json (credenciais.ged360) — nada ligado.')
     dm.api('POST', f'/workflows/{ids[ID_KEY]}/activate')
     print('ligado:', dm.api('GET', f'/workflows/{ids[ID_KEY]}').get('active'))
     cmd_exportar()
