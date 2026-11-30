@@ -3548,6 +3548,7 @@ Registrar?`)) return;
   // 0210 (15/11, caso Grace): crédito negado no CPF de quem conversa → o pedido sai no CPF de um parente. O titular vira o nome/CPF
   // da venda (o que a Nio registra: biometria, OS e comissão casam pelo CPF) e quem conversa fica como contato.
   async function trocarTitular() {
+    if (d && d.soConversa) { trocarTitularLead(); return; }   // 0451 (L-596): lead sem venda
     if (!d || d.soConversa || !d.v || !ehBO()) return;
     const v = d.v;
     const quem = esc(NG.primeiroNome(v.contato_nome || v.cliente_nome));
@@ -3567,6 +3568,32 @@ Registrar?`)) return;
     NG.toast('Titular trocado · o GED360 casa a biometria dele pelo CPF', 'ok');
     NG.limparCache();
     await recarregar();
+  }
+  // 30/11 (0451, caso L-596 — Ricardo: "preciso trocar o titular, mas não encontro esse botão na ficha"): lead sem venda, crédito
+  // negado no CPF de quem conversa e o de um parente aprovado. Vira venda e troca o titular num passo só (lead_trocar_titular).
+  async function trocarTitularLead() {
+    if (!d || !d.soConversa || !d.conversaId || !ehBO()) return;
+    const x = (d.conv && d.conv.dados) || {};
+    const quem = esc(NG.primeiroNome(x.nome || (d.conv && d.conv.nome_contato) || 'o cliente'));
+    const fd = await NG.modal(`<h3>Trocar o titular</h3>
+      <p>Use quando o crédito foi negado no CPF de ${quem} e o pedido vai sair no CPF de um parente. Este lead <b>vira venda</b> já no nome do novo titular; ${quem} fica como contato e a biometria é do <b>novo titular</b>.</p>
+      <p class="nota-campo">Antes, consulte o crédito no CPF do novo titular (portal ou extensão): sem crédito aprovado nele não há venda para abrir.</p>
+      <label class="campo">Nome completo do titular (como saiu na Receita)<input name="nome" required minlength="5" autocomplete="off"></label>
+      <label class="campo">CPF do titular<input name="cpf" required inputmode="numeric" autocomplete="off"></label>
+      <label class="campo">Parentesco com ${quem}<input name="relacao" required list="f-rel-l" placeholder="ex.: filha" autocomplete="off"></label>
+      <datalist id="f-rel-l"><option value="pai"><option value="mãe"><option value="filho(a)"><option value="cônjuge"><option value="irmão(ã)"><option value="avô/avó"><option value="outro parente"></datalist>
+      <label class="campo">Crédito no CPF do titular<select name="credito" required><option value="aprovado">aprovado</option><option value="so_cartao">aprovado só no cartão</option></select></label>
+      <label class="campo">Observação (opcional)<input name="motivo" maxlength="200" placeholder="ex.: crédito negado no CPF dela" autocomplete="off"></label>`);
+    if (!fd) return;
+    const { data, error } = await NG.sb.rpc('lead_trocar_titular', { p_conversa: d.conversaId, p_nome: String(fd.get('nome') || ''), p_cpf: String(fd.get('cpf') || ''),
+      p_relacao: String(fd.get('relacao') || ''), p_motivo: String(fd.get('motivo') || '') || null, p_credito: String(fd.get('credito') || '') || null });
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+    NG.toast('Venda aberta no nome do novo titular · grave o nº do pedido / OS', 'ok');
+    feitoUltimo = { resumo: '✓ venda aberta · titular trocado' };
+    formAtivo = null;
+    NG.limparCache();
+    await recarregar();   // a conversa virou venda: recarregar abre a ficha da venda
+    avisarOuvintes(data);
   }
   async function gravarInteresse() {
     if (!d || d.soConversa || !d.v || !ehBO()) return;
@@ -3664,7 +3691,9 @@ Registrar?`)) return;
       const cc = d.conv || {};
       const gravado = (cc.credito_resultado && cc.credito_endereco !== 'padrao') || (oc && oc.gravado);
       if (gravado) {
-        return `<details class="fc-corrigir"><summary class="btn btn-sm">Corrigir</summary><div class="fc-op-bts"><span class="nota-campo">Já gravado sozinho. Corrija só se o portal mostrou outro resultado — o cliente é avisado do novo.</span>${bt('aprovado_todas', 'Aprovado')}${bt('aprovado_cartao', 'Só cartão')}${bt('pendente', 'Pendente')}${bt('negado', 'Negado')}</div></details>`;
+        const outroCpf = /^negado/.test(String(cc.credito_resultado || '')) && !(d.lead && d.lead.destino && d.lead.destino !== 'em_andamento')
+          ? '<div class="fc-op-bts"><button type="button" class="btn btn-sm" data-f="trocar-titular">Trocar o titular (outro CPF)</button><span class="nota-campo">crédito aprovado no CPF de um parente? o lead vira venda no nome dele</span></div>' : '';
+        return `${outroCpf}<details class="fc-corrigir"><summary class="btn btn-sm">Corrigir</summary><div class="fc-op-bts"><span class="nota-campo">Já gravado sozinho. Corrija só se o portal mostrou outro resultado — o cliente é avisado do novo.</span>${bt('aprovado_todas', 'Aprovado')}${bt('aprovado_cartao', 'Só cartão')}${bt('pendente', 'Pendente')}${bt('negado', 'Negado')}</div></details>`;
       }
       if (oc && oc.estado === 'pronto' && ['pedido_em_andamento', 'pedido_endereco', 'negado_antifraude'].includes((oc.s || {}).resultado)) return '';
     }
@@ -3998,7 +4027,8 @@ Registrar?`)) return;
     const btInd = ehBO() && d && d.conversaId ? `<button type="button" class="fc-mitem" data-f="fc-indicado-por" title="Este cliente veio por indicação? Registre quem indicou (nº do lead ou WhatsApp). Antes de gravar, a tela mostra o que vai acontecer. Se ele instalar, entra o Pix de quem indicou em Pagamentos › Indicações.">🤝 ${fc.ind && fc.ind.por && fc.ind.por.indicador_nome ? 'Trocar quem indicou…' : 'Indicado por…'}</button>` : '';
     // 16/11 (0236): lead sem venda, em andamento → "Virar venda" (pedido aberto pelo time no portal)
     const btVirar = d && d.soConversa && ehBO() && !(d.lead && d.lead.destino && d.lead.destino !== 'em_andamento')
-      ? '<button type="button" class="fc-mitem fc-mi-ok" data-f="virar-venda" title="Lead conduzido pelo time: abre a venda para gravar o nº do pedido / OS e a agenda">Virar venda</button>' : '';
+      ? '<button type="button" class="fc-mitem fc-mi-ok" data-f="virar-venda" title="Lead conduzido pelo time: abre a venda para gravar o nº do pedido / OS e a agenda">Virar venda</button>'
+        + '<button type="button" class="fc-mitem" data-f="trocar-titular" title="Crédito negado e o pedido vai sair no CPF de um parente: vira venda já no nome do novo titular (0451)">Trocar o titular (vira venda)</button>' : '';
     const menuT = menu.replace('<!--MENU-AG-->', `<div class="fc-mlab">Agir</div><!--AG-ITENS-->${btNada}${btRet}${btInd}${btReabrir}${btVirar}${extraM}${btSaida}`);
     return `<header class="fc-top">
       <button type="button" class="btn" data-f="fc-voltar" title="${naFila ? 'Volta para a fila (Esc)' : 'Fecha a ficha (Esc)'}">${IC.voltar}${naFila ? 'Fila' : 'Voltar'}</button>
