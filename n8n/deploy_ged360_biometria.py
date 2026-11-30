@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # NIOGEN | n8n/deploy_ged360_biometria.py | 10/11/2026 — Claude Code (docs/Prompt_status_portal_extensao_101126_1106.md, parte A2)
 # Workflow n8n "nio_ged360_biometria": a cada 5 min, 24 h (era 15 até 22/11/2026 — Ricardo: "Sim, 5 min", caso L-219), todos os dias (fuso de São Paulo):
-#   login no GED360 / BrPronto (login TT837722 — usuário próprio do robô (Ricardo, 10/11 15h)) → Relatório Detalhado em CSV (Data de Envio dos últimos 15 dias)
+#   login no GED360 / BrPronto (login TT837725 desde 30/11 — o mesmo das outras automações (Ricardo); era TT837722 até a senha cair em 27/11. Login dessa matrícula aberto no navegador derruba o robô: "não é permitido" sessão simultânea) → Relatório Detalhado em CSV (Data de Envio dos últimos 15 dias)
 #   → RPC ged360_registrar(p_linhas, p_erro) no Supabase Nio (tabela nio_biometria, casa pelo CPF, aplica o mapa).
 # Regra 5 (exceção do Ricardo, 10/11 12h39): só login + Relatório Detalhado (leitura/CSV). Nenhuma outra tela, nenhum envio de
 # link, nenhuma reanálise. Sem contornar bloqueio de IP. Senha SÓ na credencial do n8n "GED360 (TT837722 · robô)" (Custom Auth,
 # o Ricardo grava). Nunca em arquivo, log, chat ou Supabase.
 # 10/11 ~14h40 (1ª rodada): o login do GED360 é AJAX (login.js) e manda os campos CODIFICADOS — prkUsuario = btoa(usuário) e
 # desSenha = btoa(encodeURIComponent(senha)); em texto puro a resposta é {"erro":"Falha ao tentar autenticar no sistema."}.
-# A credencial guarda os valores já codificados: {"body": {"dominio": "1", "prkUsuario": "VFQ4Mzc3MjI=", "desSenha": "<btoa(encodeURIComponent(senha))>"}}.
+# A credencial guarda os valores já codificados: {"body": {"dominio": "1", "prkUsuario": "VFQ4Mzc3MjU=" (TT837725), "desSenha": "<btoa(encodeURIComponent(senha))>"}}.
 # Falha (login, CSV, rede) → a RPC recebe p_erro e o Painel avisa depois de 2 rodadas seguidas. Nada de retry em laço.
 #
 # Credenciais (só nomes, nunca valores): "Supabase Nio (service role)", "GED360 (TT837722 · robô)". Chave da API do n8n: N8N_API_KEY_NIO.
