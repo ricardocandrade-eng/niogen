@@ -17,6 +17,7 @@ select public.backoffice_momento(sim.venda(:'c'), 'biometria', '{"resultado":"va
 select public.backoffice_momento(sim.venda(:'c'), 'os_agendar', jsonb_build_object('os', '94' || sim._conv(:'c'), 'dia', (current_date + 4)::text, 'periodo', '08:00', 'forma', 'boleto'));
 select sim.confere('o aviso do botão sai em nome da pessoa, não da Mari',
   exists (select 1 from public.chatwoot_acoes a where a.conversa_id = :'c' and a.tipo = 'mensagem')
-  and not exists (select 1 from public.chatwoot_acoes a where a.conversa_id = :'c' and a.tipo = 'mensagem' and coalesce(a.payload ->> 'como', '') <> 'humano'),
+  and not exists (select 1 from public.chatwoot_acoes a where a.conversa_id = :'c' and a.tipo = 'mensagem' and coalesce(a.payload ->> 'como', '') <> 'humano'
+                    and a.momento <> 'alerta_golpe'),   -- 0447: o alerta de golpe do handoff saiu antes, quando a Mari passou a venda (sem pessoa ainda)
   (select coalesce(string_agg(coalesce(a.payload ->> 'rotulo', '?') || '=' || coalesce(a.payload ->> 'como', 'mari'), ', '), 'nenhuma mensagem') from public.chatwoot_acoes a where a.conversa_id = :'c' and a.tipo = 'mensagem'));
 select sim.fila_rodar();

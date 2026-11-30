@@ -20,14 +20,18 @@ select count(*) as na2 from public.chatwoot_acoes where conversa_id = :'a' and t
    and status in ('pendente', 'executando', 'feita') \gset
 select sim.confere('o mesmo resultado de novo não repete o aviso', :na2 = 1, :'na2');
 
--- B) Mari atendendo, SÓ CARTÃO e o cliente escolheu boleto: cartão ou outra pessoa da casa como titular
+-- B) Mari atendendo, SÓ CARTÃO e o cliente escolheu boleto: avisa do cartão, sem falar de outro titular (0448, Ricardo 30/11: "não fale sobre outro cartão até o cliente se manifestar")
 select sim.lead_pronto('Bia X54') as b \gset
 select sim._servico();
 select public.mari_credito_gravar(:'b', '{"resultado": "aprovado_cartao", "formas_liberadas": ["CREDITO"]}'::jsonb);
 select sim.fila_rodar();
-select sim.confere('só cartão: saiu o aviso do cartão com o outro titular',
+select sim.confere('só cartão: saiu o aviso do cartão, sem falar de outro titular nem de outra pessoa da casa',
   exists (select 1 from public.chatwoot_acoes where conversa_id = :'b' and tipo = 'mensagem' and payload ->> 'texto_chave' = 'bo_credito_cartao'
-           and status in ('pendente', 'executando', 'feita') and payload ->> 'content' like '%titular%'), null);
+           and status in ('pendente', 'executando', 'feita') and payload ->> 'content' like '%aprovado para pagamento no cartão de crédito%'
+           and payload ->> 'content' not ilike '%titular%' and payload ->> 'content' not ilike '%outra pessoa%'),
+  (select string_agg(payload ->> 'content', ' | ') from public.chatwoot_acoes where conversa_id = :'b' and payload ->> 'texto_chave' = 'bo_credito_cartao'));
+select sim.confere('só cartão: a nota ao time não diz que o outro titular foi oferecido',
+  not exists (select 1 from public.chatwoot_acoes where conversa_id = :'b' and tipo = 'nota' and payload ->> 'content' ilike '%ofereceu cartão ou outra pessoa%'), null);
 select sim.confere('só cartão: a Mari não repete (credito_cartao_avisado)', ((select dados from public.mari_conversas where id = :'b') ->> 'credito_cartao_avisado') = 'true', null);
 
 -- C) Mari atendendo, APROVADO PARCIAL sem a forma escolhida (boleto): pede uma das liberadas

@@ -304,6 +304,11 @@ begin
                                                                               when 'humano' then array['handoff', 'handoff-humano']
                                                                               else array['handoff'] end)));
   if tipo in ('venda', 'humano') then perform sim.cw_mudar(v_conv, '{"time":"backoffice"}'); end if;
+  -- 0447: o alerta de golpe do handoff entra na fila com 1 min de espera (sai depois da despedida da Mari). No simulador esse
+  -- minuto já passou quando a fila roda: a ordem recua 2 min (a diferença entre criada e executar continua sendo a espera).
+  update public.chatwoot_acoes set criada_em = criada_em - interval '2 minutes', executar_apos = executar_apos - interval '2 minutes'
+   where conversa_id = p_conversa and status = 'pendente' and momento = 'alerta_golpe' and payload ->> 'texto_chave' = 'bo_alerta_golpe'
+     and executar_apos > now();
   return r;
 end $$;
 
