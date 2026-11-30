@@ -73,6 +73,10 @@
   const opcL = (q) => Promise.resolve(q).then((x) => (x.error ? null : (x.data || [])[0] || null), () => null);
   const ouvintes = [];
   const ehBO = () => ['admin', 'backoffice'].includes((NG.usuario || {}).perfil);
+  // 0449 (L-82, 30/11): depois da OS, nome e CPF do titular só mudam por "Trocar o titular" (venda_trocar_titular: titular anterior,
+  // contato, evento, biometria do CPF antigo solta). O "Editar" gravava direto e deixava a conversa e a extensão no nome antigo.
+  const titularTravado = (v) => !!(v && String(v.nio_os || v.nio_pedido || '').trim());
+  const MSG_TITULAR = 'Depois da OS, nome e CPF do titular mudam só pelo botão "Trocar o titular" (bloco Cliente e contato).';
 
   // ---------- formatação local ----------
   const fmtTel = (t) => {
@@ -836,7 +840,8 @@
     if (!ehBO()) return null;
     const lead = () => !!(d && d.soConversa);
     return {
-      campos: lead() ? ['nome', 'cpf', 'email', 'cep', 'rua', 'numero', 'complemento', 'referencia'] : ['nome', 'cpf', 'email', 'rua', 'numero', 'complemento', 'referencia'],
+      campos: lead() ? ['nome', 'cpf', 'email', 'cep', 'rua', 'numero', 'complemento', 'referencia']
+        : ['nome', 'cpf', 'email', 'rua', 'numero', 'complemento', 'referencia'].filter((k) => !(titularTravado(d && d.v) && (k === 'nome' || k === 'cpf'))),
       atual() {
         if (!d) return {};
         if (lead()) {
@@ -865,6 +870,7 @@
           avisarOuvintes(data);
           return true;
         }
+        if ((campo === 'nome' || campo === 'cpf') && titularTravado(d.v)) { NG.toast(MSG_TITULAR, 'bad'); return false; }   // 0449
         const COL = { nome: 'cliente_nome', cpf: 'cliente_cpf_cnpj', email: 'cliente_email', rua: 'logradouro', numero: 'numero', complemento: 'complemento', referencia: 'ponto_referencia' };
         const up = { [COL[campo]]: campo === 'cpf' ? NG.soDigitos(valor) : valor };
         if (campo === 'cpf') up.trava_cpf_valido = true;
@@ -1107,9 +1113,10 @@
       return ok;
     },
     async ed_cliente(fd) {
-      const nome = String(fd.get('nome') || '').trim();
+      const trava = titularTravado(d.v);   // 0449: depois da OS o formulário não troca nome nem CPF (vão pelo Trocar o titular)
+      const nome = trava ? String(d.v.cliente_nome || '').trim() : String(fd.get('nome') || '').trim();
       if (!nome) { NG.toast('O nome do cliente é obrigatório.', 'bad'); return false; }
-      const doc = NG.soDigitos(fd.get('doc'));
+      const doc = trava ? NG.soDigitos(d.v.cliente_cpf_cnpj) : NG.soDigitos(fd.get('doc'));
       if (doc && !NG.documentoValido(doc)) { NG.toast('CPF/CNPJ inválido (dígito não confere).', 'bad'); return false; }
       return gravar({
         cliente_nome: nome, cliente_cpf_cnpj: doc || null, trava_cpf_valido: NG.documentoValido(doc),
@@ -2111,13 +2118,16 @@
           ${linha('WhatsApp', esc(fmtTel(v.cliente_whatsapp)))}
           ${linha('E-mail', esc(v.cliente_email || '—'))}
           ${linha('Segmento', esc(SEGMENTOS[v.segmento] || '—'))}
-          ${linha('Contato confirmado', v.trava_contato_confirmado === true ? '<span class="ok-txt">sim ✓</span>' : v.trava_contato_confirmado === false ? '<span class="bad-txt">não</span>' : 'não verificado')}`,
+          ${linha('Contato confirmado', v.trava_contato_confirmado === true ? '<span class="ok-txt">sim ✓</span>' : v.trava_contato_confirmado === false ? '<span class="bad-txt">não</span>' : 'não verificado')}
+          ${v.contato_nome ? linha('Conversa com', `${esc(v.contato_nome)}${v.contato_relacao ? ` (${esc(v.contato_relacao)})` : ''}`) : ''}
+          ${ehBO() && v.status !== 'saida' && !v.instalado_em ? '<div class="fc-op-bts"><button type="button" class="btn btn-sm" data-f="trocar-titular">Trocar o titular</button></div>' : ''}`,
         editar: () => `<form class="f-formulario" data-form="ed_cliente" novalidate>
-          <label class="campo">Nome<input type="text" name="nome" value="${esc(v.cliente_nome || '')}" required></label>
-          <div class="grade2"><label class="campo">CPF / CNPJ<input type="text" name="doc" inputmode="numeric" value="${esc(fmtDoc(v.cliente_cpf_cnpj) === '—' ? '' : fmtDoc(v.cliente_cpf_cnpj))}"></label>
+          <label class="campo">Nome<input type="text" name="nome" value="${esc(v.cliente_nome || '')}" required${titularTravado(v) ? ' readonly' : ''}></label>
+          <div class="grade2"><label class="campo">CPF / CNPJ<input type="text" name="doc" inputmode="numeric" value="${esc(fmtDoc(v.cliente_cpf_cnpj) === '—' ? '' : fmtDoc(v.cliente_cpf_cnpj))}"${titularTravado(v) ? ' readonly' : ''}></label>
           <label class="campo">WhatsApp<input type="tel" name="whatsapp" value="${esc(v.cliente_whatsapp ? fmtTel(v.cliente_whatsapp) : '')}"></label></div>
           <label class="campo">E-mail<input type="email" name="email" value="${esc(v.cliente_email || '')}"></label>
           <label class="check"><input type="checkbox" name="contato_ok" ${v.trava_contato_confirmado ? 'checked' : ''}> Endereço e telefone confirmados com o cliente</label>
+          ${titularTravado(v) ? `<span class="nota-campo">${esc(MSG_TITULAR)}</span>` : ''}
           <span class="nota-campo">O segmento (PF/MEI/NMEI) muda o plano e a comissão: não se edita aqui.</span>
           ${acoesForm('Salvar')}</form>`,
       },
@@ -3543,6 +3553,7 @@ Registrar?`)) return;
     const quem = esc(NG.primeiroNome(v.contato_nome || v.cliente_nome));
     const fd = await NG.modal(`<h3>Trocar o titular</h3>
       <p>Use quando o pedido sai no CPF de outra pessoa (crédito negado no CPF de quem conversa). ${quem} continua como contato; a biometria é do <b>novo titular</b>.</p>
+      ${titularTravado(v) ? `<p>A OS <b>${esc(v.nio_os || v.nio_pedido)}</b> não foi pra frente (Draft, Aguardando Pagamento ou Cancelada). Depois de trocar, emita o pedido no CPF novo e grave a OS nova no botão <b>Reemitir pedido (OS nova)</b>, no bloco da OS.</p>` : ''}
       <label class="campo">Nome completo do titular (como saiu na Receita)<input name="nome" required minlength="5" autocomplete="off"></label>
       <label class="campo">CPF do titular<input name="cpf" required inputmode="numeric" autocomplete="off"></label>
       <label class="campo">Parentesco com ${quem}<input name="relacao" required list="f-rel" placeholder="ex.: filho" autocomplete="off"></label>

@@ -1,4 +1,6 @@
 /* NIOGEN | extensao/panel.js | 06/11/2026 — Claude Code (prompt 28) · rev. 08/11/2026 (rolagem + conversas da Mari)
+ * rev. 30/11 (0.12.2 — caso L-82): venda aberta mostra o titular gravado no banco (antes ficava o nome de quem conversa); na lista
+ *   de conversas, titular diferente de quem fala aparece em "titular da venda: …" e entra na busca.
  * rev. 22/11 (0356, 0.11.0): o que está no portal completa também a VENDA aberta no painel (venda_dados_do_portal: só o que está
  *   vazio, só antes da OS) — a venda agora nasce sozinha no crédito aprovado, sem plano e com nome provisório.
  * rev. 22/11 (0353, 0.10.0 — caso L-219): lead SEM venda aberto no painel — (1) o que o humano digita/escolhe no pedido do portal
@@ -54,7 +56,7 @@
     resumo: 'resumo', handoff: 'handoff', retomada: 'retomada' };
   const COLS_CONV = 'id,telefone,nome_contato,status,etapa,cep,numero,complemento,endereco_cep,cidade,uf,plano_escolhido,forma_pagamento,'
     + 'visita_preferencia,instalacao_preferencia,dados,venda_id,chatwoot_conversation_id,chatwoot_status,handoff_motivo,updated_at,ultima_msg_lead_at,'
-    + 'venda:vendas(status,nio_pedido)';
+    + 'venda:vendas(status,nio_pedido,cliente_nome)';
 
   // 0.5.0 — endereço do NIOGEN para "Abrir a ficha" (config.js pode sobrescrever com NIOGEN_URL; regra 15: nada fixo só no código)
   const NIOGEN_URL = String(CFG.NIOGEN_URL || 'https://niogen.dharmatelecom.com.br').replace(/\/+$/, '');
@@ -365,6 +367,9 @@
   // mesmo filtro do mari.html: tira o bloco [HANDOFF] e os marcadores internos da Mari
   const limpa = (t) => String(t || '').replace(/\[HANDOFF\][\s\S]*?(\[\/HANDOFF\]|$)/gi, '').replace(/\[[A-Z_]{3,}(?::[^\]]*)?\]/g, '').trim();
   const nomeConversa = (c) => (c.dados && c.dados.nome) || c.nome_contato || fmtCel(c.telefone) || '—';
+  // 0.12.2 (L-82, 30/11): o titular da venda pode ser outra pessoa (parente) — a conversa segue no nome de quem fala, a venda no do titular.
+  const titularDiferente = (c) => { const t = String((c && c.venda && c.venda.cliente_nome) || '').trim();
+    return t && semAcento(t).toLowerCase() !== semAcento(nomeConversa(c)).toLowerCase() ? t : null; };
   const FORMAS = { boleto: ['Boleto', ['boleto', 'boleto bancario']], cartao: ['Cartão', ['cartao de credito', 'cartao', 'credito']], dacc: ['DACC (débito em conta)', ['debito em conta', 'debito automatico', 'dacc']] };
 
   // ------------------------------------------------------------------ o que cada etapa mostra e o que a extensão escreve
@@ -572,7 +577,7 @@
     try {
       const d = await rpc('dados_portal', { p_venda_id: item.venda_id });
       if (!d) throw new Error('Não achei essa venda (ou você não tem acesso).');
-      S.venda = item; S.dados = d; S.matricula = ''; S.pedido = ''; S.os = '';
+      S.venda = { ...item, cliente_nome: (d.cliente && d.cliente.nome) || item.cliente_nome }; S.dados = d; S.matricula = ''; S.pedido = ''; S.os = '';
       await Promise.all([carregaJornada(), carregaPorta()]);
       // 0102 (trava B1): avisos de possível duplicado (⚠️ ↩️ 🏠 📱) da ficha única — com aviso, o Gravar pede a conferência.
       S.selos = []; S.conferiRecompra = false;
@@ -1024,7 +1029,7 @@
   function telaConversas() {
     if (!podeVerConversas()) return h('p', { class: 'sub' }, 'As conversas da Mari aparecem só para admin e backoffice.');
     const b = semAcento(S.busca).trim(), bDig = so(S.busca);
-    const lista = (S.convs || []).filter((c) => !b || semAcento([nomeConversa(c), c.cidade, c.endereco_cep && c.endereco_cep.bairro].join(' ')).includes(b)
+    const lista = (S.convs || []).filter((c) => !b || semAcento([nomeConversa(c), titularDiferente(c), c.cidade, c.endereco_cep && c.endereco_cep.bairro].join(' ')).includes(b)
       || (bDig.length >= 3 && so(c.telefone).includes(bDig)));
     const itens = lista.map((c) => {
       const d = c.dados || {}, ec = c.endereco_cep || {};
@@ -1032,6 +1037,7 @@
       return h('div', { class: 'item item-duplo' },
         h('button', { class: 'item-corpo', type: 'button', onclick: () => abreConversa(c) },
         h('b', {}, nomeConversa(c)),
+        titularDiferente(c) ? h('span', { class: 'meta' }, `titular da venda: ${titularDiferente(c)}`) : null,
         h('span', { class: 'meta' }, [ec.bairro, c.cidade].filter(Boolean).join(' · ') || 'sem endereço ainda'),
         h('span', { class: 'meta' }, `Mari: ${ETAPA_MARI[c.etapa] || c.etapa}${c.status === 'handoff_realizado' ? ' · com o time' : ''} · ${ha(c.ultima_msg_lead_at || c.updated_at)}`),
         h('span', {},
