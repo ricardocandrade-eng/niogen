@@ -3,7 +3,10 @@
      Tela Fila Vero — resultado primeiro: base · aptos · enviados hoje/total · cliques e respostas por template e por faixa ·
      qualificados · pedidos · instaladas e R$ de comissão com origem Fila Vero · qualidade do número · ritmo de hoje, próximo degrau
      e o motivo · "clicou e não falou com a Mari há 2 h" (para chamar) · Ligar/Pausar (RPC fila_vero_ligar, só admin).
-     Dados numa chamada só: RPC fila_vero_painel() (regra 19). Admin e backoffice; o vendedor não vê. -->
+     Dados numa chamada só: RPC fila_vero_painel() (regra 19). Admin e backoffice; o vendedor não vê.
+     rev. 30/11/2026 — Claude Code (Fable 5.2), pedido do Ricardo ("vamos precisar colocar em lista os dois blocos … Adicione filtros
+     de data"): "Falaram com a Mari" e "Clicou na oferta" viram lista (uma linha por lead, rolagem própria) com um filtro de período
+     só para as duas (padrão: últimos 7 dias; filtra na tela o que a RPC já trouxe — nenhuma chamada a mais). -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -54,10 +57,27 @@
   .fv-trat.ok { color: var(--ok-fg); }
   .fv-trat.ruim { color: var(--bad-fg); }
   .fv-vazio { font-size: 13px; color: var(--muted); }
+  .fv-col { display: flex; flex-direction: column; gap: 12px; }
+  .fv-filtro { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .fv-filtro[hidden] { display: none; }
+  .fv-filtro b { font-weight: 600; }
+  .fv-filtro .res { color: var(--muted); font-size: 12.5px; }
+  .fv-rola.alta { max-height: 440px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .fv-l { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .fv-l th, .fv-l td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; vertical-align: baseline; }
+  .fv-l tbody tr:last-child td { border-bottom: 0; }
+  .fv-l th { position: sticky; top: 0; z-index: 1; background: var(--surface); font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; box-shadow: 0 1px 0 var(--border); }
+  .fv-l td.q { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+  .fv-l td.num { font-family: var(--mono); font-size: 12.5px; }
+  .fv-l td small { color: var(--muted); font-size: 11.5px; margin-left: 6px; }
+  .fv-l td.ac { text-align: right; }
+  .fv-l tbody tr:hover td { background: var(--surface-2); }
+  .fv-l .fv-trat { font-weight: 600; }
+  .fv-bloco .tot small { font-weight: 400; color: var(--muted); }
   .fv-hist { font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
   @media (max-width: 1300px) { .fv-duas { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 1100px) { .fv-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-  @media (max-width: 760px) { .fv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fv-duas { grid-template-columns: minmax(0, 1fr); } .fv-t { font-size: 12px; } }
+  @media (max-width: 760px) { .fv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fv-duas { grid-template-columns: minmax(0, 1fr); } .fv-t { font-size: 12px; } .fv-l { font-size: 12.5px; } .fv-l th, .fv-l td { padding: 7px 8px; } .fv-rola.alta { max-height: 380px; } }
 </style>
 </head>
 <body>
@@ -72,7 +92,7 @@
       <div class="cab-acoes" id="cab-acoes"></div>
     </header>
     <section class="fv-kpis" id="kpis" aria-label="Resultado da Fila Vero"></section>
-    <div id="corpo"><div class="fv-vazio">Carregando…</div></div>
+    <div id="corpo"></div>
     <div class="apagado" id="rodape" style="font-size:12px"></div>
   </main>
 </div>
@@ -93,11 +113,83 @@
   const ST = { novo: 'Novo (sem filtro)', apto: 'Apto', enviado: 'Enviado', respondeu: 'Falou com a Mari', ja_cliente_nio: 'Já cliente Nio',
                sem_cobertura: 'Sem cobertura', opt_out: 'Saiu (opt-out)', encerrado: 'Encerrado (2 toques)', erro: 'Erro de envio' };
   const ERRO = { 131026: 'sem WhatsApp', 131049: 'limite de marketing da Meta', 130472: 'experimento da Meta', 131050: 'recusa marketing' };
+  const ETAPA = { respondeu: 'respondeu', cep: 'mandou o CEP', area_ok: 'área ok', viavel: 'viável', viu_planos: 'viu os planos',
+                  qualificada: 'qualificado', pedido: 'pedido', biometria: 'biometria', agendada: 'agendada', instalada: 'instalada' };
+
+  // A tela em três partes: o disparo (em cima), as duas listas com o filtro de período delas, e o resto. O filtro fica fora do
+  // que é redesenhado a cada leitura, para a escolha do período não se perder na atualização de 2 em 2 minutos.
+  corpo.innerHTML = `<div class="fv-col">
+      <div id="c-topo"><div class="fv-vazio">Carregando…</div></div>
+      <div class="fv-filtro" id="c-filtro" hidden><b>Período das duas listas</b><span id="f-periodo"></span><span class="res" id="f-res"></span></div>
+      <div class="fv-col" id="c-listas"></div>
+      <div class="fv-col" id="c-resto"></div>
+    </div>`;
+  const $ = (id) => document.getElementById(id);
+  let P = null;   // última leitura do painel
+  const per = NG.filtroPeriodo($('f-periodo'), { padrao: '7', aoMudar: () => listas() });
+  const quando = (v) => `${esc(NG.fmtDataHora(v))}<small>há ${esc(NG.haQuanto(v))}</small>`;
+
+  // ---- as duas listas, filtradas pelo período (na tela: a RPC já trouxe as linhas)
+  function listas() {
+    if (!P) return;
+    const pr = per.valor();
+    const guardada = [...document.querySelectorAll('#c-listas .fv-rola')].map((e) => e.scrollTop);
+    const conta = (vis, tudo) => (vis === tudo ? n(tudo) : `${n(vis)} <small>de ${n(tudo)}</small>`);
+
+    // falaram com a Mari (0243) — data = quando falou
+    const nmT = P.na_mari_lista || [];
+    const nm = nmT.filter((c) => NG.noPeriodo(c.em, pr));
+    const naMari = `
+      <section class="fv-bloco"><header><h2>Falaram com a Mari</h2><span class="tot">${conta(nm.length, nmT.length)}</span>
+        <span class="sub">Quem conversou com a Mari: mandou a mensagem do botão ou respondeu a Mari depois do clique. Aparecem na Live com o selo <b>Fila Vero</b>.</span></header>
+        ${nm.length ? `<div class="fv-rola alta"><table class="fv-l"><thead><tr><th>Quem</th><th>Falou em</th><th>Como chegou</th><th>Onde está</th><th>Mensagem</th><th>Lugar</th><th></th></tr></thead>
+          <tbody>${nm.map((c) => `<tr><td class="q">${esc(c.nome || 'Cliente')}</td><td class="num">${quando(c.em)}</td>
+            <td><span class="fv-trat ok">✓ ${esc(c.pelo_clique ? 'respondeu a Mari' : 'falou com a Mari')}</span></td>
+            <td>${esc(c.destino && c.destino !== 'em_andamento' ? c.destino.replace(/_/g, ' ') : (ETAPA[c.etapa] || c.etapa || '—'))}</td>
+            <td>${esc(NOME_TPL[c.template] || '—')}</td><td>${esc(c.lugar || '—')}</td>
+            <td class="ac"><a href="conversas.html#c=${esc(c.conversa_id)}">Abrir ↗</a></td></tr>`).join('')}</tbody></table></div>`
+          : `<div class="fv-vazio">${nmT.length ? 'Ninguém neste período.' : 'Ninguém ainda.'}</div>`}
+      </section>`;
+
+    // clicou e não falou (0284: a Mari chama sozinha 1 min depois do clique; cada linha diz como foi tratada) — data = quando clicou
+    const clT = P.clicou_sem_mari || [];
+    const cl = clT.filter((c) => NG.noPeriodo(c.clicou_em, pr));
+    const ca = P.clique_auto || {};
+    const tpl = ca.template === 'APPROVED';
+    const saiu = (c) => c.destino && c.destino !== 'em_andamento';
+    const trat = (c) => {
+      if (saiu(c)) return `<span class="fv-trat">saiu · ${esc(c.destino.replace(/_/g, ' '))}</span>`;
+      if (c.fora_em) return `<span class="fv-trat ok">✓ time chamou por fora há ${esc(NG.haQuanto(c.fora_em))} · esperando resposta</span>`;
+      if (c.mari_em) return `<span class="fv-trat ok">✓ Mari chamou há ${esc(NG.haQuanto(c.mari_em))} · esperando resposta</span>`;
+      if (c.erro && (c.tentativas || 0) >= 3) return `<span class="fv-trat ruim">✕ não consegui abrir a conversa — chame pelo WhatsApp</span>`;
+      if (!ca.ligado) return '<span class="fv-trat">automático desligado — chame pelo WhatsApp</span>';
+      if (!tpl) return `<span class="fv-trat">aguardando a Meta aprovar a mensagem da Mari${ca.template ? ` (${esc(ca.template)})` : ''}</span>`;
+      if (!c.liberado && Date.now() - new Date(c.clicou_em).getTime() > 24 * 3600e3) return '<span class="fv-trat">clicou há mais de 24 h — chame pelo WhatsApp</span>';
+      return '<span class="fv-trat">⏳ a Mari chama em até 2 min (no horário dela)</span>';
+    };
+    const clicou = `
+      <section class="fv-bloco"><header><h2>🔥 Clicou na oferta e não falou com a Mari</h2><span class="tot">${conta(cl.length, clT.length)}</span>
+        <span class="sub">Tocou em "Quero ver a oferta" e não mandou a mensagem. A Mari chama sozinha pelo WhatsApp dela 1 min depois do clique (1 vez) e a conversa entra na Live com o selo Fila Vero. Respondeu, sai daqui e vai para "Falaram com a Mari". A lista guarda os cliques dos últimos ${n(P.clicou_dias || 7)} dias.</span></header>
+        ${cl.length ? `<div class="fv-rola alta"><table class="fv-l"><thead><tr><th>Quem</th><th>Clicou em</th><th>Situação</th><th>Telefone</th><th>Mensagem</th><th>Lugar</th><th></th></tr></thead>
+          <tbody>${cl.map((c) => `<tr><td class="q">${esc(c.nome || 'Cliente')}</td><td class="num">${quando(c.clicou_em)}</td>
+            <td>${trat(c)}</td><td class="num">${esc(NG.fmtFone ? NG.fmtFone(c.telefone) : c.telefone)}</td>
+            <td>${esc(NOME_TPL[c.template] || '—')}</td><td>${esc(c.lugar || '—')}</td>
+            <td class="ac">${c.conversa_id ? `<a href="conversas.html#c=${esc(c.conversa_id)}">Abrir ↗</a>` : (saiu(c) || c.fora_em ? '' : `<a href="https://wa.me/${esc(c.telefone)}" target="_blank" rel="noopener">Chamar ↗</a>`)}</td></tr>`).join('')}</tbody></table></div>`
+          : `<div class="fv-vazio">${clT.length ? 'Ninguém neste período.' : 'Ninguém esperando agora.'}</div>`}
+      </section>`;
+
+    $('c-listas').innerHTML = naMari + clicou;
+    document.querySelectorAll('#c-listas .fv-rola').forEach((e, i) => { if (guardada[i]) e.scrollTop = guardada[i]; });
+    const cheia = nmT.length >= (P.lista_teto || 50) || clT.length >= (P.lista_teto || 30);
+    $('f-res').textContent = `${pr.de || pr.ate ? `${pr.de ? NG.fmtDiaISO(pr.de) : 'início'} a ${pr.ate ? NG.fmtDiaISO(pr.ate) : 'hoje'} · ` : ''}${n(nm.length)} falaram · ${n(cl.length)} clicaram e não falaram`
+      + (cheia ? ' · a lista chegou ao limite: os mais antigos ficaram de fora' : '');
+  }
 
   async function carregar() {
     const t0 = performance.now();
     const { data: p, error } = await NG.sb.rpc('fila_vero_painel');
-    if (error || !p) { corpo.innerHTML = `<div class="fv-vazio">${esc(error ? NG.msgErro(error) : 'Sem dados.')}</div>`; return; }
+    if (error || !p) { if (!P) $('c-topo').innerHTML = `<div class="fv-vazio">${esc(error ? NG.msgErro(error) : 'Sem dados.')}</div>`; return; }
+    P = p;
     const st = p.por_status || {};
     const aptos = st.apto || 0;
     const fx = p.por_faixa || {};
@@ -157,40 +249,6 @@
           <tbody>${linhasFx || '<tr><td colspan="6" class="fv-vazio">Sem faixa ainda.</td></tr>'}</tbody></table></div></section>
       </div>`;
 
-    // ---- falaram com a Mari (0243)
-    const ETAPA = { respondeu: 'respondeu', cep: 'mandou o CEP', area_ok: 'área ok', viavel: 'viável', viu_planos: 'viu os planos',
-                    qualificada: 'qualificado', pedido: 'pedido', biometria: 'biometria', agendada: 'agendada', instalada: 'instalada' };
-    const nm = p.na_mari_lista || [];
-    const naMari = `
-      <section class="fv-bloco"><header><h2>Falaram com a Mari</h2><span class="tot">${n(nm.length)}</span>
-        <span class="sub">Quem conversou com a Mari: mandou a mensagem do botão ou respondeu a Mari depois do clique. Aparecem na Live com o selo <b>Fila Vero</b>.</span></header>
-        ${nm.length ? `<div class="fv-lista">${nm.map((c) => `<div class="fv-c" style="border-color:var(--border)"><span class="q">${esc(c.nome || 'Cliente')}</span>
-          <a href="conversas.html#c=${esc(c.conversa_id)}">Abrir ↗</a>
-          <span class="fv-trat ok">✓ ${esc(c.pelo_clique ? 'respondeu a Mari' : 'falou com a Mari')}</span><span class="o">${esc(NOME_TPL[c.template] || '')} · ${esc(c.destino && c.destino !== 'em_andamento' ? c.destino.replace(/_/g, ' ') : (ETAPA[c.etapa] || c.etapa || ''))} · há ${esc(NG.haQuanto(c.em))}${c.chatwoot ? ` · Chatwoot #${esc(c.chatwoot)}` : ''}</span></div>`).join('')}</div>`
-          : '<div class="fv-vazio">Ninguém ainda.</div>'}
-      </section>`;
-
-    // ---- clicou e não falou (0284: a Mari chama sozinha 1 min depois do clique; cada linha diz como foi tratada)
-    const cl = p.clicou_sem_mari || [];
-    const ca = p.clique_auto || {};
-    const tpl = ca.template === 'APPROVED';
-    const trat = (c) => {
-      if (c.mari_em) return `<span class="fv-trat ok">✓ Mari chamou há ${esc(NG.haQuanto(c.mari_em))} · esperando resposta</span>`;
-      if (c.erro && (c.tentativas || 0) >= 3) return `<span class="fv-trat ruim">✕ não consegui abrir a conversa — chame pelo WhatsApp</span>`;
-      if (!ca.ligado) return '<span class="fv-trat">automático desligado — chame pelo WhatsApp</span>';
-      if (!tpl) return `<span class="fv-trat">aguardando a Meta aprovar a mensagem da Mari${ca.template ? ` (${esc(ca.template)})` : ''}</span>`;
-      if (!c.liberado && Date.now() - new Date(c.clicou_em).getTime() > 24 * 3600e3) return '<span class="fv-trat">clicou há mais de 24 h — chame pelo WhatsApp</span>';
-      return '<span class="fv-trat">⏳ a Mari chama em até 2 min (no horário dela)</span>';
-    };
-    const clicou = `
-      <section class="fv-bloco"><header><h2>🔥 Clicou na oferta e não falou com a Mari</h2><span class="tot">${n(cl.length)}</span>
-        <span class="sub">Tocou em "Quero ver a oferta" e não mandou a mensagem. A Mari chama sozinha pelo WhatsApp dela 1 min depois do clique (1 vez) e a conversa entra na Live com o selo Fila Vero. Respondeu, sai daqui e vai para "Falaram com a Mari".</span></header>
-        ${cl.length ? `<div class="fv-lista">${cl.map((c) => `<div class="fv-c"><span class="q">${esc(c.nome || 'Cliente')}</span>
-          ${c.conversa_id ? `<a href="conversas.html#c=${esc(c.conversa_id)}">Abrir ↗</a>` : `<a href="https://wa.me/${esc(c.telefone)}" target="_blank" rel="noopener">Chamar ↗</a>`}
-          ${trat(c)}<span class="o">${esc(NG.fmtFone ? NG.fmtFone(c.telefone) : c.telefone)} · ${esc(NOME_TPL[c.template] || '')} · clicou há ${esc(NG.haQuanto(c.clicou_em))} · ${esc(c.lugar || '')}</span></div>`).join('')}</div>`
-          : '<div class="fv-vazio">Ninguém esperando agora.</div>'}
-      </section>`;
-
     // ---- base
     const ordem = ['apto', 'enviado', 'respondeu', 'novo', 'ja_cliente_nio', 'sem_cobertura', 'opt_out', 'encerrado', 'erro'];
     const falhas = Object.entries(p.falhas || {}).map(([k, v]) => `${n(v)} × ${esc(k)}${ERRO[k] ? ` (${ERRO[k]})` : ''}`).join(' · ');
@@ -201,7 +259,10 @@
         ${falhas ? `<div class="fv-hist"><span><b>Falhas da Meta:</b> ${falhas}</span></div>` : ''}
       </section>`;
 
-    corpo.innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">${estado}${naMari}${clicou}${tabelas}${base}</div>`;
+    $('c-topo').innerHTML = estado;
+    $('c-resto').innerHTML = tabelas + base;
+    $('c-filtro').hidden = false;
+    listas();
     document.getElementById('rodape').textContent = `Atualizado ${NG.fmtDataHora(p.em)} · ${Math.round(performance.now() - t0)} ms · ${aptos} aptos na fila`;
     const b = document.getElementById('b-ligar');
     if (b) b.onclick = async () => {
