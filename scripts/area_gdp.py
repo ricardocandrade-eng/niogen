@@ -25,6 +25,7 @@ ACENTO = {
     'JUSTINOPOLIS': 'Justinópolis', 'SERRA DEL REI': 'Serra del Rei',
 }
 CLUSTER = {'REGULAR MÓVEL': 'regular', 'BTU MÓVEL': 'btu'}
+DF_SAO_DE_GO = {'AGUAS LINDAS DE GOIAS', 'NOVO GAMA', 'CIDADE OCIDENTAL', 'SANTO ANTONIO DO DESCOBERTO'}
 
 
 def norm(s):
@@ -61,6 +62,10 @@ def carga(xlsx, arq_csv):
             raise SystemExit(f'município repetido na GDP: {uf} {mun}')
         vistos.add((uf, mun))
         conurb = r[ix['ORIGEM']] != 'GDP'
+        # 0453 (30/11/2026): a GDP lista 4 cidades de GO como conurbadas de Brasília com UF DF. Elas já vêm como GDP com UF GO:
+        # a linha DF é duplicata (e a UF errada) — pula.
+        if conurb and uf == 'DF' and mun in DF_SAO_DE_GO:
+            continue
         nome = acc.get((uf, mun)) or ACENTO.get(mun) or mun
         polo = r[ix['MUNICIPIO_NOVA_FIBRA']]
         out.append({'uf': uf, 'municipio_gdp': mun, 'cidade': titulo(nome), 'origem': 'conurbada' if conurb else 'gdp',

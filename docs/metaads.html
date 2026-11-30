@@ -36,6 +36,9 @@
        a verba · Atendimento · Por que saíram · O que a Meta recebeu); só Bairros segue recolhida. A faixa ganhou o atalho "Precisa
        de ação · N ↓". Chamadas: +1 na abertura (meta_ads_graficos, em paralelo); Atendimento e Por que saíram só quando a rolagem
        chega perto. Nenhum número, função ou regra de acesso mudou.
+     30/11 (migration 0453 — mapa de cobertura do DFV): gaveta "Cobertura", SÓ ADMIN (dado da Nio: a agência não vê, nem na
+       prévia): classe A/B/C/sem dado/distrito por cidade (dfv_cobertura_painel, 1 chamada quando a rolagem chega nela) e o botão
+       "Baixar prefixos para a Meta" (dfv_prefixos_meta, no clique): um prefixo de CEP por linha, BR:36010. A abertura não muda.
      Dados, numa rodada só (regra 19): meta_ads_diario, meta_ads_anuncios, meta_ads_dia(), config_meta_ads_regras,
      meta_ads_conta_saldo (menos a agência), v_meta_ads_posicionamento_7d, meta_ads_posicionamento_diario, meta_ads_conjuntos
      e meta_ads_resultado(). Bairros (v_dfv_bairros) e motivos de saída só quando a gaveta abre. -->
@@ -113,6 +116,10 @@
   .ma-nota { font-size: 12px; color: var(--muted); margin: 8px 0 0; line-height: 1.5; }
   .ma-b-topo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
   #g-bairros .vista { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .ma-cob-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .ma-cob-classes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .ma-cob-rol { max-height: 420px; overflow-y: auto; }
+  .ma-cob-rol thead th { position: sticky; top: 0; background: var(--surface); }
   .ma-pe { color: var(--muted); font-size: 12px; }
   .ma-refs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
   .ma-ref { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 2px; }
@@ -255,6 +262,17 @@
       <details class="gaveta" id="g-atend" open><summary><b>Atendimento dos leads</b><span id="r-atend">se cada lead de anúncio foi respondido, e em quanto tempo</span></summary><div class="ma-rol" id="c-atend"></div></details>
       <details class="gaveta" id="g-motivos" open><summary><b>Por que os leads saíram</b><span id="r-motivos">leads de anúncio que foram para Saída, por anúncio e por motivo</span></summary><div class="ma-rol" id="c-motivos"></div></details>
       <details class="gaveta" id="g-capi" open><summary><b>O que a Meta recebeu de volta</b><span id="r-capi">…</span></summary><div id="c-capi"></div></details>
+      <!-- 30/11 (0453): mapa de cobertura do DFV por cidade e a lista de prefixos de CEP para a Meta. Só admin: dado da Nio. -->
+      <details class="gaveta" id="g-cobertura" open hidden><summary><b>Cobertura</b><span id="r-cob">onde a Nio tem porta livre: classe por cidade e a lista de CEPs para a mira</span></summary>
+        <div class="ma-b-topo"><span class="ma-nota" id="sub-cob" style="margin:0">Carregando…</span>
+          <span class="ma-cob-acoes"><select id="cob-cluster" class="btn btn-sm btn-ghost" aria-label="Cluster"><option value="regular">Regular</option><option value="btu">BTU</option></select>
+            <button type="button" class="btn btn-acc btn-sm" id="cob-baixar" disabled>Baixar prefixos para a Meta</button></span></div>
+        <div class="ma-cob-classes" id="cob-classes"></div>
+        <div class="ma-rol ma-cob-rol" id="c-cob"></div>
+        <p class="ma-nota">Cobertura = portas da Nio na cidade ÷ domicílios do Censo 2022 (IBGE). <b>A</b> ≥ 80 % entra · <b>B</b> 30–80 % entra pelos CEPs com rede · <b>C</b> abaixo de 30 % fica fora · <b>sem dado</b>: o DFV não tem a cidade · <b>distrito</b>: já está dentro da cidade-polo.
+          O arquivo traz um prefixo de CEP por linha (<code>BR:36010</code>), das cidades A e B do cluster, com porta livre no DFV — no Gerenciador: Público › Localização › Inserir em massa › CEP. O mapa se refaz sozinho todo mês, de madrugada.
+          Dado da base de cobertura da Nio: só para a mira dos anúncios da Dharma — não compartilhar.</p>
+      </details>
       <details class="gaveta" id="g-bairros"><summary><b>Bairros prioritários</b><span id="r-bairros">a lista de bairros por pontuação e o conjunto para colar no Gerenciador</span></summary>
         <div class="vista">
           <div class="ma-b-topo"><span class="ma-nota" id="sub-bairros" style="margin:0">Carregando…</span>
@@ -1124,6 +1142,58 @@
       <p class="ma-nota">A 1ª resposta é da Mari, na hora, dia e noite. O tempo do consultor só conta onde a mensagem dele ficou registrada no NIOGEN — a resposta dada direto no Chatwoot ainda não volta para cá, por isso aparece "medido em X de Y". Paradas = o cliente espera resposta numa conversa em andamento. Só contagem: nenhum dado de cliente.</p>`;
   }
   const atendPronto = preguica(gAtend, carregarAtendimento);
+
+  // ───────────── Cobertura (0453, 30/11): classe por cidade e a lista de prefixos de CEP para a Meta — SÓ ADMIN ─────────────
+  // Dado da Nio (DFV): a agência não vê (nem na prévia "Ver como a agência"), o backoffice também não. 1 chamada quando a rolagem
+  // chega na gaveta (dfv_cobertura_painel); o arquivo da Meta só no clique (dfv_prefixos_meta). Período da tela não se aplica.
+  const gCob = document.getElementById('g-cobertura');
+  if (eu.perfil === 'admin' && !agencia) {
+    gCob.hidden = false;
+    const CLS = { A: ['ok', 'A · entra'], B: ['info', 'B · por CEP'], C: ['bad', 'C · fora'], sem_dado: ['dim', 'sem dado'], distrito: ['dim', 'distrito'], sem_medida: ['warn', 'sem medida'] };
+    const chipCls = (c) => { const [k, t] = CLS[c || 'sem_medida'] || ['dim', c]; return `<span class="chip ${k}">${esc(t)}</span>`; };
+    const pct = (v) => (v == null ? '—' : `${Math.round(Number(v) * 100)} %`);
+    const dia = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }) : '—');
+    const selCl = document.getElementById('cob-cluster');
+    const btn = document.getElementById('cob-baixar');
+    let cobCluster = null;
+    async function carregarCobertura() {
+      if (cobCluster === selCl.value) return;
+      cobCluster = selCl.value;
+      const alvo = document.getElementById('c-cob');
+      alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
+      const { data, error } = await NG.sb.rpc('dfv_cobertura_painel', { p_cluster: cobCluster });
+      if (cobCluster !== selCl.value) return;
+      if (error || !data) { cobCluster = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura do mapa.')}</div>`; return; }
+      const cl = data.classes || {};
+      const ordem = ['A', 'B', 'C', 'sem_dado', 'distrito', 'sem_medida'];
+      document.getElementById('cob-classes').innerHTML = ordem.filter((c) => cl[c]).map((c) => `${chipCls(c)} <b style="margin-right:8px">${N(cl[c])}</b>`).join('');
+      document.getElementById('r-cob').textContent = `${N((cl.A || 0) + (cl.B || 0))} cidades no anúncio (A + B) de ${N((data.cidades || []).length)} · medido até ${dia(data.medido_ate)}`;
+      document.getElementById('sub-cob').innerHTML = `Base do DFV de ${esc(data.particao ? data.particao.split('-').reverse().join('/') : '—')} · cidades medidas de ${dia(data.medido_de)} a ${dia(data.medido_ate)}`
+        + (data.sem_medida ? ` · <b>${N(data.sem_medida)} sem medida</b> (entram na rodada da madrugada)` : '')
+        + (data.com_erro ? ` · <b>${N(data.com_erro)} com erro</b>` : '');
+      btn.disabled = !((cl.A || 0) + (cl.B || 0));
+      alvo.innerHTML = `<table class="ma-g-tab"><thead><tr><th>Cidade</th><th>Classe</th><th title="Portas da Nio ÷ domicílios do Censo 2022.">Cobertura</th><th title="Casas onde a Nio passa e ainda não tem cliente.">Portas livres</th><th title="Casas que já são Nio ÷ portas. Alto = mais conversa com quem já é cliente.">Já Nio</th><th title="Prefixos de CEP (5 dígitos) com porta livre — o que entra no arquivo da Meta, se a cidade for A ou B.">Prefixos</th><th>Medido</th></tr></thead><tbody>
+        ${(data.cidades || []).map((c) => `<tr><td>${esc(c.cidade)} <small class="apagado">${esc(c.uf)}${c.polo ? ` · ${esc(c.polo)}` : ''}</small>${c.erro ? ` <span class="chip warn" title="${esc(c.erro)}">erro</span>` : ''}</td><td>${chipCls(c.classe)}</td><td>${pct(c.cobertura)}</td><td>${c.livres == null ? '—' : N(c.livres)}</td><td>${c.portas ? pct(c.ja_nio / c.portas) : '—'}</td><td>${c.prefixos ? N(c.prefixos) : '<span class="apagado">·</span>'}</td><td>${dia(c.medido_em)}</td></tr>`).join('')}</tbody></table>`;
+    }
+    selCl.addEventListener('change', () => { if (gCob.open) carregarCobertura(); });
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const txt = btn.textContent;
+      btn.textContent = 'Gerando…';
+      const { data, error } = await NG.sb.rpc('dfv_prefixos_meta', { p_cluster: selCl.value });
+      btn.textContent = txt;
+      btn.disabled = false;
+      if (error || !data?.texto) { NG.toast(error ? NG.msgErro(error) : 'Nenhum prefixo para baixar.', 'bad'); return; }
+      const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }).split('/');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([data.texto + '\n'], { type: 'text/plain;charset=utf-8' }));
+      a.download = `prefixos_cep_meta_${selCl.value}_${hoje[0]}${hoje[1]}${hoje[2].slice(2)}.txt`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      document.getElementById('sub-cob').insertAdjacentHTML('beforeend', ` · baixados ${N(data.n)} prefixos de ${N(data.cidades)} cidades${data.fora_da_uf ? ` (${N(data.fora_da_uf)} fora da faixa de CEP da UF ficaram de fora)` : ''}${data.fora_do_limite ? ` · ${N(data.fora_do_limite)} além do limite da Meta` : ''}`);
+    });
+    preguica(gCob, carregarCobertura);
+  }
   function atendMudou() { if (atendPronto()) carregarAtendimento(); else { atendPeriodo = null; document.getElementById('r-atend').textContent = R_ATEND; } }
 
   // ───────────── Bairros prioritários (sem mudança de comportamento; carrega quando a gaveta abre) ─────────────

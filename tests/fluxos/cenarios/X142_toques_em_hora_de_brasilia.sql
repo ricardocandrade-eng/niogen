@@ -42,7 +42,7 @@ select sim.confere('cidade nova de MT ganha America/Cuiaba pelo trigger',
 delete from public.config_area where cidade = 'Cidade Teste X142';
 
 -- E) as 6 UFs seguem ligadas e a conferência verde
-select sim.confere('AC, AM, RR, RO, MT e MS ligadas (345 ativas)', (select count(*) from public.config_area where ativo) = 345, null);
+select sim.confere('AC, AM, RR, RO, MT e MS ligadas (341 ativas; 0453 tirou as 4 duplicatas DF de cidades de GO)', (select count(*) from public.config_area where ativo) = 341, null);
 select sim.confere('conferência: item area_fuso ok',
   exists (select 1 from jsonb_array_elements(public.conferencia_itens('dharma')) i where i ->> 'codigo' = 'area_fuso' and i ->> 'nivel' = 'ok'),
   (select i::text from jsonb_array_elements(public.conferencia_itens('dharma')) i where i ->> 'codigo' = 'area_fuso'));
