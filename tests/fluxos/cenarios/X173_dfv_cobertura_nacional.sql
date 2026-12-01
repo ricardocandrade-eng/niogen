@@ -1,5 +1,5 @@
 -- id: X173
--- titulo: 0453 (mapa de cobertura do DFV): classe A/B/C/sem_dado/distrito pela regra da config, lista de prefixos da Meta só com cidades A e B e prefixo dentro da faixa da UF, painel e lista só do admin, fila marca a tentativa, conferência acusa mapa velho e as 4 duplicatas DF de cidades de GO saíram do config_area
+-- titulo: 0453 (mapa de cobertura do DFV): classe A/B/C/sem_dado/distrito pela regra da config, lista de prefixos da Meta só com cidades A e B e prefixo dentro da faixa da UF, painel e lista só do admin e da agência (0454), fila marca a tentativa, conferência acusa mapa velho e as 4 duplicatas DF de cidades de GO saíram do config_area
 -- tipo: atual
 
 select sim.como('servico');
@@ -41,7 +41,7 @@ select sim.confere('o erro fica gravado na cidade, sem classe',
   (select erro is not null and classe is null from public.dfv_cobertura_cidade k join public.config_area a on a.id = k.area_id
     where a.uf = 'MG' and area_norm(a.cidade) = 'CONTAGEM'), null);
 
--- 3) lista da Meta e painel: só admin
+-- 3) lista da Meta e painel: admin e agência (0454); backoffice não
 select sim.como('admin');
 select sim.confere('lista da Meta: Betim e Salvador, sem o prefixo fora da faixa e sem a cidade C',
   (select m ->> 'texto' = E'BR:32600\nBR:40000' and (m ->> 'n')::int = 2 and (m ->> 'fora_da_uf')::int = 1
@@ -50,6 +50,18 @@ select sim.confere('lista da Meta: Betim e Salvador, sem o prefixo fora da faixa
 select sim.confere('painel do admin traz as classes',
   (select (p -> 'classes' ->> 'A')::int >= 1 and (p -> 'classes' ->> 'C')::int >= 1 and jsonb_array_length(p -> 'cidades') > 100
      from (select public.dfv_cobertura_painel() p) x), null);
+
+-- 0454 (Ricardo 30/11: "Pode liberar para agência"): a agência lê o painel e a lista, sem o erro interno da cidade
+select sim.como('agencia');
+select sim.confere('agência baixa a mesma lista da Meta',
+  (select public.dfv_prefixos_meta() ->> 'texto' = E'BR:32600\nBR:40000'), null);
+select sim.confere('agência vê o painel, sem o erro da última tentativa',
+  (select (p -> 'classes' ->> 'A')::int >= 1 and (p ->> 'com_erro')::int = 0
+          and not exists (select 1 from jsonb_array_elements(p -> 'cidades') c where c ->> 'erro' is not null)
+     from (select public.dfv_cobertura_painel() p) x), null);
+select sim.como('backoffice');
+select sim.confere('a porta da agência segue sem leitura indevida', public.agencia_leituras_indevidas() = '[]'::jsonb,
+  public.agencia_leituras_indevidas()::text);
 
 select sim.como('backoffice');
 do $$

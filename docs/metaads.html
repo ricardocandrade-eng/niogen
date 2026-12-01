@@ -36,6 +36,8 @@
        a verba · Atendimento · Por que saíram · O que a Meta recebeu); só Bairros segue recolhida. A faixa ganhou o atalho "Precisa
        de ação · N ↓". Chamadas: +1 na abertura (meta_ads_graficos, em paralelo); Atendimento e Por que saíram só quando a rolagem
        chega perto. Nenhum número, função ou regra de acesso mudou.
+     30/11 (migration 0454 — Ricardo: "Pode liberar para agência"): a gaveta "Cobertura" passa a valer também para a agência
+       (o banco segura: admin ou agência; o erro interno da cidade só para o admin).
      30/11 (migration 0453 — mapa de cobertura do DFV): gaveta "Cobertura", SÓ ADMIN (dado da Nio: a agência não vê, nem na
        prévia): classe A/B/C/sem dado/distrito por cidade (dfv_cobertura_painel, 1 chamada quando a rolagem chega nela) e o botão
        "Baixar prefixos para a Meta" (dfv_prefixos_meta, no clique): um prefixo de CEP por linha, BR:36010. A abertura não muda.
@@ -262,7 +264,7 @@
       <details class="gaveta" id="g-atend" open><summary><b>Atendimento dos leads</b><span id="r-atend">se cada lead de anúncio foi respondido, e em quanto tempo</span></summary><div class="ma-rol" id="c-atend"></div></details>
       <details class="gaveta" id="g-motivos" open><summary><b>Por que os leads saíram</b><span id="r-motivos">leads de anúncio que foram para Saída, por anúncio e por motivo</span></summary><div class="ma-rol" id="c-motivos"></div></details>
       <details class="gaveta" id="g-capi" open><summary><b>O que a Meta recebeu de volta</b><span id="r-capi">…</span></summary><div id="c-capi"></div></details>
-      <!-- 30/11 (0453): mapa de cobertura do DFV por cidade e a lista de prefixos de CEP para a Meta. Só admin: dado da Nio. -->
+      <!-- 30/11 (0453/0454): mapa de cobertura do DFV por cidade e a lista de prefixos de CEP para a Meta. Admin e agência; dado da Nio. -->
       <details class="gaveta" id="g-cobertura" open hidden><summary><b>Cobertura</b><span id="r-cob">onde a Nio tem porta livre: classe por cidade e a lista de CEPs para a mira</span></summary>
         <div class="ma-b-topo"><span class="ma-nota" id="sub-cob" style="margin:0">Carregando…</span>
           <span class="ma-cob-acoes"><select id="cob-cluster" class="btn btn-sm btn-ghost" aria-label="Cluster"><option value="regular">Regular</option><option value="btu">BTU</option></select>
@@ -271,7 +273,7 @@
         <div class="ma-rol ma-cob-rol" id="c-cob"></div>
         <p class="ma-nota">Cobertura = portas da Nio na cidade ÷ domicílios do Censo 2022 (IBGE). <b>A</b> ≥ 80 % entra · <b>B</b> 30–80 % entra pelos CEPs com rede · <b>C</b> abaixo de 30 % fica fora · <b>sem dado</b>: o DFV não tem a cidade · <b>distrito</b>: já está dentro da cidade-polo.
           O arquivo traz um prefixo de CEP por linha (<code>BR:36010</code>), das cidades A e B do cluster, com porta livre no DFV — no Gerenciador: Público › Localização › Inserir em massa › CEP. O mapa se refaz sozinho todo mês, de madrugada.
-          Dado da base de cobertura da Nio: só para a mira dos anúncios da Dharma — não compartilhar.</p>
+          Dado da base de cobertura da Nio: só para a mira dos anúncios da Nio nesta conta — não compartilhar.</p>
       </details>
       <details class="gaveta" id="g-bairros"><summary><b>Bairros prioritários</b><span id="r-bairros">a lista de bairros por pontuação e o conjunto para colar no Gerenciador</span></summary>
         <div class="vista">
@@ -1143,11 +1145,11 @@
   }
   const atendPronto = preguica(gAtend, carregarAtendimento);
 
-  // ───────────── Cobertura (0453, 30/11): classe por cidade e a lista de prefixos de CEP para a Meta — SÓ ADMIN ─────────────
-  // Dado da Nio (DFV): a agência não vê (nem na prévia "Ver como a agência"), o backoffice também não. 1 chamada quando a rolagem
+  // ───────────── Cobertura (0453/0454, 30/11): classe por cidade e a lista de prefixos de CEP para a Meta — ADMIN E AGÊNCIA ─────────────
+  // Dado da Nio (DFV): admin e agência (0454, Ricardo: "Pode liberar para agência"); o backoffice não. 1 chamada quando a rolagem
   // chega na gaveta (dfv_cobertura_painel); o arquivo da Meta só no clique (dfv_prefixos_meta). Período da tela não se aplica.
   const gCob = document.getElementById('g-cobertura');
-  if (eu.perfil === 'admin' && !agencia) {
+  if (eu.perfil === 'admin' || agencia) {
     gCob.hidden = false;
     const CLS = { A: ['ok', 'A · entra'], B: ['info', 'B · por CEP'], C: ['bad', 'C · fora'], sem_dado: ['dim', 'sem dado'], distrito: ['dim', 'distrito'], sem_medida: ['warn', 'sem medida'] };
     const chipCls = (c) => { const [k, t] = CLS[c || 'sem_medida'] || ['dim', c]; return `<span class="chip ${k}">${esc(t)}</span>`; };
