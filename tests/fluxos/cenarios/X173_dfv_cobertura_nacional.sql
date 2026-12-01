@@ -5,6 +5,10 @@
 select sim.como('servico');
 delete from public.dfv_cobertura_prefixo;
 update public.dfv_cobertura_cidade set atualizado_em = now(), tentado_em = now(), erro = null;
+-- 01/12: a cópia já traz o mapa real (rodada da madrugada), com os domicílios de Contagem; o cenário parte de Contagem sem eles,
+-- senão "portas sem domicílios" acha o número guardado e deixa de ser erro (só passava com a tabela vazia).
+update public.dfv_cobertura_cidade k set domicilios_ibge_2022 = null, classe = null, erro = null
+ where k.area_id in (select id from public.config_area where uf = 'MG' and area_norm(cidade) = 'CONTAGEM');
 
 -- 1) config_area: as 4 cidades de GO não têm mais linha DF, e a de GO continua
 select sim.confere('cidades de GO sem a duplicata DF',

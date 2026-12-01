@@ -36,11 +36,13 @@ select public.radar_importar(jsonb_build_object('dia', ((now() at time zone 'Ame
 select sim.confere('radar_importar conta exportados, texto e erro',
   (:'r1'::jsonb ->> 'exportados')::int = 2 and (:'r1'::jsonb ->> 'texto')::int = 4 and (:'r1'::jsonb ->> 'erros')::int = 1, :'r1');
 
--- dia 2 (hoje): VI = 1 em nov (estorno!) e o funil cresce; a mesma leitura repetida no dia não duplica
+-- 01/12: o VI vai no mês corrente — a conferência olha o mês de hoje; com "202611" fixo o cenário só passava em novembro.
+select to_char(now() at time zone 'America/Sao_Paulo', 'YYYYMM') as mes \gset
+-- dia 2 (hoje): VI = 1 no mês corrente (estorno!) e o funil cresce; a mesma leitura repetida no dia não duplica
 select public.radar_importar(jsonb_build_object('radar', jsonb_build_array(
   jsonb_build_object('aba', 'Indicadores Qualidade', 'visuais', jsonb_build_array(
     jsonb_build_object('visual', 'Venda Não Reconhecida Cliente', 'ordem', 8, 'colunas', '["ANOMES", "VI", "% VI"]'::jsonb,
-                       'linhas', '[["202611", 1.0, 0.142857]]'::jsonb))),
+                       'linhas', jsonb_build_array(jsonb_build_array(:'mes', 1.0, 0.142857))))),
   jsonb_build_object('aba', 'Geral', 'visuais', jsonb_build_array(
     jsonb_build_object('visual', 'Funil de Vendas', 'ordem', 4,
       'texto', 'Funil de Vendas Instalação 1.210 600 (50%) 130 (11%) 60 (5%) 12 (1%) 8 (1%) 8 (1%)')))))) as r2 \gset
