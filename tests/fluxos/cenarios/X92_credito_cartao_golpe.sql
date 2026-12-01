@@ -29,7 +29,7 @@ select sim.confere('com plano e forma: aviso de aprovado no boleto, com o pedido
 -- C) Os avisos da biometria e da instalação não trazem mais o alerta de golpe
 select sim.confere('nenhum aviso da biometria/instalação traz o alerta de golpe',
   not exists (select 1 from public.config_mari_textos where chave in ('bo_instalacao_confirmada', 'bo_ged_biometria', 'bo_pedido_biometria', 'bo_os_biometria')
-               and (texto ilike '%golpe%' or texto ilike '%migra%')), null);
+               and (texto like '%DDD 62%' or texto ilike '%migra%')), null);
 
 -- D) Agendar a instalação (boleto): confirmação + alerta de golpe à parte, depois dela; reagendar não repete o alerta
 select sim.venda_pronta('Teo X92', true) as d \gset
@@ -38,17 +38,17 @@ select public.backoffice_momento(sim.venda(:'d'), 'os', jsonb_build_object('os',
 select public.backoffice_momento(sim.venda(:'d'), 'agendar', jsonb_build_object('dia', (current_date + 4)::text, 'periodo', '08:00'));
 select sim.fila_rodar();
 select (select min(n) from sim.envios where conversa = :'d' and texto like 'Instalação agendada%') as n_inst,
-       (select min(n) from sim.envios where conversa = :'d' and texto ilike '%golpe%') as n_golpe \gset
+       (select min(n) from sim.envios where conversa = :'d' and texto like '%DDD 62%') as n_golpe \gset
 -- 0446 (28/11): o alerta passou a sair quando a OS é gravada (antes da instalação) — a ordem em relação à confirmação é do X168.
 select sim.confere('agendou: o alerta de golpe saiu numa mensagem própria (0446: já na OS; a confirmação da instalação vem à parte)',
   :'n_inst' <> '' and :'n_golpe' <> '' and :'n_golpe'::int <> :'n_inst'::int,
   (select string_agg(n || ': ' || left(texto, 50), ' | ' order by n) from sim.envios where conversa = :'d'));
 select sim.confere('a confirmação da instalação não traz o golpe',
-  not exists (select 1 from sim.envios where conversa = :'d' and texto like 'Instalação agendada%' and texto ilike '%golpe%'), null);
+  not exists (select 1 from sim.envios where conversa = :'d' and texto like 'Instalação agendada%' and texto like '%DDD 62%'), null);
 select sim.como('backoffice');
 select public.backoffice_momento(sim.venda(:'d'), 'agendar', jsonb_build_object('dia', (current_date + 5)::text, 'periodo', '13:00'));
 select sim.fila_rodar();
-select count(*) as ng from sim.envios where conversa = :'d' and texto ilike '%golpe%' \gset
+select count(*) as ng from sim.envios where conversa = :'d' and texto like '%DDD 62%' \gset
 select sim.confere('reagendar não repete o alerta de golpe', :ng = 1, :'ng');
 
 -- E) OS gravada no CARTÃO com a biometria aprovada: a instrução do cartão sai na hora (pré-reserva, nada cobrado hoje), uma vez

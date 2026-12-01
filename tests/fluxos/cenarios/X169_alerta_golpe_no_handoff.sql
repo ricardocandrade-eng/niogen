@@ -1,24 +1,18 @@
 -- id: X169
--- titulo: 0447 (Ricardo 29/11: "O alerta precisa ir depois que enviamos essa mensagem (...) Ou seja, depois do handoff"): no handoff de dados completos o alerta de golpe entra na fila com 1 minuto de espera (chega depois da despedida da Mari), uma vez; a OS gravada depois não repete; handoff "pediu humano" não gera (Não contatar é a mesma trava da peça única, conferida no X168)
+-- titulo: 0461 (Ricardo 01/12: "receio da mensagem de alerta de golpe estar esfriando nossos leads" → "Sim, depois da OS e com esse texto"; desfaz a 0447): o handoff de dados completos NÃO manda mais o alerta de golpe; ele sai uma vez quando a OS é gravada, com o texto calmo (sem sirene); handoff "pediu humano" também não manda
 -- tipo: atual
 
--- A) handoff de dados completos: o alerta entra na fila com 1 minuto de espera (a despedida da Mari sai antes) e sai uma vez
+-- A) handoff de dados completos: nenhum alerta na fila nem enviado
 select sim.lead_pronto('Ana X169') as a \gset
 select sim.mari_handoff(:'a', 'dados_completos', '{}'::jsonb);
-select sim.confere('handoff: o alerta de golpe está na fila, com 1 minuto de espera, na voz da Mari',
-  (select count(*) from public.chatwoot_acoes where conversa_id = :'a' and payload ->> 'texto_chave' = 'bo_alerta_golpe'
-      and executar_apos >= criada_em + interval '50 seconds' and executar_apos <= criada_em + interval '2 minutes'
-      and not (payload ? 'como')) = 1,
-  (select string_agg(status || ' · espera ' || (executar_apos - criada_em) || ' · ' || payload::text, ' | ') from public.chatwoot_acoes
-    where conversa_id = :'a' and payload ->> 'texto_chave' = 'bo_alerta_golpe'));
 select sim.fila_rodar();
-select sim.confere('passado o minuto, o alerta saiu uma vez, citando o DDD 62',
-  (select count(*) from sim.envios where conversa = :'a' and texto ilike '%golpe%' and texto like '%DDD 62%') = 1,
-  (select string_agg(n || ': ' || left(texto, 50), ' | ' order by n) from sim.envios where conversa = :'a'));
-select sim.confere('o alerta não tira a vez do time (o lead segue esperando o time)',
-  sim.lead_de(:'a') ->> 'vez' = 'time', sim.lead_de(:'a')::text);
+select sim.confere('handoff de dados completos: nenhum alerta de golpe (nem na fila, nem enviado)',
+  not exists (select 1 from public.chatwoot_acoes where conversa_id = :'a' and payload ->> 'texto_chave' = 'bo_alerta_golpe')
+  and not exists (select 1 from sim.envios where conversa = :'a' and texto like '%DDD 62%'),
+  (select string_agg(status || ' · ' || payload::text, ' | ') from public.chatwoot_acoes
+    where conversa_id = :'a' and payload ->> 'texto_chave' = 'bo_alerta_golpe'));
 
--- B) a OS gravada depois não repete o alerta
+-- B) a OS gravada manda o alerta, uma vez, com o texto calmo
 select sim.como('backoffice');
 select public.backoffice_momento(sim.venda(:'a'), 'assumir');
 select sim.fila_rodar();
@@ -27,8 +21,12 @@ select public.backoffice_momento(sim.venda(:'a'), 'credito', '{"resultado":"apro
 select public.backoffice_momento(sim.venda(:'a'), 'biometria', '{"resultado":"validada"}');
 select public.backoffice_momento(sim.venda(:'a'), 'os', jsonb_build_object('os', '169' || sim._conv(:'a'), 'forma', 'boleto'));
 select sim.fila_rodar();
-select count(*) as ng from sim.envios where conversa = :'a' and texto ilike '%golpe%' \gset
-select sim.confere('OS gravada depois do handoff não repete o alerta', :ng = 1, :'ng');
+select count(*) as ng from sim.envios where conversa = :'a' and texto like '%DDD 62%' \gset
+select sim.confere('OS gravada: o alerta saiu uma vez', :ng = 1, :'ng');
+select sim.confere('o texto não abre com sirene nem com "golpe", e diz que o pedido está confirmado',
+  (select texto not like '🚨%' and left(texto, 40) not ilike '%golpe%' and texto like '%Seu pedido está confirmado%'
+     from public.config_mari_textos where chave = 'bo_alerta_golpe'),
+  (select left(texto, 80) from public.config_mari_textos where chave = 'bo_alerta_golpe'));
 
 -- C) handoff "pediu humano": nenhum alerta de golpe
 select sim.lead_novo('Bia X169') as b \gset
