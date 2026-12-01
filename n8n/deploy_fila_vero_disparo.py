@@ -127,7 +127,7 @@ def build(ids):
     add('B1 · De hora em hora', 'n8n-nodes-base.scheduleTrigger', 1.2,
         {'rule': {'interval': [{'field': 'cronExpression', 'expression': '7 * * * *'}]}}, 0, 320)
     add('B2 · Graph qualidade do número', 'n8n-nodes-base.httpRequest', 4.2, {
-        'method': 'GET', 'url': f'{GRAPH}/{PHONE_FILA}?fields=quality_rating,status,messaging_limit_tier,'
+        'method': 'GET', 'url': f'{GRAPH}/{PHONE_FILA}?fields=quality_rating,status,'
                                 'whatsapp_business_manager_messaging_limit,verified_name,name_status',
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'options': {'timeout': 20000}}, 220, 320, credentials=wa_cred, retryOnFail=True, maxTries=3, waitBetweenTries=5000)

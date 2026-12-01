@@ -257,7 +257,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "https://graph.facebook.com/v21.0/1124589070738034?fields=quality_rating,status,messaging_limit_tier,whatsapp_business_manager_messaging_limit,verified_name,name_status",
+        "url": "https://graph.facebook.com/v21.0/1124589070738034?fields=quality_rating,status,whatsapp_business_manager_messaging_limit,verified_name,name_status",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
