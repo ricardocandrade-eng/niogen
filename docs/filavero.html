@@ -111,7 +111,7 @@
   const n = (v) => NG.fmtNum(v || 0);
   const pct = (a, b) => (b ? `${(100 * a / b).toFixed(1).replace('.', ',')}%` : '—');
   const ST = { novo: 'Novo (sem filtro)', apto: 'Apto', enviado: 'Enviado', respondeu: 'Falou com a Mari', ja_cliente_nio: 'Já cliente Nio',
-               sem_cobertura: 'Sem cobertura', opt_out: 'Saiu (opt-out)', encerrado: 'Encerrado (2 toques)', erro: 'Erro de envio' };
+               sem_cobertura: 'Sem cobertura', opt_out: 'Cliente pediu para parar', encerrado: 'Encerrado (2 toques)', erro: 'Erro de envio' };
   const ERRO = { 131026: 'sem WhatsApp', 131049: 'limite de marketing da Meta', 130472: 'experimento da Meta', 131050: 'recusa marketing' };
   const ETAPA = { respondeu: 'respondeu', cep: 'mandou o CEP', area_ok: 'área ok', viavel: 'viável', viu_planos: 'viu os planos',
                   qualificada: 'qualificado', pedido: 'pedido', biometria: 'biometria', agendada: 'agendada', instalada: 'instalada' };
@@ -203,7 +203,7 @@
       `<div class="kpi"><span class="rot">Na Mari</span><span class="val">${n(p.na_mari)}</span><span class="nota">${pct(p.na_mari, p.entregues)} dos entregues</span></div>`,
       `<div class="kpi"><span class="rot">Cliques</span><span class="val">${n(p.cliques)}</span><span class="nota">${pct(p.cliques, p.entregues)} dos entregues</span></div>`,
       `<div class="kpi"><span class="rot">Enviados</span><span class="val">${n(p.enviados)}</span><span class="nota">${n(p.entregues)} entregues · hoje ${n(p.hoje)}/${n(p.ritmo)}</span></div>`,
-      `<div class="kpi"><span class="rot">Opt-out</span><span class="val">${n(p.opt_out)}</span><span class="nota">${pct(p.opt_out, p.entregues)} dos entregues (teto ${Math.round(100 * (rp.max_optout || 0.03))}%)</span></div>`,
+      `<div class="kpi"><span class="rot">Pediram para parar</span><span class="val">${n(p.opt_out)}</span><span class="nota">${pct(p.opt_out, p.entregues)} dos entregues (só medido; não trava)</span></div>`,
     ].filter(Boolean).join('');
 
     // ---- estado do disparo
@@ -222,7 +222,7 @@
           ${p.prioridade_b === false ? '<span class="fv-pill warn">Faixa B fora do disparo</span>' : ''}
           ${ADMIN ? `<button class="btn ${p.ativo ? '' : 'btn-acc'}" id="b-ligar">${p.ativo ? 'Pausar' : 'Ligar o disparo'}</button>` : ''}
         </div>
-        <div class="fv-hist"><span><b>Rampa:</b> ${esc(rp.motivo || '—')}${rp.avaliado_em ? ` · avaliada ${esc(NG.fmtDataHora(rp.avaliado_em))}` : ''} — sobe ${n(rp.passo || 100)} a cada ${n(rp.dias || 2)} dias com qualidade verde e opt-out abaixo de ${Math.round(100 * (rp.max_optout || 0.03))}%.</span>
+        <div class="fv-hist"><span><b>Rampa:</b> ${esc(rp.motivo || '—')}${rp.avaliado_em ? ` · avaliada ${esc(NG.fmtDataHora(rp.avaliado_em))}` : ''} — sobe ${n(rp.passo || 100)} a cada ${n(rp.dias || 2)} dias com o número GREEN, sem 131050 e sem template rebaixado; pausa só com YELLOW/RED (regras da Meta, 0458).</span>
           <span><b>A/B:</b> ${p.ab && p.ab.vencedor ? `vencedor ${esc(NOME_TPL[p.ab.vencedor] || p.ab.vencedor)} (decidido ${esc(NG.fmtDataHora(p.ab.decidido_em))})` : `em teste — A1 e A2 meio a meio até 200 envios; 48 h depois fica o de mais cliques e respostas`}</span>
           ${hist}</div>
       </section>`;
