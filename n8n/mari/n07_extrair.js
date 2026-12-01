@@ -162,6 +162,27 @@ let texto = bruto
   const _doTime = new Set(_hist.filter((h) => h.papel === 'humano').map((h) => _nh(h.texto)).filter((t) => t.length >= 8));
   if (_doTime.size) texto = texto.split(/\n\s*\n/).filter((p) => !_doTime.has(_nh(p))).join('\n\n').trim();
 }
+// 01/12 (L-666, 11h28 — Ricardo: "Sim, corrige"): o modelo se corrigiu no meio da resposta e a cliente recebeu, num balão só, a
+// pergunta do complemento, o rascunho ("— não, aqui não cabe botão sim/não, vou aguardar a resposta em texto" / "Deixa eu
+// reformular:") e a pergunta de novo. Sai só a versão final: o que vem DEPOIS da última linha de rascunho; se não vem nada
+// depois, fica o que veio antes, sem as linhas de rascunho. Não sobrou nada → o texto fica como está e vira correção (violacoesDe).
+const RASCUNHO_RE = /\bdeixa eu reformular\b|\bvou reformular\b|\breformulando\b|\bnao cabe (o |os )?bot(ao|oes)\b|\baguardar a resposta em texto\b/;
+{
+  const ls = String(texto || '').split('\n');
+  let iUlt = -1;
+  ls.forEach((l, i) => { if (RASCUNHO_RE.test(norm(l))) iUlt = i; });
+  if (iUlt >= 0) {
+    // "Deixa eu reformular: Tem complemento…?" na mesma linha: a versão final é o que vem depois dos dois-pontos.
+    const naLinha = (ls[iUlt].match(/reformul\w*\s*[:—–-]\s*(\S[\s\S]*)$/i) || [])[1] || '';
+    const depois = [naLinha, ...ls.slice(iUlt + 1)].join('\n').trim();
+    const antes = ls.slice(0, iUlt).filter((l) => !RASCUNHO_RE.test(norm(l))).join('\n').trim();
+    const limpo = (depois || antes).replace(/\n{3,}/g, '\n\n').trim();
+    if (limpo && !RASCUNHO_RE.test(norm(limpo))) {
+      tags.filtro_autocorrecao = `rascunho retirado: ${ls[iUlt].trim().slice(0, 120)}`;
+      texto = limpo;
+    }
+  }
+}
 
 // ── 3a. travas do teste real de 07/11 23h08 (conversa #1) ──
 const conv0 = ctx.conversa || {};
@@ -559,6 +580,8 @@ function violacoesDe(t) {
       v.push('retomada de lead encerrado: mandou o quadro de condições ([CONDICOES]) — não é venda nova: tire a marca e responda só ao que o cliente perguntou');
     }
   }
+  // 01/12 (L-666): rascunho que o corte da limpeza não conseguiu tirar (não sobrou versão final) → reescrita.
+  if (RASCUNHO_RE.test(n)) v.push('escreveu o próprio rascunho na resposta ("deixa eu reformular", "não cabe botão", "vou aguardar a resposta em texto"): o cliente lê tudo o que você escreve — mande só a versão final da fala, sem comentar botões nem a própria resposta');
   if (t.replace(/\d{3}\.?[*x•]{3}\.?[*x•]{3}-?\d{2}/gi, '').includes('*')) v.push('usou asterisco (markdown aparece cru no WhatsApp)');
   if (/\{\{|\[(?:nome|rua|bairro|n[uú]mero|valor|plano|cpf|e-?mail|telefone|dia|per[ií]odo|forma|prazo|data|dd\/mm|taxa|meses|diferen[çc]a|benef[ií]cio|cidade|cep|complemento)[^\]]*\]/i.test(t)) {
     v.push('deixou um campo entre colchetes sem preencher (placeholder)');
@@ -1526,7 +1549,11 @@ if (V7 && !m.dados.email) {
 // verificador válido na mensagem do cliente = o CPF; o texto antes dele ("Nome, CPF …"), com 2+ palavras, = o nome.
 if (V7 && !cpfOk(m.dados.cpf)) {
   const msgC = String((prep.consolidado || {}).mensagem || '');
-  const mc = msgC.match(/(?<!\d)(\d{3})\.?(\d{3})\.?(\d{3})-?(\d{2})(?!\d)/);
+  // 01/12 (L-665, Ricardo: "a Mari não gravou na ficha o nome e o CPF do cliente, tive que fazer na mão"): o cliente mandou
+  // «Nome Sobrenome ⏎ 638.680.693.05» — ponto no lugar do hífen — e este resgate só aceitava hífen antes dos 2 últimos dígitos.
+  // O modelo agradeceu sem emitir [DADOS_COLETADOS]; nome e CPF ficaram fora da ficha e o crédito não saiu. Agora os três
+  // separadores aceitam ponto, hífen ou espaço (o dígito verificador continua decidindo se é CPF).
+  const mc = msgC.match(/(?<!\d)(\d{3})[.\s-]?(\d{3})[.\s-]?(\d{3})[.\s/-]?(\d{2})(?!\d)/);
   if (mc && cpfOk(mc.slice(1).join(''))) {
     dados.cpf = mc.slice(1).join(''); m.dados.cpf = dados.cpf;
     const antes = msgC.slice(0, mc.index).replace(/[,;:.\-–]+/g, ' ')
@@ -1753,6 +1780,13 @@ if (V7 && !posHandoff && !erro && !handoff && m.forma_pagamento && !m.instalacao
 // Resumo de conferência sempre com os botões, mesmo se o modelo esquecer a marca (bateria 06/11).
 if (V7 && !erro && !tags.botoes && baloesFinais.length && RESUMO_RE.test(norm(baloesFinais[baloesFinais.length - 1]))
   && /cpf:/.test(norm(baloesFinais[baloesFinais.length - 1]))) tags.botoes = 'resumo';
+// 01/12 (L-666): [BOTOES:sim_nao] é da confirmação do endereço e do "Nio ativa aí?" (prompt, Bloco de marcas). Na pergunta do
+// complemento o "Sim" não diz qual é — a pergunta sai como texto, sem botões.
+if (V7 && !erro && norm(tags.botoes || '').replace(/[^a-z_]/g, '') === 'sim_nao' && baloesFinais.length
+  && /\bcomplemento\b/.test(norm(baloesFinais[baloesFinais.length - 1]))) {
+  delete tags.botoes;
+  tags.botoes_tirado = 'sim_nao na pergunta do complemento';
+}
 if (V7 && !erro && tags.botoes) {
   const chave = norm(tags.botoes).replace(/[^a-z_]/g, '');
   // Pagamento: a pergunta vem no corpo do sistema — a que o modelo escreveu sai (senão aparece duas vezes).

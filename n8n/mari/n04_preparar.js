@@ -21,7 +21,9 @@ const etapaEndereco = ['abertura', 'endereco', 'elegibilidade'].includes(conv.et
 // (2a) CEP: 8 dígitos isolados (36070-480, 36070480, 36.070-480).
 // 26/11 (L-434, P57): o ponto antes só descarta quando vem depois de um dígito (CPF "123.456.789-00"). Ponto final de frase
 // não: o cliente digitou o CEP colado na frase pronta do anúncio ("…da Nio.33203360") e ele não era lido.
-const CEP_RE = /(?<!\d)(?<!\d\.)(\d{2})\.?(\d{3})[-\s]?(\d{3})(?![\d])/;
+// 01/12 (L-665): o cliente digitou "64005.430" (ponto no lugar do hífen) e o CEP não foi lido — a Mari seguiu com uma rua de
+// nome parecido em outra cidade. O separador do meio aceita ponto; pedaço de CPF continua fora (lookbehind e "sem .dígito depois").
+const CEP_RE = /(?<!\d)(?<!\d\.)(\d{2})\.?(\d{3})[-.\s]?(\d{3})(?!\d)(?!\.\d)/;
 let resto = msg;
 if (etapaEndereco) {
   const m = msg.match(CEP_RE);
@@ -131,7 +133,12 @@ if (!out.p_cep && etapaEndereco && opcSalvas) {
 }
 
 // Legado: conversas cujas opções foram mostradas antes desta correção (sem dados.opcoes_rua) — lê o texto da Mari.
-if (!out.p_cep && etapaEndereco && !opcSalvas && !conv.cep) {
+// 01/12 (L-665, Ricardo: "Sim, pede o CEP"): a Mari achou UMA rua ("Achei aqui: Rua Inácio da Gama… CEP 36070-420. É essa
+// mesma?"), o cliente respondeu "Não" (opção recusada e apagada) e, na mensagem seguinte, "CEP e esse" — falando do CEP que ELE
+// tinha mandado. Este bloco releu o CEP da fala antiga da Mari e, como a mensagem não começava com "não", tomou como aceite:
+// "então vamos com esse CEP mesmo". Rua recusada nesta conversa → este bloco não roda: sem CEP novo do cliente, a Mari pede o CEP.
+const ruaJaRecusada = !!(out.opcoesRecusadas || dadosConv.opcoes_rua_recusadas);
+if (!out.p_cep && etapaEndereco && !opcSalvas && !conv.cep && !ruaJaRecusada) {
   const maris = (Array.isArray(r.historico) ? r.historico : []).filter((h) => h.papel === 'mari');
   const ultMari = maris.slice(-1)[0];
   let ceps = ultMari ? [...String(ultMari.texto || '').matchAll(/^\s*([1-3])\)[^\n]*?(\d{5})-?(\d{3})/gm)] : [];

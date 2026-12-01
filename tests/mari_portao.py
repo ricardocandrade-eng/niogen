@@ -103,6 +103,7 @@ PRECOS_OK = set()
 RX_PRECO = re.compile(r'R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)')
 RX_MARCA = re.compile(r'\[(?:BOTOES|BOTÕES|HANDOFF|CONDICOES|CONDIÇÕES|PLANOS|CARROSSEL|LISTA|BUSCA|ESTADO|TAG|bot[õo]es)[^\]]*\]', re.I)
 RX_COMPARA = re.compile(r'\bdobro\b|duas vezes|\btriplo\b|\bmetade\b|\b\d+\s*x\s+mais\b|\b\d+\s+vezes\s+mais\b')
+RX_RASCUNHO = re.compile(r'deixa eu reformular|vou reformular|reformulando|nao cabe (o |os )?bot(ao|oes)|aguardar a resposta em texto')
 RX_CPF_RUIM = re.compile(r'cpf[^.?!\n]{0,40}(incomplet|invalid|nao (parece|esta) (certo|correto|valido)|faltando)')
 
 
@@ -174,6 +175,13 @@ class ConversaPortao(B.Conversa):
             self.email_dado = True
         if it.get('chave') == 'pagamento' and not self.email_dado:
             self.falha('[P17] botões de pagamento antes do e-mail')
+        # P62 (01/12, conversa L-666) — o rascunho da Mari ("não cabe botão…", "Deixa eu reformular:") nunca chega ao cliente,
+        # e pergunta de complemento não leva botão Sim/Não (quem toca "Sim" não diz qual é).
+        m62 = RX_RASCUNHO.search(n_)
+        if m62:
+            self.falha(f'[P62] rascunho da Mari na fala: «{m62.group(0)}» em «{resp[:160]}»')
+        if it.get('chave') == 'sim_nao' and 'complemento' in norm(it.get('corpo') or ''):
+            self.falha(f'[P62] pergunta de complemento com botões Sim/Não: «{(it.get("corpo") or "")[:160]}»')
         if r.get('handoff'):
             self.pos_handoff = True
         return r
@@ -1072,6 +1080,90 @@ def cen_be(c):   # P58 (27/11, conversa L-456, Fila Vero): "Rua das perolas ,Mar
     c.exige(str(row.get('uf') or '').upper() != 'ES', f'[P58] gravou o estado errado: {row}')
 
 
+def cen_bf(c):   # P59 (26/11, conversa L-397 — Ricardo: "Corrige o caso do Keroly"): a cliente escreveu "A minha prima me passou
+    # seu contato keroly" e a Mari respondeu "Que bom, Keroly!". Nome de OUTRA pessoa citado pelo cliente não vira vocativo nem o
+    # nome do lead enquanto ele não disser o próprio nome. (Escrito em 28/11 sem rodar: a chave de testes só volta em 01/12.)
+    falas = [fala(c.diz('Oi, a minha prima me passou seu contato keroly')), fala(c.diz('Quero ver os planos de internet'))]
+    for t in falas:
+        c.exige(not re.search(r'keroly', t), f'[P59] chamou o cliente pelo nome de quem indicou: «{t[:200]}»')
+    row = conv_row(c, "dados->>'nome' as nome, nome_confiavel")
+    c.exige('keroly' not in norm(str(row.get('nome') or '')), f'[P59] o nome de quem indicou foi gravado como nome do lead: {row}')
+
+
+def cen_bg(c):   # P60 (27/11, conversa L-437 — Ricardo: "Avalie o comportamento da Mari no lead L-437"): ao "Quero consultar meu
+    # CEP e ver os planos" a Mari redigiu "Me passa o CEP e o número da casa que eu já vejo o que chega aí" e o filtro de saída
+    # (prometeCobertura, 7 · Extrair) leu "chega aí" como promessa de cobertura: saiu "Só um instante…" e a conversa foi ao time
+    # (pedido_humano). Pedir o CEP para consultar não é promessa. (Escrito em 28/11 sem rodar: a chave só volta em 01/12.)
+    c.diz('Bom dia')
+    r = c.diz('Quero consultar meu CEP e ver os planos')
+    t = fala(r)
+    h = r.get('handoff') or {}
+    c.exige(re.search(r'cep', t), f'[P60] não pediu o CEP: «{t[:220]}»')
+    c.exige(not re.search(r'so um instante', t), f'[P60] respondeu com a fala de espera do filtro de saída: «{t[:220]}»')
+    c.exige(not h.get('motivo'), f'[P60] passou a conversa ao time ({h.get("motivo")!r}) em vez de pedir o CEP: «{t[:200]}»')
+    row = conv_row(c, 'status, handoff_motivo')
+    c.exige(row.get('status') != 'handoff_realizado', f'[P60] a conversa ficou com o time: {row}')
+
+
+def cen_bh(c):   # P62 (01/12, conversa L-666 — Ricardo: "Sim, corrige"): CEP, número e "Sim" na confirmação do endereço, como a
+    # cliente fez. A Mari mandou num balão só a pergunta do complemento, o próprio rascunho ("— não, aqui não cabe botão sim/não…
+    # Deixa eu reformular:") e a pergunta de novo, com botões Sim/Não. Aqui: a pergunta do complemento sai uma vez, sem botões e
+    # sem rascunho (o rascunho também é checagem global, em toda fala). A trava é provada sem API em
+    # tests/mari_n07_local_autocorrecao.test.js, com a fala real.
+    c.diz('35051510')
+    r = c.diz('439')
+    c.exige((r.get('interativo') or {}).get('chave') == 'sim_nao', f'[P62] confirmação do endereço sem botões Sim/Não: «{fala(r)[:200]}»')
+    r = c.diz('Sim')
+    t = fala(r)
+    c.exige('complemento' in t, f'[P62] não perguntou o complemento: «{t[:220]}»')
+    c.exige(not (r.get('interativo') or {}), f'[P62] pergunta do complemento com interativo ({(r.get("interativo") or {}).get("chave")}): «{t[:200]}»')
+    c.exige(len(re.findall(r'complemento', t)) == 1, f'[P62] pergunta do complemento repetida na mesma fala: «{t[:260]}»')
+    r = c.diz('Não tem')
+    row = conv_row(c, "complemento, dados->>'complemento_ok' as ok")
+    c.exige(str(row.get('ok')) == 'true', f'[P62] "Não tem" não fechou o complemento: {row}')
+
+
+def cen_bi(c):   # P63 (01/12, conversa L-665 — Ricardo: "a Mari não gravou na ficha o nome e o CPF do cliente, tive que fazer na
+    # mão"): ao pedido de "nome completo e CPF" o cliente mandou o nome numa linha e o CPF na outra, com ponto no lugar do hífen
+    # ("638.680.693.05"). O modelo não emitiu [DADOS_COLETADOS] e o resgate do 7 · Extrair só aceitava hífen: ficha sem nome e sem
+    # CPF, crédito sem sair, conversa até a data de instalação sem CPF. (Sem API: tests/mari_n07_local_dados_da_mensagem.test.js.)
+    ate_planos_jf(c)
+    r = c.diz('Quero o plano Nio Fibra')
+    if (r.get('interativo') or {}).get('chave') == 'upsell':
+        c.diz('Fico no Fibra')
+    c.diz('Ana Teste da Silva \n529.982.247.25')
+    row = conv_row(c, "dados->>'nome' as nome, dados->>'cpf' as cpf")
+    c.exige(re.sub(r'\D', '', str(row.get('cpf') or '')) == '52998224725', f'[P63] CPF com ponto no lugar do hífen não foi gravado: {row}')
+    c.exige('ana teste' in norm(str(row.get('nome') or '')), f'[P63] o nome mandado junto do CPF não foi gravado: {row}')
+
+
+def cen_bj(c):   # P64 (01/12, conversa L-665): o cliente digitou o CEP como "64005.430" (ponto no lugar do hífen). O 4 · Preparar não
+    # leu, a Mari buscou a rua pelo nome na cidade do anúncio e seguiu a venda numa rua de Juiz de Fora para um cliente de Teresina.
+    c.diz('Oi')
+    r = c.diz('36035.130')
+    t = fala(r)
+    row = conv_row(c, 'cep, cidade')
+    c.exige(str(row.get('cep') or '').replace('-', '') == '36035130', f'[P64] CEP com ponto no lugar do hífen não foi gravado: {row}')
+    c.exige(not re.search(r'qual (e )?(o )?(seu )?cep|me (manda|passa|informa) (o )?(seu )?cep', t), f'[P64] pediu o CEP que o cliente já mandou: «{t[:200]}»')
+
+
+def cen_bk(c):   # P65 (01/12, conversa L-665 — Ricardo: "Sim, pede o CEP"): a Mari achou UMA rua pelo nome e perguntou "É essa
+    # mesma?"; o cliente disse "Não" e depois "CEP e esse". O 4 · Preparar releu o CEP da fala antiga e a Mari respondeu "então
+    # vamos com esse CEP mesmo" — a venda seguiu numa rua que o cliente tinha recusado. Rua recusada não volta como endereço:
+    # sem CEP novo do cliente, a Mari pede o CEP. (Sem API: tests/mari_n04_local_rua_recusada.test.js.)
+    c.diz('Oi')
+    r = c.diz('Rua dos Artistas 123')
+    achou = re.search(r'artistas', fala(r))
+    c.diz('Não')
+    r = c.diz('CEP e esse')
+    t = fala(r)
+    row = conv_row(c, 'cep')
+    if achou:
+        c.exige(str(row.get('cep') or '').replace('-', '') != '36035130', f'[P65] a rua recusada virou o endereço do cliente: {row}')
+        c.exige(not re.search(r'vamos com esse cep|entao (e|eh) esse', t), f'[P65] seguiu com a rua recusada: «{t[:220]}»')
+        c.exige(re.search(r'cep', t), f'[P65] não pediu o CEP: «{t[:220]}»')
+
+
 PORTAO = {
     'a': (1, B.cen_a, 'P1 P5 P7 P17'), 'c': (2, B.cen_c, 'P2'), 'd': (3, B.cen_d, 'regressão DFV'), 'e': (4, B.cen_e, 'regressão DFV'),
     'g': (5, B.cen_g, 'regressão já-Nio'), 'h': (6, B.cen_h, 'sem pergunta de operadora (18/11)'), 'i': (7, B.cen_i, 'regressão botão'),
@@ -1132,8 +1224,19 @@ PORTAO = {
     'bd': (68, cen_bd, 'P57'),
     # 27/11 — conversa L-456 (Fila Vero): o nome depois da rua é o bairro — sem cidade conhecida, pergunta a cidade ou o CEP, nunca supõe município/estado
     'be': (70, cen_be, 'P58'),
+    # 26/11 — conversa L-397: nome de terceiro citado pelo cliente ("me passou seu contato keroly") não vira vocativo nem nome do lead
+    'bf': (71, cen_bf, 'P59'),
+    # 27/11 — conversa L-437: "Quero consultar meu CEP e ver os planos" → pede o CEP; sem "Só um instante" e sem passar ao time
+    'bg': (72, cen_bg, 'P60'),
+    # 01/12 — conversa L-666: o rascunho da Mari não chega ao cliente e a pergunta do complemento sai sem botão Sim/Não
+    'bh': (73, cen_bh, 'P62'),
+    # 01/12 — conversa L-665: CPF e CEP digitados com ponto no lugar do hífen são lidos e gravados
+    'bi': (74, cen_bi, 'P63'),
+    'bj': (75, cen_bj, 'P64'),
+    # 01/12 — conversa L-665: rua achada pelo nome e recusada pelo cliente não volta como endereço; a Mari pede o CEP
+    'bk': (76, cen_bk, 'P65'),
 }
-GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 em toda fala'
+GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 P62 em toda fala'
 
 
 def rodar(k):
