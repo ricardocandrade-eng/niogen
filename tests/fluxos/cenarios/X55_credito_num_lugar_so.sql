@@ -35,7 +35,8 @@ select sim.fila_rodar();
 select sim.confere('negado do botão chegou à conversa', (select credito_resultado from public.mari_conversas where id = :'c') = 'negado', null);
 select count(*) as nc from public.chatwoot_acoes where conversa_id = :'c' and tipo = 'mensagem' and payload ->> 'texto_chave' = 'bo_credito_negado'
    and status in ('pendente', 'executando', 'feita') \gset
-select sim.confere('negado do botão: um aviso ao cliente', :nc = 1, :'nc');
+select count(*) as ncn from public.chatwoot_acoes where conversa_id = :'c' and tipo = 'nota' and payload ->> 'rotulo' like 'aviso do crédito segurado%' \gset
+select sim.confere('negado do botão: nenhum aviso ao cliente e 1 nota para a pessoa (0457, L-641)', :nc = 0 and :ncn = 1, :'nc' || ' aviso(s), ' || :'ncn' || ' nota(s)');
 
 -- D) a Mari leu SÓ CARTÃO; a extensão grava "aprovado": a conversa segue só cartão e a conferência mostra a divergência
 select sim.lead_com_venda('Davi X55') as d \gset

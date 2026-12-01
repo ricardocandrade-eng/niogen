@@ -915,6 +915,22 @@
     try { chrome.runtime.sendMessage({ tipo: 'portal_os_lida', os, dia: OSL.dia, periodo: OSL.periodo, forma: T.formaNaOS(OSL.forma, LIDO.forma), texto: T.redigir(pp.texto).slice(0, 200) }, () => void chrome.runtime.lastError); } catch (e) { /* painel fechado */ }
   }
 
+  // ------------------------------------------------------------------ 0.12.3 (01/12): biometria pendente na tela → NIOGEN avisa o cliente
+  // Ricardo, 01/12 (L-641): "o sistema poderia enviar a mensagem da biometria automaticamente pra ela quando chega a essa tela
+  // (...) Pra mensagem ser enviada, eu tenho que voltar na ficha e clicar em Consultar GED360 agora". O bloco "Análise de
+  // biometria · Biometria pendente" do portal quer dizer que a Nio já mandou o link ao cliente. SÓ LÊ o texto da tela — nenhum
+  // clique (nem em "Consultar Biometria", nem em "Abrir OS"), nada na rede do portal. Avisa o painel uma vez cada vez que o
+  // bloco aparece; o painel pede ao NIOGEN a leitura do GED360, e é ela que manda o aviso ao cliente (uma vez por venda).
+  const BIO = { visto: false };
+  function checarBio() {
+    const t = String((document.body && document.body.innerText) || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const pendente = /analise de biometria[\s\S]{0,120}biometria pendente/.test(t);
+    if (!pendente) { BIO.visto = false; return; }
+    if (BIO.visto) return;
+    BIO.visto = true;
+    try { chrome.runtime.sendMessage({ tipo: 'portal_bio_pendente' }, () => void chrome.runtime.lastError); } catch (e) { /* painel fechado */ }
+  }
+
   // ------------------------------------------------------------------ 0.10.0 (22/11): o que está nos campos do portal → ficha do lead
   // SÓ LÊ o DOM (valor dos campos visíveis). Nenhum clique, nada na rede. Fica em memória até o painel pedir; a função do banco
   // (lead_dados_do_portal) grava só o que está vazio na ficha e recusa tudo se o CPF da tela não for o do lead.
@@ -959,6 +975,7 @@
   function empurraEstado(forca) {
     const estado = { tipo: 'estado', etapa: detectarEtapa(), avisos: detectarAvisos(), historico: naHistorico() };
     try { checarOS(estado.etapa); } catch (e) { /* só leitura */ }
+    try { checarBio(); } catch (e) { /* só leitura */ }
     lerCampos(false);
     const chave = JSON.stringify([estado.etapa, estado.avisos.map((a) => a.codigo), estado.historico]);
     if (!forca && chave === ultimo) return;

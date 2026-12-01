@@ -342,6 +342,39 @@
     }
     S.ocupado = false; desenha();
   }
+  // 0.12.3 (01/12, L-641 — Ricardo: "o sistema poderia enviar a mensagem da biometria automaticamente pra ela quando chega a essa
+  // tela"): o portal mostrou "Biometria pendente" (a Nio já mandou o link) → o painel pede ao NIOGEN a leitura do GED360 da venda
+  // aberta, a mesma do botão "Consultar no GED360 agora" da ficha. É essa leitura que manda o aviso ao cliente, uma vez por venda
+  // (o banco não repete). O GED360 pode levar alguns segundos para mostrar o envio: tenta 3 vezes, a cada 45 s.
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (!msg || msg.tipo !== 'portal_bio_pendente' || !sender.tab) return;
+    if (S.tabId != null && sender.tab.id !== S.tabId) return;
+    pedirLeituraBio(1);
+  });
+  async function pedirLeituraBio(tentativa, alvoFixo) {
+    if (!['admin', 'backoffice'].includes(S.perfil)) return;
+    const vendaId = alvoFixo ? alvoFixo.vendaId : (S.dados && S.dados.venda_id) || null;
+    const convId = alvoFixo ? alvoFixo.convId : (!vendaId && ehLeadSemVenda() && S.conversa ? S.conversa.id : null);
+    if (!vendaId && !convId) {
+      aviso('O portal mostra a biometria pendente. Abra a venda no painel para o NIOGEN avisar o cliente sozinho (ou use "Consultar no GED360 agora" na ficha).', 'bad'); desenha(); return;
+    }
+    const chave = `bio_pedida:${vendaId || convId}`;
+    if (tentativa === 1) {
+      try { const j = await chrome.storage.session.get(chave); if (j && j[chave]) return; await chrome.storage.session.set({ [chave]: Date.now() }); } catch (e) { /* segue */ }
+    }
+    const denovo = () => setTimeout(() => pedirLeituraBio(tentativa + 1, { vendaId, convId }), 45000);
+    try {
+      const r = await api('/functions/v1/credito-consulta', { method: 'POST', body: vendaId ? { acao: 'bio', venda_id: vendaId } : { acao: 'bio', conversa_id: convId } });
+      if (r && Array.isArray(r.biometrias) && r.biometrias.length && !r.erro) {
+        aviso('Biometria pendente no portal: o NIOGEN leu o GED360 e o aviso do link vai ao cliente sozinho.', 'ok'); desenha(); return;
+      }
+      if (tentativa < 3) { if (tentativa === 1) { aviso('Biometria pendente no portal: o GED360 ainda não mostra o envio — tento de novo em instantes.', 'ok'); desenha(); } denovo(); return; }
+      aviso(`Biometria pendente no portal, mas o GED360 ainda não mostra o envio${r && r.erro ? ` (${r.erro})` : ''}. Use "Consultar no GED360 agora" na ficha em alguns minutos.`, 'bad'); desenha();
+    } catch (e) {
+      if (tentativa < 3) { denovo(); return; }
+      aviso(`Biometria pendente no portal, mas o NIOGEN não conseguiu ler o GED360: ${e.message}. Use "Consultar no GED360 agora" na ficha.`, 'bad'); desenha();
+    }
+  }
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || msg.tipo !== 'historico_progresso' || !S.hist) return;
     S.hist.progresso = [...(S.hist.progresso || []).slice(-11), msg.texto];

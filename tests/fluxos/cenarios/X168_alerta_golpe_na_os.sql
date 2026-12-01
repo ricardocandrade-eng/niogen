@@ -16,9 +16,9 @@ select sim.fila_rodar();
 select sim.confere('OS gravada: o alerta de golpe saiu, sem esperar a instalação',
   (select count(*) from sim.envios where conversa = :'a' and n > :n0 and texto like '%DDD 62%') = 1,
   (select string_agg(n || ': ' || left(texto, 50), ' | ' order by n) from sim.envios where conversa = :'a'));
-select sim.confere('o alerta cita o DDD 62, manda bloquear e avisar',
+select sim.confere('o alerta cita o DDD 62, manda não responder e avisar (0461)',
   exists (select 1 from sim.envios where conversa = :'a' and n > :n0 and texto like '%DDD 62%'
-           and texto ilike '%bloqueie%' and texto ilike '%me avise%'), null);
+           and texto ilike '%não responda%' and texto ilike '%me avise%'), null);
 select sim.confere('o alerta entra na fila depois das outras mensagens do pedido',
   (select min(id) from public.chatwoot_acoes where conversa_id = :'a' and payload ->> 'texto_chave' = 'bo_alerta_golpe')
   > coalesce((select max(id) from public.chatwoot_acoes where conversa_id = :'a' and momento = 'os' and tipo = 'mensagem'
