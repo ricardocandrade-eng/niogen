@@ -13,8 +13,8 @@ select sim.confere('"Divinopolis" sem acento casa',    public.cluster_da_area('D
 select sim.confere('Juiz de Fora continua Regular',    public.cluster_da_area('Juiz de Fora', 'MG', 'Centro') = 'regular', null);
 select sim.confere('Cuiabá/MT desligada não tem cluster',  public.cluster_da_area('Cuiabá', 'MT', null) is null, public.cluster_da_area('Cuiabá', 'MT', null));
 select sim.confere('Palmas sem UF não vira a do Tocantins (cai em MG, que não tem)', public.cluster_da_area('Palmas', null, null) is null, null);
-select sim.confere('345 na carteira, todas as 320 das 21 UFs de fuso −3 ativas, as 25 de outro fuso com o histórico fuso_pendente',
-  (select count(*) from public.config_area) = 345
+select sim.confere('341 na carteira (0453: menos as 4 duplicatas DF de cidades de GO), todas as 316 das 21 UFs de fuso −3 ativas, as 25 de outro fuso com o histórico fuso_pendente',
+  (select count(*) from public.config_area) = 341
   and not exists (select 1 from public.config_area where not ativo and uf not in ('AC', 'AM', 'RR', 'RO', 'MT', 'MS'))
   and (select count(*) from public.area_ativa_hist where motivo like 'fuso_pendente%') = 25,
   (select count(*) || ' · ' || count(*) filter (where ativo) from public.config_area));
