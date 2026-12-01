@@ -4,6 +4,7 @@
 # (1342993658907403) e grava uma linha em public.waba_qualidade (migration 0102). O Painel do NIOGEN mostra um alarme quando a
 # última leitura não é GREEN (ou quando não há leitura há mais de 2 dias). É alarme, não trava: nada deixa de sair por isso.
 # Por quê: o teto 2/dia · 15/mês acabou (Ricardo, 10/11 10h29) — a qualidade do número passa a ser vigiada.
+# 01/12: o limite vem de whatsapp_business_manager_messaging_limit (a Meta deprecou messaging_limit_tier); a coluna mantém o nome.
 # 17/11 (0264): no mesmo horário lê a lista de templates da WABA Nio e passa o status da Meta para config_templates_waba.
 #
 # Credenciais (só IDs/nomes, nunca valores): "Supabase Nio (service role)", "WABA Nio (Nio_API)". Chave da API do n8n: N8N_API_KEY_NIO.
@@ -49,11 +50,11 @@ def build(ids):
         {'rule': {'interval': [{'field': 'cronExpression', 'expression': '0 8,14 * * *'}]}}, 0, 0)
     add('2 · Graph quality_rating', 'n8n-nodes-base.httpRequest', 4.2, {
         'method': 'GET',
-        'url': f'https://graph.facebook.com/v21.0/{PHONE_ID}?fields=quality_rating,messaging_limit_tier,status,name_status',
+        'url': f'https://graph.facebook.com/v21.0/{PHONE_ID}?fields=quality_rating,whatsapp_business_manager_messaging_limit,status,name_status',
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'options': {'timeout': 20000}}, 240, 0, credentials=wa_cred, retryOnFail=True, maxTries=2, waitBetweenTries=5000)
     corpo = ("={{ JSON.stringify({ phone_number_id: '" + PHONE_ID + "', "
-             "quality_rating: $json.quality_rating || null, messaging_limit_tier: $json.messaging_limit_tier || null, "
+             "quality_rating: $json.quality_rating || null, messaging_limit_tier: $json.whatsapp_business_manager_messaging_limit || null, "
              "status: $json.status || null, bruto: $json }) }}")
     add('3 · Supabase gravar leitura', 'n8n-nodes-base.httpRequest', 4.2, {
         'method': 'POST', 'url': f'{dm.SB}/rest/v1/waba_qualidade',
