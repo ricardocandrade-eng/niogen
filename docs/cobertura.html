@@ -341,6 +341,19 @@
   let acoesDec = [], acoesCred = [];
   ['cep', 'numero'].forEach((n) => F[n].addEventListener('input', () => { opcaoEndereco = ''; }));
   const endereco = () => ({ cep: NG.soDigitos(F.cep.value), numero: F.numero.value.trim(), complemento: F.complemento.value.trim() });
+  // 02/12 (Ricardo: "Faz a Cobertura usar o ViaCEP também"): rua, bairro, cidade e UF do CEP consultado vão ao formulário da Nio
+  // quando o portal e o DFV não trazem (o mesmo que a Ficha faz com o ViaCEP da conversa). Uma busca por CEP, < 1 s, antes do portal.
+  let viaCepEnd = null;   // {cep, rua, bairro, cidade, uf}
+  function buscarViaCep(cep, minha) {
+    if (viaCepEnd && viaCepEnd.cep === cep) return;
+    viaCepEnd = null;
+    fetch(`https://viacep.com.br/ws/${cep}/json/`, { signal: AbortSignal.timeout(5000) }).then((r) => r.json()).then((j) => {
+      if (minha !== rodada || !j || j.erro) return;
+      viaCepEnd = { cep, rua: j.logradouro || '', bairro: j.bairro || '', cidade: j.localidade || '', uf: j.uf || '' };
+      desenharDecisao();   // os links do formulário saem de novo, agora com bairro e cidade
+    }).catch(() => {});
+  }
+  const endComViaCep = () => { const e = ultimo || endereco(); return viaCepEnd && viaCepEnd.cep === e.cep ? { ...viaCepEnd, ...e } : e; };
 
   // ------------------------------------------------------------ DFV (detalhe embaixo dos passos; o veredito fica no passo 2)
   const dado = (k, v) => `<div class="d-l"><span>${esc(k)}</span><b>${v == null || v === '' ? '—' : v}</b></div>`;
@@ -515,7 +528,7 @@
     </div>`;
   // ------------------------------------------------------------ Forms "Tratamento nacional de endereço - NIO" já preenchido
   // (11/11 ~23h20, pedido do Ricardo). 20/11 (L-219): a montagem mora em NG.formsNioUrl (a Ficha usa a mesma; CEP 00000-000).
-  const formsUrl = (base, motivo) => NG.formsNioUrl(base, motivo, { end: ultimo || endereco(), portal: (portal && portal.s) || {},
+  const formsUrl = (base, motivo) => NG.formsNioUrl(base, motivo, { end: endComViaCep(), portal: (portal && portal.s) || {},
     dfv: dfv && dfv.estado === 'pronto' ? dfv.r : null, email: eu.email || '' });
   const titulo = (t) => String(t || '').toLowerCase().replace(/(^|[\s(-])([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E)(?= )/g, (m) => m.toLowerCase());
   const BT = {
@@ -806,6 +819,7 @@
     resEnd.textContent = resEnd.dataset.base;
     guardarSessao({ end: { cep: F.cep.value, numero: e.numero, complemento: e.complemento }, consultou: true });   // 25/11: painel
     rodarDfv(e, minha);       // ≤ 1 s (prévia)
+    buscarViaCep(e.cep, minha);   // 02/12: bairro e cidade do formulário da Nio
     rodarPortal(e, minha);    // ~15–25 s (decide)
   }
   form.addEventListener('submit', (ev) => { ev.preventDefault(); consultar(); });
@@ -1039,7 +1053,8 @@
       resEnd.textContent = resEnd.dataset.base;
     }
     portal = { estado: 'pronto', s, viaCredito: true };
-    if (!dfv || !mesmo) rodarDfv(e, rodada);   // DFV ≤ 1 s — o passo 2 fica completo
+    if (!dfv || !mesmo) rodarDfv(e, rodada);
+    buscarViaCep(e.cep, rodada);   // 02/12   // DFV ≤ 1 s — o passo 2 fica completo
     desenharDecisao();
   }
   // fic (26/11, Ricardo: "preciso digitar apenas o CPF"): endereço, celular e e-mail fictícios, do rodízio do operador.
