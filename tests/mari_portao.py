@@ -405,14 +405,19 @@ def cen_ae(c):   # P30 (13/11, Ricardo; conversa #86): depois do "sem cobertura"
 def cen_af(c):   # P31 (13/11, medido): a 1ª resposta PEDE O CEP — sem menu, uma mensagem só, e o CEP sozinho segue o fluxo
     # Falha de produção que este cenário reproduz: na janela de 14 dias de 13/11, a 1ª resposta citava o CEP em 35 de 108
     # conversas (o resto saía como "O que você prefere ver primeiro?" + 3 botões) e 37 conversas nunca deram CEP.
+    # 01/12: desde a abertura B4 (24/11, decisão do Ricardo) a 1ª resposta é a âncora + 3 botões (casa / comércio / cliente Nio)
+    # e o pedido do endereço vem no toque do botão — com o CEP citado. O que a P31 protege segue valendo: sem o menu antigo,
+    # sem preço sem anúncio, sem promessa de cobertura, e o CEP sozinho segue o fluxo.
     r = c.diz('Oi! Vi o anúncio e quero saber se a Nio chega na minha rua.')
     t = fala(r)
-    c.exige(not (r.get('interativo') or {}), f'[P31] 1ª resposta com interativo (menu): {(r.get("interativo") or {}).get("chave")}')
-    c.exige('cep' in t, f'[P31] a 1ª resposta não pediu o CEP: «{t[:220]}»')
-    c.exige(not re.search(r'prefere ver primeiro|falar com alguem|ver os planos', t), f'[P31] a 1ª resposta ainda oferece o menu: «{t[:220]}»')
-    bal = r.get('baloes') if isinstance(r.get('baloes'), list) else [r.get('resposta') or '']
-    c.exige(len([b for b in bal if (b or '').strip()]) == 1, f'[P31] abertura em mais de 1 mensagem: {bal}')
-    c.exige(not re.search(RX_RS_P31, t), f'[P31] preço na abertura: «{t[:200]}»')
+    c.exige((r.get('interativo') or {}).get('chave') == 'abertura', f'[P31] 1ª resposta sem a abertura: {(r.get("interativo") or {}).get("chave")}')
+    c.exige(not re.search(r'prefere ver primeiro|falar com alguem|ver os planos', t), f'[P31] a 1ª resposta ainda oferece o menu antigo: «{t[:220]}»')
+    c.exige(not re.search(RX_RS_P31, t), f'[P31] preço na abertura sem anúncio: «{t[:200]}»')
+    c.exige(not re.search(r'\bchega\b[^.?!]{0,30}\bsim\b|temos cobertura|atendemos (o|a|seu|sua)', t), f'[P31] prometeu cobertura antes do DFV: «{t[:200]}»')
+    r = c.diz('🏡 Pra minha casa')
+    t = fala(r)
+    c.exige('cep' in t, f'[P31] depois do botão, a Mari não pediu o endereço com o CEP: «{t[:220]}»')
+    c.exige(not re.search(RX_RS_P31, t), f'[P31] preço antes do endereço: «{t[:200]}»')
     c.exige(not re.search(r'\bchega\b[^.?!]{0,30}\bsim\b|temos cobertura|atendemos (o|a|seu|sua)', t), f'[P31] prometeu cobertura antes do DFV: «{t[:200]}»')
     c.exige(r.get('modelo') == 'abertura_b2', f'[P31] a abertura passou pelo Claude (modelo {r.get("modelo")!r})')
     # o cliente manda só o CEP: segue o fluxo (pede o número), sem repetir a saudação
@@ -1286,6 +1291,7 @@ def main():
                     res[fut[f]] = f.result()
                 except TetoExcedido as e:
                     motivo = str(e)
+                    print(f'⛔ {motivo}', flush=True)
                     ex.shutdown(wait=False, cancel_futures=True)
                     break
         completa = motivo is None and len(res) == len(escolha) and not parcial
@@ -1312,10 +1318,19 @@ def main():
             json.dump({'hash': h, 'detalhe': detalhe, 'log': {k: c.log for k, c in res.items()}}, fh, ensure_ascii=False, indent=1)
         dj = json.dumps(detalhe, ensure_ascii=False).replace('$', '＄')
         mot = (motivo or '').replace('$m$', '')[:300]
-        B.sql("insert into public.mari_portao_rodadas (tipo, hash_codigo, modelo, verdes, vermelhos, total, custo_usd, completa, motivo, detalhe) "
-              f"values ('bateria', '{h}', '{','.join(modelos) or '?'}', {verdes}, {verm}, {len(escolha)}, {GASTO['usd']:.4f}, "
-              f"{'true' if completa else 'false'}, {('$m$' + mot + '$m$') if mot else 'null'}, $j${dj}$j$::jsonb)", escrita=True)
-        print(f'\n{verdes}/{len(escolha)} verdes · US$ {GASTO["usd"]:.2f} · {seg / 60:.1f} min · modelo {",".join(modelos) or "?"}')
+        # 01/12: o resumo sai ANTES de gravar, e a gravação que falha avisa em vez de derrubar o script (em 01/12 17h24 a
+        # rodada parou no teto, a gravação quebrou e não sobrou nem o motivo na tela).
+        print(f'\n{verdes}/{len(escolha)} verdes · {verm} vermelhos · {len(escolha) - len(res)} não rodados · US$ {GASTO["usd"]:.2f} · '
+              f'{seg / 60:.1f} min · modelo {",".join(modelos) or "?"}', flush=True)
+        gravou = True
+        try:
+            B.sql("insert into public.mari_portao_rodadas (tipo, hash_codigo, modelo, verdes, vermelhos, total, custo_usd, completa, motivo, detalhe) "
+                  f"values ('bateria', '{h}', '{','.join(modelos) or '?'}', {verdes}, {verm}, {len(escolha)}, {GASTO['usd']:.4f}, "
+                  f"{'true' if completa else 'false'}, {('$m$' + mot + '$m$') if mot else 'null'}, $j${dj}$j$::jsonb)", escrita=True)
+        except Exception as e:   # noqa: BLE001
+            gravou = False
+            print(f'⚠️ a rodada NÃO foi gravada em mari_portao_rodadas ({str(e)[:200]}) — o portão não abre por ela; o detalhe está em tests/saida/mari_portao_{stamp}.json')
+        completa = completa and gravou
         if completa and verm == 0:
             print(f'✅ PORTÃO ABERTO para o hash {h} por 6 h — deploy_mari.py codigo/estrutura pode publicar.')
         else:

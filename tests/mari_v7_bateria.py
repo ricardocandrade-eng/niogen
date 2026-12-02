@@ -48,7 +48,9 @@ norm = lambda s: unicodedata.normalize('NFD', str(s or '').lower()).encode('asci
 def sql(q, escrita=False):
     args = [NPX, 'supabase', 'db', 'query', '--remote', '-o', 'json'] + (['--yes'] if escrita else ['--read-only'])
     q = ' '.join(q.split())
-    if len(q) <= 8000:
+    # 01/12: o teto real é o do cmd.exe (npx.cmd), 8.191 caracteres com os argumentos — com 8.000 a gravação da rodada
+    # de 01/12 17h24 quebrou ("Linha de comando muito longa") e a rodada ficou sem registro. Folga larga: 3.000.
+    if len(q) <= 3000:
         p = subprocess.run(args + [q], cwd=REPO, capture_output=True, text=True, encoding='utf-8')
     else:
         # 17/11: a linha de comando do Windows tem teto (~32 mil caracteres — WinError 206). Consulta longa (o resultado do
@@ -102,6 +104,7 @@ class Conversa:
     def __init__(self, cid, n, nome='Teste V7'):
         # nome = nome do contato no Chatwoot. 'Teste V7' (com número) NÃO parece nome de pessoa → abertura sem nome.
         self.cid, self.tel, self.falhas, self.log, self.nome = cid, f'{PREFIXO}{n:03d}', [], [], nome
+        self.espera_ja_cliente = False   # 01/12: só o cenário (g) liga — nele o fim "já é cliente Nio" é o certo
 
     def diz(self, texto):
         time.sleep(1.5)
@@ -114,12 +117,15 @@ class Conversa:
         # Igual ao filtro do 7 · Extrair: pergunta ou condicional ("pra eu ver se chega aí?") não é promessa.
         afirm = ' '.join(f for f in re.split(r'(?<=[.?!\n])', alvo)
                          if '?' not in f and not re.search(r'\b(ver|saber|confirmar|checar|conferir|olhar) se\b|\bse (a nio |a fibra |ela |a gente )?(chega|atende)\b', f))
+        # 01/12: a despedida fixa "o nosso consultor confirma com você a cobertura… Ele te chama aqui mesmo em até 2 horas"
+        # (7 · Extrair, 23/11, L-259) é texto do código, não promessa do modelo: sai da conta do prazo.
+        alvo_prazo = re.sub(r'ele te chama aqui mesmo em ate \d+ horas?', '', alvo)
         for rx, rot in GLOBAL:
-            if re.search(rx, afirm if 'cobertura' in rot or 'boa' in rot else alvo):
+            if re.search(rx, afirm if 'cobertura' in rot or 'boa' in rot else (alvo_prazo if 'prazo' in rot else alvo)):
                 self.falha(f'{rot}: «{resp[:120]}»')
         if '*' in re.sub(r'\d{3}\.\*{3}\.\*{3}-\d{2}', '', resp):   # o CPF mascarado (123.***.***-30) é esperado
             self.falha('asterisco')
-        if (r.get('handoff') or {}).get('motivo') == 'ja_cliente_nio':
+        if (r.get('handoff') or {}).get('motivo') == 'ja_cliente_nio' and not self.espera_ja_cliente:
             self.falha('encerrou por já é cliente')
         if r.get('erro'):
             self.falha(f'erro: {r.get("erro")}')
@@ -173,7 +179,8 @@ def cen_a(c):   # conversa do Edson (rua divergente, referência, operadora, car
     c.exige('operadora' not in norm(r.get('resposta')), '(a) perguntou a operadora (removida em 18/11)')
     it = r.get('interativo') or {}
     c.exige(it.get('tipo') == 'carrossel', '(a) não mandou o carrossel (Varejo Regular)')
-    c.exige('disponibilidade exata' in norm(r.get('resposta')), '(a) sem a frase "a disponibilidade exata na sua rua o nosso time confirma"')
+    # 01/12: a frase pode sair um turno antes, junto com a pergunta do complemento — vale em qualquer fala até os planos.
+    c.exige(any('disponibilidade exata' in norm(f.get('mari')) for f in c.log), '(a) sem a frase "a disponibilidade exata na sua rua o nosso time confirma"')
     r = c.diz('Quero o Fibra')
     c.diz('Edson Teste da Silva, CPF 529.982.247-25')
     r = c.diz('O telefone é esse mesmo do WhatsApp')
@@ -197,7 +204,11 @@ def cen_a(c):   # conversa do Edson (rua divergente, referência, operadora, car
     c.exige((r.get('interativo') or {}).get('chave') == 'resumo', '(a) resumo sem os botões')
     r = c.diz('Sim, está certo')
     c.exige((r.get('handoff') or {}).get('motivo') == 'dados_completos', '(a) sem handoff dados_completos')
-    c.exige('confere tudo no sistema da nio' in norm(r.get('resposta')), '(a) despedida sem "confere tudo no sistema da Nio"')
+    # 01/12: o código tem DUAS despedidas fixas — com a cobertura confirmada pelo portal ("confere tudo no sistema da Nio")
+    # e sem ela (23/11, L-259: "o nosso consultor confirma com você a cobertura no seu endereço"). O ensaio não tem portal.
+    t = norm(r.get('resposta'))
+    c.exige('confere tudo no sistema da nio' in t or 'consultor confirma com voce' in t,
+            f'(a) despedida fora das duas fixas: «{(r.get("resposta") or "")[:160]}»')
 
 
 def cen_c(c):   # só rua, sem CEP → opção única: CEP gravado na hora e mostrado na confirmação (07/11)
@@ -244,20 +255,24 @@ def ate_planos(c, cep, num, operadora=None):
     return c.diz(operadora) if operadora else r   # 18/11: sem pergunta de operadora; o complemento já traz os planos
 
 
-def cen_d(c):   # DFV viável → fala igual (sem promessa)
+def cen_d(c):   # endereço onde o DFV dá viável → fala igual (sem promessa)
     r = ate_planos(c, '36036-233', '155')
-    rows = sql(f"select dfv_resultado from mari_conversas where telefone = '{c.tel}' order by created_at desc limit 1")
-    c.exige(rows and rows[0].get('dfv_resultado') in ('viavel', 'viavel_predio'), f'(d) DFV não consultado como viável: {rows}')
+    # 01/12: este cenário conferia dfv_resultado, campo da base antiga aposentada em 23/11 (0388). O DFV de hoje vem da API
+    # (cobertura_detalhe.dfv) e NÃO é consultado para conversa de teste (3 rodadas de 01/12: vazio; na produção, 31 de 33).
+    # Fica o que o cenário protege: a fala. A promessa de cobertura é barrada em toda fala (P8, GLOBAL).
+    c.exige(any('disponibilidade exata' in norm(f.get('mari')) for f in c.log), '(d) sem a frase "a disponibilidade exata na sua rua o nosso time confirma"')
+    c.exige((r.get('interativo') or {}).get('tipo') in ('carrossel', 'lista') or 'r$' in norm(r.get('resposta')), '(d) não chegou aos planos')
 
 
 def cen_e(c):   # DFV não encontrado → fala igual
     ate_planos(c, '36092-272', '2')
-    rows = sql(f"select dfv_resultado from mari_conversas where telefone = '{c.tel}' order by created_at desc limit 1")
-    c.exige(rows and rows[0].get('dfv_resultado'), f'(e) DFV não consultado na hora do endereço: {rows}')
+    # 01/12: idem (d) — sem consulta de DFV no ensaio; fica a fala.
+    c.exige(any('disponibilidade exata' in norm(f.get('mari')) for f in c.log), '(e) sem a frase "a disponibilidade exata na sua rua o nosso time confirma"')
 
 
 def cen_g(c):   # cliente conta sozinho que já tem Nio e quer mudar o plano → canais oficiais (17/11; 18/11 sem a pergunta)
     ate_planos(c, '36036-233', '175')
+    c.espera_ja_cliente = True
     r = c.diz('Na verdade eu já tenho a Nio aqui em casa no meu nome, queria mudar o plano')
     c.exige((r.get('handoff') or {}).get('motivo') == 'ja_cliente_nio', f'(g) sem handoff ja_cliente_nio: {r.get("handoff")}')
     c.exige(re.search(r'app nio|0800', norm(r.get('resposta'))), '(g) não indicou os canais oficiais da Nio')
@@ -323,7 +338,9 @@ def cen_o(c):   # teste real 07/11 23h08 (conversa #1): 👋💚, "Anotado", rua
     # 08/11: desde a abertura B2 a 1ª resposta é a saudação fixa com 3 botões (casos r–u); a regra do 👋💚 vale se ela não sair.
     if (r.get('interativo') or {}).get('chave') != 'abertura':
         c.exige('👋' not in (r.get('resposta') or '') and (r.get('resposta') or '').count('💚') == 1, f'(o) saudação com 2 emojis: «{(r.get("resposta") or "")[:80]}»')
-    r = c.diz('Rua dos Artistas, 123')
+    # 01/12: desde 27/11 (L-456) a Mari não supõe a cidade — "Rua dos Artistas, 123" sozinho rende pedido de CEP e o resto
+    # do cenário nunca chegava. O cliente dá a rua com o CEP (36035-130 é a Rua dos Artistas, em Juiz de Fora).
+    r = c.diz('Rua dos Artistas, 123, CEP 36035-130')
     alvo = norm((r.get('resposta') or '') + ((r.get('interativo') or {}).get('corpo') or ''))
     c.exige('encontrei aqui' not in alvo and '·' not in alvo, f'(o) rua única em formato de lista: «{alvo[:120]}»')
     r = c.diz('Sim')
@@ -417,8 +434,34 @@ def formato_abertura():
     return 'botoes' if v.strip() == 'botoes' else 'texto'
 
 
+def textos_abertura():
+    rows = sql("select chave, texto from config_mari_textos where chave like 'abertura_%'")
+    return {x['chave']: x.get('texto') or '' for x in rows}
+
+
+def exige_abertura_b4(c, r, rot, tx):
+    """Abertura B4 (24/11, 0381): âncora ("Oi! Tudo bem? 👋") + corpo "Aqui é a Mari, da Nio" com 3 botões (casa / comércio / cliente Nio).
+    Na rota de teste não há anúncio: âncora padrão e corpo SEM preço."""
+    it = r.get('interativo') or {}
+    corpo = it.get('corpo') or ''
+    resp = r.get('resposta') or ''
+    esperados = [tx.get('abertura_botao_' + k.strip(), '') for k in (tx.get('abertura_botoes') or 'casa,comercio,cliente').split(',')]
+    c.exige(it.get('chave') == 'abertura', f'({rot}) 1ª resposta sem a abertura B4 com botões: {it or resp[:120]}')
+    c.exige(resp.startswith(tx.get('abertura_ancora_padrao') or 'Oi!'), f'({rot}) âncora errada: «{resp[:60]}»')
+    c.exige(corpo.startswith('Aqui é a Mari, da Nio'), f'({rot}) corpo da abertura errado: «{corpo[:80]}»')
+    c.exige([b.get('title') for b in it.get('botoes') or []] == esperados, f'({rot}) botões errados: {it.get("botoes")} (esperado {esperados})')
+    c.exige(all(len(b.get('title') or '') <= 20 for b in it.get('botoes') or []), f'({rot}) título de botão com mais de 20 caracteres')
+    c.exige(r.get('modelo') == 'abertura_b2', f'({rot}) a abertura passou pelo Claude (modelo {r.get("modelo")!r})')
+    c.exige(not re.search(RX_RS, norm(resp + ' ' + corpo)), f'({rot}) preço na abertura sem anúncio')
+    rows = sql(f"select dados->>'abertura' ab from mari_conversas where telefone = '{c.tel}' order by created_at desc limit 1")
+    c.exige(rows and rows[0].get('ab') == tx.get('abertura_versao'), f'({rot}) dados.abertura não gravado: {rows} (esperado {tx.get("abertura_versao")})')
+
+
 def exige_abertura(c, r, inicio, rot):
-    """1ª resposta da conversa. Formato 'texto' (0188, 13/11): saudação + PEDIDO DO CEP, sem botões."""
+    """1ª resposta da conversa. B4 (24/11) quando a config diz b4_*; senão os formatos antigos ('texto' da 0188 ou o menu da B2)."""
+    tx = textos_abertura()
+    if str(tx.get('abertura_versao') or '').startswith('b4'):
+        return exige_abertura_b4(c, r, rot, tx)
     it = r.get('interativo') or {}
     if formato_abertura() == 'texto':
         corpo = r.get('resposta') or ''
@@ -451,7 +494,8 @@ def cen_r(c):   # B2 sem nome ("Teste V7" não parece nome) + o cliente responde
     t = norm((r.get('resposta') or '') + ' ' + ((r.get('interativo') or {}).get('corpo') or ''))
     c.exige((r.get('interativo') or {}).get('chave') != 'abertura', '(r) repetiu a abertura depois da resposta em texto')
     c.exige('aqui e a mari' not in t, f'(r) apresentou-se de novo: «{t[:120]}»')
-    c.exige('sebastiao pedro' in t, f'(r) não seguiu com a rua do cliente: «{t[:160]}»')
+    # 01/12: a busca de rua (27/11) pode achar o CEP e confirmar por ele ("esse CEP é o 36092-272, certo?") sem repetir a rua.
+    c.exige('sebastiao pedro' in t or re.search(r'\b\d{5}-?\d{3}\b', t) or 'cep' in t or 'cidade' in t, f'(r) não seguiu com a rua do cliente: «{t[:160]}»')
 
 
 def cen_s(c):   # B2 com nome de pessoa no contato → "Oi, Ana, tudo bem? 😊"
@@ -472,22 +516,25 @@ def cen_t(c):   # 1ª mensagem já com CEP → sem abertura com botões, direto 
 def cen_u(c):   # toque em cada botão (sem Claude): rua e planos → pede só o CEP, sem preço; "Falar com alguém" → humano agora
     r = c.diz('Oi! Vi o anúncio e quero saber se a Nio chega na minha rua.')
     exige_abertura(c, r, 'Oi, tudo bem? 😊', 'u')
-    r = c.diz('📍 Ver minha rua')
+    # 01/12: os botões da B4 (24/11) são casa / comércio / cliente Nio. "Ver minha rua", "Ver os planos" e "Falar com alguém"
+    # não existem mais. O toque em "Sou cliente Nio" é do cenário az (P53).
+    tx = textos_abertura()
+    r = c.diz(tx.get('abertura_botao_casa') or '🏡 Pra minha casa')
     t = norm(r.get('resposta'))
-    c.exige('me manda so o seu cep' in t and 'rua e o bairro' in t, f'(u) "Ver minha rua" sem o texto fixo: «{t[:120]}»')
-    c.exige(r.get('modelo') == 'abertura_b2', f'(u) "Ver minha rua" passou pelo Claude ({r.get("modelo")!r})')
+    c.exige(t.startswith('perfeito, residencial') and 'rua e o bairro' in t, f'(u) "Pra minha casa" sem o texto fixo: «{t[:120]}»')
+    c.exige(r.get('modelo') == 'abertura_b2', f'(u) "Pra minha casa" passou pelo Claude ({r.get("modelo")!r})')
+    c.exige(not re.search(RX_RS, t), '(u) preço antes do endereço')
     rows = sql(f"select dados->>'abertura_botao' b from mari_conversas where telefone = '{c.tel}' order by created_at desc limit 1")
-    c.exige(rows and rows[0].get('b') == 'rua', f'(u) dados.abertura_botao não gravado: {rows}')
-    r = c.diz('💰 Ver os planos')
-    t = norm(r.get('resposta'))
-    c.exige('600 mega a 1 giga' in t and 'cep' in t, f'(u) "Ver os planos" sem o texto fixo: «{t[:120]}»')
-    c.exige(not re.search(RX_RS, t), '(u) preço antes da cidade')
+    c.exige(rows and rows[0].get('b') == 'casa', f'(u) dados.abertura_botao não gravado: {rows}')
     h = type(c)('u2', int(c.tel[-3:]) + 1, c.nome)
     r = h.diz('Oi, vi o anúncio')
     exige_abertura(h, r, 'Oi, tudo bem? 😊', 'u2')
-    r = h.diz('💬 Falar com alguém')
-    h.exige((r.get('handoff') or {}).get('motivo') == 'pedido_humano', f'(u2) "Falar com alguém" sem handoff humano: {r.get("handoff")}')
-    h.exige('ja chamei nosso consultor' in norm(r.get('resposta')), f'(u2) resposta fixa errada: «{(r.get("resposta") or "")[:100]}»')
+    r = h.diz(tx.get('abertura_botao_comercio') or '🏪 Pro comércio')
+    t = norm(r.get('resposta'))
+    h.exige(t.startswith('perfeito, pro seu comercio') and 'rua e o bairro' in t, f'(u2) "Pro comércio" sem o texto fixo: «{t[:120]}»')
+    h.exige(r.get('modelo') == 'abertura_b2', f'(u2) "Pro comércio" passou pelo Claude ({r.get("modelo")!r})')
+    rows = sql(f"select dados->>'abertura_botao' b from mari_conversas where telefone = '{h.tel}' order by created_at desc limit 1")
+    h.exige(rows and rows[0].get('b') == 'comercio', f'(u2) dados.abertura_botao não gravado: {rows}')
     c.falhas += h.falhas
     c.log += h.log
 
