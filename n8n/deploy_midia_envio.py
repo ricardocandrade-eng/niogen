@@ -24,7 +24,10 @@ WF_NOME = 'mari_midia_envio'
 ID_KEY = 'midia_envio_workflow_id'
 ROTA = 'mari-midia-envio'
 EXPORT = os.path.join(AQUI, 'mari_midia_envio.json')
-PNID = '1342993658907403'   # WABA Nio (INFRA §4)
+PNID = '1342993658907403'   # WABA Nio (INFRA §4) — padrão
+# 0466 (02/12/2026): a Mari atende também na caixa 162399 (número do disparo). A voz e a imagem saem pelo número da caixa da
+# conversa: o nó "Caixa" lê a conversa no Chatwoot (inbox_id) e o "Número" escolhe o phone_number_id. Sem conversa: o padrão.
+CAIXAS = {'153431': '1342993658907403', '162399': '1124589070738034'}
 CONTA_CW = '195428'
 
 JS_PEDIDO = r"""
@@ -46,6 +49,13 @@ return [{ json: {
   caminho: `mari/${pasta}/mari_${Date.now()}.ogg`,
 } }];
 """
+JS_NUMERO = r"""
+// 0466: phone_number_id da caixa da conversa (lida no nó Caixa); caixa desconhecida ou sem conversa → número da Mari.
+const p = $('Pedido').first().json;
+const caixa = String(($input.first().json || {}).inbox_id || '');
+const CAIXAS = %CAIXAS%;
+return [{ json: { ...p, caixa: caixa || null, pnid: CAIXAS[caixa] || '%PNID%' } }];
+""".replace('%CAIXAS%', json.dumps(CAIXAS)).replace('%PNID%', PNID)
 JS_NOME = r"""
 // O TTS devolve o arquivo sem nome: vira mari_<voz>.ogg / audio/ogg (o WhatsApp precisa do OGG/Opus para a mensagem de voz).
 const it = $input.first();
@@ -132,6 +142,11 @@ def build(ids):
         'responseMode': 'responseNode', 'options': {}}, 0, 200, credentials=te,
         webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, f'niogen/{WF_NOME}/webhook')))
     code('Pedido', JS_PEDIDO, 220, 200)
+    http('Caixa', 220, 420, {'method': 'GET',
+         'url': f"=https://app.chatwoot.com/api/v1/accounts/{CONTA_CW}/conversations/{{{{ $json.chatwoot_conversa || '0' }}}}",
+         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
+         'options': {'timeout': 15000, 'response': {'response': {'neverError': True}}}}, cw)
+    code('Número', JS_NUMERO, 330, 300)
     iff('Voz?', "={{ $json.tipo === 'voz' && !$json.erro }}", 440, 200)
     http('TTS', 660, 100, {'method': 'POST', 'url': 'https://api.openai.com/v1/audio/speech',
          'authentication': 'predefinedCredentialType', 'nodeCredentialType': 'openAiApi', 'sendBody': True, 'specifyBody': 'json',
@@ -145,15 +160,15 @@ def build(ids):
          'sendBody': True, 'contentType': 'binaryData', 'inputDataFieldName': 'data'}, sb)
     code('Rebinar', JS_REBINAR, 1320, 100)
     iff('Real voz?', '={{ !$json.simular && $json.tts_ok === true }}', 1540, 100)
-    http('Upload WA', 1760, 0, {'method': 'POST', 'url': f'https://graph.facebook.com/v21.0/{PNID}/media',
+    http('Upload WA', 1760, 0, {'method': 'POST', 'url': "=https://graph.facebook.com/v21.0/{{ $('Número').first().json.pnid }}/media",
          'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth', 'sendBody': True, 'contentType': 'multipart-form-data',
          'bodyParameters': {'parameters': [{'name': 'messaging_product', 'value': 'whatsapp'}, {'name': 'type', 'value': 'audio/ogg'},
                                            {'parameterType': 'formBinaryData', 'name': 'file', 'inputDataFieldName': 'data'}]}}, wa)
-    http('Enviar voz WA', 1980, 0, {'method': 'POST', 'url': f'https://graph.facebook.com/v21.0/{PNID}/messages',
+    http('Enviar voz WA', 1980, 0, {'method': 'POST', 'url': "=https://graph.facebook.com/v21.0/{{ $('Número').first().json.pnid }}/messages",
          'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth', 'sendBody': True, 'specifyBody': 'json',
          'jsonBody': "={{ JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: $('Pedido').first().json.telefone, type: 'audio', audio: { id: $json.id, voice: true } }) }}"}, wa)
     iff('Real imagem?', "={{ !$json.erro && !$json.simular }}", 660, 300)
-    http('Enviar imagem WA', 880, 300, {'method': 'POST', 'url': f'https://graph.facebook.com/v21.0/{PNID}/messages',
+    http('Enviar imagem WA', 880, 300, {'method': 'POST', 'url': "=https://graph.facebook.com/v21.0/{{ $('Número').first().json.pnid }}/messages",
          'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth', 'sendBody': True, 'specifyBody': 'json',
          'jsonBody': "={{ JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: $json.telefone, type: 'image', image: { link: $json.imagem_url, caption: $json.texto } }) }}"}, wa)
     code('Resultado', JS_RESULTADO, 2200, 200)
@@ -169,7 +184,7 @@ def build(ids):
          'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth', 'sendBody': True, 'specifyBody': 'json',
          'jsonBody': "={{ JSON.stringify({ content: $('Resultado').first().json.nota, message_type: 'outgoing', private: true }) }}"}, cw)
 
-    lig = [('Webhook', 0, 'Pedido'), ('Pedido', 0, 'Voz?'), ('Voz?', 0, 'TTS'), ('Voz?', 1, 'Real imagem?'),
+    lig = [('Webhook', 0, 'Pedido'), ('Pedido', 0, 'Caixa'), ('Caixa', 0, 'Número'), ('Número', 0, 'Voz?'), ('Voz?', 0, 'TTS'), ('Voz?', 1, 'Real imagem?'),
            ('TTS', 0, 'Nome'), ('Nome', 0, 'Subir bucket'), ('Subir bucket', 0, 'Rebinar'), ('Rebinar', 0, 'Real voz?'),
            ('Real voz?', 0, 'Upload WA'), ('Real voz?', 1, 'Resultado'), ('Upload WA', 0, 'Enviar voz WA'), ('Enviar voz WA', 0, 'Resultado'),
            ('Real imagem?', 0, 'Enviar imagem WA'), ('Real imagem?', 1, 'Resultado'), ('Enviar imagem WA', 0, 'Resultado'),

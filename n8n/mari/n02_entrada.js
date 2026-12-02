@@ -10,11 +10,16 @@ const modo = sd._modoMari;
 
 // Conta/caixa próprias da Nio no Chatwoot ("Nio Atendimento", WhatsApp Cloud do 31 2888-1265).
 // Nada da conta da Vero — a validação abaixo descarta qualquer evento de outra conta/caixa.
+// 02/12/2026 (0466, Ricardo: "Vamos fazer as fases 2 e 4"): a Mari atende também na caixa 162399 — o número do disparo da
+// Fila Vero (+55 32 2888-0150, WABA 2949716945407409). Cada caixa responde pelo seu número: CAIXAS[caixa] = phone_number_id
+// da Graph API (digitando, botões, #zerar). Textos e templates já saem pela conversa do Chatwoot, ou seja, pela caixa dela.
 const CONFIG = {
   CHATWOOT_NIO_ACCOUNT: '195428',
   CHATWOOT_NIO_INBOX: '153431',
+  CAIXAS: { '153431': '1342993658907403', '162399': '1124589070738034' },
   MAX_CHAMADAS_HORA: 300,
 };
+let caixaExec = CONFIG.CHATWOOT_NIO_INBOX;
 
 const ex = (n) => { try { return $(n).isExecuted; } catch (e) { return false; } };
 const fim = (saida) => [{ json: { encerrar: true, saida } }];
@@ -135,7 +140,8 @@ if (ex('1 · Webhook Mari teste')) {
   const b = wb.body || {};
   const contaId = String(b.account?.id ?? b.account_id ?? '');
   const caixaId = String(b.inbox?.id ?? b.inbox_id ?? b.conversation?.inbox_id ?? '');
-  if (contaId !== CONFIG.CHATWOOT_NIO_ACCOUNT || caixaId !== CONFIG.CHATWOOT_NIO_INBOX) return [];
+  if (contaId !== CONFIG.CHATWOOT_NIO_ACCOUNT || !CONFIG.CAIXAS[caixaId]) return [];
+  caixaExec = caixaId;
   // Prompt 18 (A): conversa RESOLVIDA no Chatwoot encerra o ciclo da Mari (handoff fechado, histórico mantido) — o nó
   // 2v chama mari_encerrar_ciclo. Reaberta sem dono, a Mari volta sabendo o histórico; com dono/time/nao-contatar,
   // o guard 2h continua calando. No evento de status o corpo É a conversa (id, status, inbox_id).
@@ -260,4 +266,6 @@ sd._apiCalls.push(Date.now());
 
 // modo DESTA execução: 'teste' (rota de teste) ou 'chatwoot' (webhook do Chatwoot, só com o interruptor em chatwoot).
 const modoExec = entrada.canal === 'teste' ? 'teste' : 'chatwoot';
-return [{ json: { encerrar: false, modo: modoExec, config: CONFIG, ...entrada } }];
+// 0466: a caixa desta mensagem e o número dela na Graph API seguem no config (11 · Saída e 12y copiam o config)
+const configExec = { ...CONFIG, CAIXA: caixaExec, PNID: CONFIG.CAIXAS[caixaExec] };
+return [{ json: { encerrar: false, modo: modoExec, config: configExec, ...entrada } }];

@@ -40,6 +40,50 @@
     },
     {
       "parameters": {
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        },
+        "method": "GET",
+        "url": "=https://app.chatwoot.com/api/v1/accounts/195428/conversations/{{ $json.chatwoot_conversa || '0' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "name": "Caixa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        420
+      ],
+      "id": "38aec736-3ad1-5dbf-b96e-257570462658",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "rMBPTco4UoFYPu0b",
+          "name": "Chatwoot Nio — Mari bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 0466: phone_number_id da caixa da conversa (lida no nó Caixa); caixa desconhecida ou sem conversa → número da Mari.\nconst p = $('Pedido').first().json;\nconst caixa = String(($input.first().json || {}).inbox_id || '');\nconst CAIXAS = {\"153431\": \"1342993658907403\", \"162399\": \"1124589070738034\"};\nreturn [{ json: { ...p, caixa: caixa || null, pnid: CAIXAS[caixa] || '1342993658907403' } }];"
+      },
+      "name": "Número",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        330,
+        300
+      ],
+      "id": "f5e7a6e5-b86d-5f4a-a25a-e482bc765593"
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -213,7 +257,7 @@
           "timeout": 60000
         },
         "method": "POST",
-        "url": "https://graph.facebook.com/v21.0/1342993658907403/media",
+        "url": "=https://graph.facebook.com/v21.0/{{ $('Número').first().json.pnid }}/media",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -258,7 +302,7 @@
           "timeout": 60000
         },
         "method": "POST",
-        "url": "https://graph.facebook.com/v21.0/1342993658907403/messages",
+        "url": "=https://graph.facebook.com/v21.0/{{ $('Número').first().json.pnid }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -320,7 +364,7 @@
           "timeout": 60000
         },
         "method": "POST",
-        "url": "https://graph.facebook.com/v21.0/1342993658907403/messages",
+        "url": "=https://graph.facebook.com/v21.0/{{ $('Número').first().json.pnid }}/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -476,6 +520,28 @@
       ]
     },
     "Pedido": {
+      "main": [
+        [
+          {
+            "node": "Caixa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Caixa": {
+      "main": [
+        [
+          {
+            "node": "Número",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Número": {
       "main": [
         [
           {

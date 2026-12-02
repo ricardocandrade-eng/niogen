@@ -173,5 +173,16 @@ caso('viável com bairro → prova social com o bairro, sem número de instalaç
   assert.match(sys, /prova_social_viavel: .*Boa notícia: passa fibra no Savassi ✅/);
 });
 
+// 02/12 (0466): conversa no número do disparo — quem vem da Fila Vero não recebe a abertura fixa; vai para o Claude com a rua da base
+caso('origem fila_vero (toque em "Quero ver a oferta" do A3) → sem abertura fixa, segue para o Claude', () => {
+  const r = motor('Quero ver a oferta', { origem: 'fila_vero' },
+    { historico: [{ papel: 'sistema', texto: '[Fila Vero: cliente antigo… Endereço da base: na Rua das Flores.]' }, { papel: 'lead', texto: 'Quero ver a oferta' }] });
+  assert.ok(!r.fixo, JSON.stringify(r.fixo));
+});
+caso('mesma 1ª mensagem sem a origem fila_vero → abertura fixa de sempre', () => {
+  const r = motor('Quero ver a oferta', { origem: 'whatsapp_direto' });
+  assert.ok(r.fixo && r.fixo.interativo, JSON.stringify(r.fixo));
+});
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntudo verde');
 process.exit(falhas ? 1 : 0);

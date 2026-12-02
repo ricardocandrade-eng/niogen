@@ -754,7 +754,10 @@ if (V7 && B2 && !textoFixo && conv.status === 'ativo') {
       upd: dadosAb.abertura_botao ? {} : { dados: { abertura_botao: tocado.chave } },
       modelo: 'abertura_b2',
     };
-  } else if (!tocado && !jaTemMari && !conv.ciclo_anterior && !conv.cep && !prep.p_cep) {
+  // 02/12 (0466, conversa no número do disparo): quem vem da Fila Vero já viu a oferta com a rua dele e tocou "Quero ver a
+  // oferta" (ou respondeu) — a abertura fixa ("Oi! Tudo bem?" + casa/comércio) ignoraria isso. Vai para o Claude, que lê o
+  // turno de sistema "[Fila Vero: …]" com a rua da base e confirma o endereço.
+  } else if (!tocado && !jaTemMari && !conv.ciclo_anterior && !conv.cep && !prep.p_cep && conv.origem !== 'fila_vero') {
     const m0 = nrm(msgAb);
     const temEndereco = /\b\d{5}-?\d{3}\b/.test(msgAb)
       || /\b(rua|r\.|avenida|av\.?|travessa|tv\.|alameda|estrada|praca|rodovia|beco|bairro)\s+[a-z]{2,}/.test(m0)

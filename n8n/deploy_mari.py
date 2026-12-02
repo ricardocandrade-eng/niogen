@@ -252,6 +252,10 @@ CODE = {
 }
 
 
+# 0466 (02/12/2026): a Mari responde pelo número da caixa da conversa (CAIXAS no n02 · 2 · Entrada → config.PNID);
+# sem PNID (rota de teste, versão antiga) fica o número da Mari, 31 2888-1265.
+GRAPH_MSG = "=https://graph.facebook.com/v21.0/{{ ($('2 · Entrada').first().json.config || {}).PNID || '1342993658907403' }}/messages"
+
 def build(ids):
     cred = ids.get('credenciais', {})
     sb_cred = {'supabaseApi': {'id': cred.get('supabase', ''), 'name': CRED_SUPABASE}}
@@ -411,7 +415,7 @@ def build(ids):
     iff('2n · Zerou?', '={{ $json.ok === true }}', 1210, 900)
     code('2w · Seguir entrada', 1430, 1000)
     add('2o · WABA aviso zerar', 'n8n-nodes-base.httpRequest', 4.2, {
-        'method': 'POST', 'url': 'https://graph.facebook.com/v21.0/1342993658907403/messages',
+        'method': 'POST', 'url': GRAPH_MSG,
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'sendBody': True, 'specifyBody': 'json',
         'jsonBody': "={{ JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', "
@@ -570,7 +574,7 @@ def build(ids):
     # Qualquer outro interativo (carrossel, botões do fechamento) passa direto, como antes.
     iff('12p · Pausa abertura?', "={{ Number(((($('11 · Saída').first().json.interativo) || {}).pausaS) || 0) > 0 }}", 8250, 80, executeOnce=True)
     add('12q · WABA digitando', 'n8n-nodes-base.httpRequest', 4.2, {
-        'method': 'POST', 'url': 'https://graph.facebook.com/v21.0/1342993658907403/messages',
+        'method': 'POST', 'url': GRAPH_MSG,
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'sendBody': True, 'specifyBody': 'json',
         'jsonBody': "={{ JSON.stringify({ messaging_product: 'whatsapp', status: 'read', message_id: $('11 · Saída').first().json.wamid, typing_indicator: { type: 'text' } }) }}",
@@ -593,18 +597,18 @@ def build(ids):
             ('12s · Digitar balão?', '={{ ' + PODE_DIG + ' && Number($json.ordem) > 1 }}', '12u · WABA digitando balão', (7590, 330), (7810, 300))):
         iff(_nome_if, _cond, *_xy_if)
         add(_nome_http, 'n8n-nodes-base.httpRequest', 4.2, {
-            'method': 'POST', 'url': 'https://graph.facebook.com/v21.0/1342993658907403/messages',
+            'method': 'POST', 'url': GRAPH_MSG,
             'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
             'sendBody': True, 'specifyBody': 'json', 'jsonBody': DIG,
             'options': {'timeout': 5000}}, *_xy_http, credentials=wa_cred, onError='continueRegularOutput',
             notes='"Digitando" da Graph API (WABA Nio) na mensagem do cliente. Ramo sem saída; falhou → a Mari responde igual.')
     code('12y · Montar interativo', 8360, 300)
     add('12z · WABA enviar', 'n8n-nodes-base.httpRequest', 4.2, {
-        'method': 'POST', 'url': 'https://graph.facebook.com/v21.0/1342993658907403/messages',
+        'method': 'POST', 'url': GRAPH_MSG,
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'sendBody': True, 'specifyBody': 'json', 'jsonBody': '={{ JSON.stringify($json.graph) }}',
         'options': {'timeout': 20000}}, 8580, 300, credentials=wa_cred, onError='continueRegularOutput',
-        notes='Graph API (WABA Nio, phone_number_id 1342993658907403) — credencial "WABA Nio (Nio_API)". Nunca pelo Chatwoot.')
+        notes='Graph API pelo número da caixa da conversa (0466: config.PNID do 2 · Entrada; padrão 1342993658907403) — credencial "WABA Nio (Nio_API)". Nunca pelo Chatwoot.')
     code('12v · Resultado interativo', 8800, 300)
     iff('12h · Tem conversa?', "={{ !!$json.chatwootConversationId && ($json.conteudo || '').length > 0 }}", 9020, 200)
     add('12n · Chatwoot interativo', 'n8n-nodes-base.httpRequest', 4.2, {

@@ -45,6 +45,12 @@ TEMPLATES = [
      'corpo': 'Oi, {{1}}! Quanto você paga hoje na internet de casa? 👀\n'
               'Já tem fibra Nio {{2}}: 600 Mega por R$ 95/mês no cartão (R$ 110 no boleto), com preço fixo até 2030.\n'
               'Toque no botão que eu te mostro em 2 minutos.'},
+    # A3 (02/12, desenho de 01/12 "conversa no próprio número do disparo"): texto do A2, mas os dois botões são de
+    # resposta rápida — o toque vira mensagem do cliente neste número e a Mari responde aqui mesmo (caixa 2 do Chatwoot).
+    {'nome': 'nio_fv_a3', 'codigo': 'A3', 'so_resposta': True,
+     'corpo': 'Oi, {{1}}! Quanto você paga hoje na internet de casa? 👀\n'
+              'Já tem fibra Nio {{2}}: 600 Mega por R$ 95/mês no cartão (R$ 110 no boleto), com preço fixo até 2030.\n'
+              'Toque no botão que eu te mostro em 2 minutos.'},
     {'nome': 'nio_fv_b1', 'codigo': 'B1',
      'corpo': 'Oi, {{1}}! Sua internet fibra ainda não chegou? 📡\n'
               'Boa notícia: a fibra da Nio já chegou {{2}}. De 600 Mega a 1 Giga, a partir de R$ 95/mês no cartão, '
@@ -86,6 +92,7 @@ def payload(t):
                  'example': {'body_text': [['Ana', 'na Rua Santa Terezinha']]}},
                 {'type': 'FOOTER', 'text': RODAPE},
                 {'type': 'BUTTONS', 'buttons': [
+                    {'type': 'QUICK_REPLY', 'text': 'Quero ver a oferta'} if t.get('so_resposta') else
                     {'type': 'URL', 'text': 'Quero ver a oferta', 'url': link(t['codigo']),
                      'example': [link(t['codigo']).replace('{{1}}', 'k3x9ab')]},
                     {'type': 'QUICK_REPLY', 'text': 'Não tenho interesse'}]}]}

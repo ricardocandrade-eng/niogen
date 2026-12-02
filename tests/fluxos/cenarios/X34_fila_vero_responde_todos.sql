@@ -3,6 +3,8 @@
 -- tipo: atual
 -- Ricardo, 18/11: "Se o cliente enviar qualquer mensagem pro 28880150, nada acontece. Ele é um número mudo" → "Sim, faça".
 select sim.como('servico');
+-- 0466: este cenário é o caminho antigo (sem a Mari no número do disparo) — o interruptor fica desligado aqui
+update public.config_regras set valor = '{"ligado": false}'::jsonb where chave = 'fila_vero_mari_no_disparo';
 insert into public.fila_vero (nome, telefone, segmento, status, template, wamid, codigo)
 values ('Ana X34', '5531999340001', 'instalado', 'enviado', 'nio_fv_a1', 'wamid.X34A', 'x34a0001'),
        ('Bia X34', '5531999340002', 'instalado', 'opt_out', 'nio_fv_a1', 'wamid.X34B', 'x34b0002');
