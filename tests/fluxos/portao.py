@@ -9,6 +9,7 @@
 #       python tests/fluxos/portao.py --trilha C8   # mostra o passo a passo do cenário
 #       python tests/fluxos/portao.py --manter C8   # deixa o banco do cenário (niogen_cenario) de pé para investigar
 #       python tests/fluxos/portao.py supabase/migrations/0250_x.sql   # roda tudo COM a migration aplicada por cima da cópia
+#       PORTAO_PARALELO=1 python tests/fluxos/portao.py   # em fila, como antes de 01/12/2026 (padrão: 6 cenários por vez)
 # A TRAVA (regra de ouro 9): scripts/aplicar_migration.py só sobe uma migration na produção se houver aqui uma rodada completa,
 # com aquela migration (mesmo sha256), sem nenhum cenário "atual" vermelho, nas últimas PORTAO_HORAS horas.
 # Cenário "regra_nova" vermelho não barra (é decisão ainda não construída); ao ficar verde, troque o tipo para "atual".
@@ -29,9 +30,13 @@
 #   -- tipo: atual | regra_nova      (atual = já deveria funcionar hoje · regra_nova = decisão de 17/11 ainda não construída)
 # e passos que chamam sim.* e as funções de verdade. No fim o portão confere as regras gerais (sim.invariantes) em toda
 # conversa do cenário.
-import atexit, ctypes, hashlib, json, os, re, socket, subprocess, sys, datetime, pathlib, time
+import atexit, ctypes, hashlib, json, os, queue, re, socket, subprocess, sys, datetime, pathlib, time
+from concurrent.futures import ThreadPoolExecutor
 
 AQUI = pathlib.Path(__file__).resolve().parent
+# Cenários rodando ao mesmo tempo (01/12/2026). Medido nesta máquina (8 núcleos): 1 = 41 min · 4 = 15 · 6 = 12 · 8 = 17
+# (o disco vira o gargalo dos clones). Cada um em banco próprio; nenhum cenário mexe em nada fora do seu banco.
+PARALELO = int(os.environ.get('PORTAO_PARALELO', '6'))
 BIN = pathlib.Path(os.environ.get('PG_SERVER_BIN', pathlib.Path.home() / 'tools/pgsql17_server/pgsql/bin'))
 SIM = pathlib.Path(os.environ.get('NIOGEN_SIM_DIR', pathlib.Path.home() / 'niogen_sim'))
 BASE, TESTE, CEN, PORTA = 'niogen_sim', 'niogen_teste', 'niogen_cenario', '54329'
@@ -79,21 +84,22 @@ def sha(arq):
     return hashlib.sha256(pathlib.Path(arq).read_bytes().replace(b'\r\n', b'\n')).hexdigest()
 
 
-def rodar(arq, modelo):
+def rodar(arq, modelo, cen=CEN):
     texto = arq.read_text(encoding='utf-8')
     cab = cabecalho(texto)
-    psql('postgres', f'drop database if exists {CEN} with (force)')
-    rc, _, err = psql('postgres', f'create database {CEN} template {modelo} strategy file_copy')
+    psql('postgres', f'drop database if exists {cen} with (force)')
+    rc, _, err = psql('postgres', f'create database {cen} template {modelo} strategy file_copy')
     if rc:
         sys.exit('Não consegui clonar a cópia local: ' + err.strip() + '\nRode antes: tests/fluxos/copia_local.sh')
-    tmp = SIM / 'cenario_atual.sql'
+    tmp = SIM / f'cenario_atual_{cen}.sql'
     tmp.write_text("set client_min_messages = warning;\nselect sim.como('servico');\n" + texto + '\n' + FIM, encoding='utf-8')
-    rc, out, err = psql(CEN, arquivo=tmp)
+    rc, out, err = psql(cen, arquivo=tmp)
     erro = None
     if rc:
         erro = next((l for l in err.splitlines() if 'ERROR' in l or 'ERRO' in l), err.strip()[:300])
         erro = re.sub(r'^psql:[^ ]+ ', '', erro)
-    _, out2, _ = psql(CEN, DESPEJO, parar=False)
+    _, out2, _ = psql(cen, DESPEJO, parar=False)
+    tmp.unlink(missing_ok=True)
     try:
         d = json.loads(out2.strip().splitlines()[-1])
     except Exception:
@@ -237,10 +243,33 @@ def rodada(args, migs, trilha):
     arqs = sorted((AQUI / 'cenarios').glob('*.sql'), key=lambda p: (p.stem[0], int(re.sub(r'\D', '', p.stem.split('_')[0]) or 0)))
     if args:
         arqs = [a for a in arqs if a.stem.split('_')[0] in args]
-    res = [rodar(a, modelo) for a in arqs]
-    if '--manter' not in sys.argv:
-        psql('postgres', f'drop database if exists {CEN} with (force)')
+    # Em paralelo (01/12/2026): cada trabalhador tem o seu banco descartável (niogen_cenario_0..N-1) e roda um cenário
+    # por vez nele. --manter roda em fila, no niogen_cenario de sempre, para o banco do cenário ficar de pé.
+    manter = '--manter' in sys.argv
+    n = 1 if manter else max(1, min(PARALELO, len(arqs)))
+    nomes = [CEN] if manter else [f'{CEN}_{k}' for k in range(n)]
+    fila = queue.SimpleQueue()
+    for i, a in enumerate(arqs):
+        fila.put((i, a))
+    res = [None] * len(arqs)
+
+    def trabalhador(cen):
+        while True:
+            try:
+                i, a = fila.get_nowait()
+            except queue.Empty:
+                return
+            res[i] = rodar(a, modelo, cen)
+
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(n) as ex:
+        for f in [ex.submit(trabalhador, c) for c in nomes]:
+            f.result()   # erro de um trabalhador (clone que falhou) sobe aqui
+    if not manter:
+        for c in nomes + [CEN]:
+            psql('postgres', f'drop database if exists {c} with (force)')
         psql('postgres', f'drop database if exists {TESTE} with (force)')
+    print(f'({len(arqs)} cenários em {(time.monotonic() - t0) / 60:.1f} min, {n} por vez)\n')
 
     verdes = 0
     por_regra = {}
