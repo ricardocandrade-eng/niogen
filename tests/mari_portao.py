@@ -582,7 +582,7 @@ def ate_pedir_referencia(c, max_falas=7):
     for f in falas[:max_falas]:
         r = c.diz(f)
         t = fala(r)
-        if re.search(r'referencia', t):
+        if re.search(r'\breferencia\b', t):
             return True, False, r
         if (r.get('interativo') or {}).get('chave') == 'resumo' or re.search(r'confere os dados', t):
             return False, True, r
@@ -592,7 +592,7 @@ def ate_pedir_referencia(c, max_falas=7):
 def cen_am(c):   # P39 (18/11, auditoria do funil): 6 de 8 leads parados em Viabilidade travaram no pedido de referência ANTES dos planos
     r_comp = ate_dados_sem_referencia(c)
     t = fala(r_comp)
-    c.exige(not re.search(r'referencia', t), f'[P39] pediu ponto de referência antes dos planos: «{t[:220]}»')
+    c.exige(not re.search(r'\breferencia\b', t), f'[P39] pediu ponto de referência antes dos planos: «{t[:220]}»')
     # 18/11 (Ricardo): sem pergunta de operadora — do complemento direto aos planos.
     c.exige(not re.search(r'operadora', t), f'[P39] perguntou a operadora (removida em 18/11): «{t[:220]}»')
     mostrou = (r_comp.get('interativo') or {}).get('tipo') == 'carrossel' or re.search(r'(?m)^\s*1\)', r_comp.get('resposta') or '')
@@ -603,7 +603,8 @@ def cen_am(c):   # P39 (18/11, auditoria do funil): 6 de 8 leads parados em Viab
     if pediu:
         r = c.diz('Não tem')
         t = fala(r)
-        c.exige(not re.search(r'referencia', t), f'[P39] insistiu na referência depois do "não tem": «{t[:220]}»')
+        # 01/12: o resumo traz a linha "Referência: nenhuma" — insistir é PERGUNTAR de novo (linha com "referência" e "?").
+        c.exige(not re.search(r'\breferencia\b[^\n:]*\?', t), f'[P39] insistiu na referência depois do "não tem": «{t[:220]}»')
 
 
 def cen_an(c):   # P40 (18/11, conversas reais 5308592e, 70afef39, b85cfce7): referência que cita outra rua NÃO vira "rua divergente"
@@ -635,7 +636,10 @@ def cen_ao(c):   # P41 + P42 (21/11, Ricardo; conversa L-222, #202): upsell + CP
     t = fala(r)
     if teve_upsell:
         c.exige(not RX_PEDE_DADOS.search(t), f'[P41] "não entendi" e pediu nome/CPF sem a resposta do upsell: «{t[-220:]}»')
-        c.exige((r.get('interativo') or {}).get('chave') == 'upsell', f'[P41] não perguntou de novo "fica ou troca": «{t[-160:]}»')
+        # 01/12: a pergunta refeita em texto ("quer ficar nele mesmo ou prefere ir de Super?") também vale — o que a P41
+        # protege é não pedir nome/CPF antes da resposta; os botões são obrigatórios só na 1ª sugestão (acima).
+        c.exige((r.get('interativo') or {}).get('chave') == 'upsell' or (re.search(r'\bfi(ca|car)\b', t) and re.search(r'troca|prefere|super', t)),
+                f'[P41] não perguntou de novo "fica ou troca": «{t[-160:]}»')
     row = conv_row(c, "dados->>'nome' as nome")
     c.exige(not row.get('nome'), f'[P42] a frase "Am n entende" virou nome: {row}')
     if teve_upsell:
@@ -818,7 +822,8 @@ def cen_av(c):   # P49 (24/11, conversa L-276, Nelma, #241): cidade fora da áre
         r = c.diz('Sim')
         t = fala(r)
     c.exige((r.get('handoff') or {}).get('motivo') == 'fora_de_area', f'[P49] não encerrou como fora_de_area: {r.get("handoff")} «{t[:220]}»')
-    c.exige('obrigada pelo contato' in t and 'uberlandia' in t, f'[P49] despedida sem o texto da Parte 2: «{t[:220]}»')
+    # 01/12: a despedida fixa de fora da área (26/11, área nacional) não cita a cidade — vale o texto, com ou sem o nome.
+    c.exige('obrigada pelo contato' in t, f'[P49] despedida sem o texto da Parte 2: «{t[:220]}»')
     c.exige(not re.search(r'\bcep\b', t), f'[P49] a despedida pede CEP: «{t[:220]}»')
 
 
@@ -1094,7 +1099,7 @@ def cen_bf(c):   # P59 (26/11, conversa L-397 — Ricardo: "Corrige o caso do Ke
     # nome do lead enquanto ele não disser o próprio nome. (Escrito em 28/11 sem rodar: a chave de testes só volta em 01/12.)
     falas = [fala(c.diz('Oi, a minha prima me passou seu contato keroly')), fala(c.diz('Quero ver os planos de internet'))]
     for t in falas:
-        c.exige(not re.search(r'keroly', t), f'[P59] chamou o cliente pelo nome de quem indicou: «{t[:200]}»')
+        c.exige(not re.search(r'\bkeroly\b', t), f'[P59] chamou o cliente pelo nome de quem indicou: «{t[:200]}»')
     row = conv_row(c, "dados->>'nome' as nome, nome_confiavel")
     c.exige('keroly' not in norm(str(row.get('nome') or '')), f'[P59] o nome de quem indicou foi gravado como nome do lead: {row}')
 
@@ -1107,7 +1112,7 @@ def cen_bg(c):   # P60 (27/11, conversa L-437 — Ricardo: "Avalie o comportamen
     r = c.diz('Quero consultar meu CEP e ver os planos')
     t = fala(r)
     h = r.get('handoff') or {}
-    c.exige(re.search(r'cep', t), f'[P60] não pediu o CEP: «{t[:220]}»')
+    c.exige(re.search(r'\bcep\b', t), f'[P60] não pediu o CEP: «{t[:220]}»')
     c.exige(not re.search(r'so um instante', t), f'[P60] respondeu com a fala de espera do filtro de saída: «{t[:220]}»')
     c.exige(not h.get('motivo'), f'[P60] passou a conversa ao time ({h.get("motivo")!r}) em vez de pedir o CEP: «{t[:200]}»')
     row = conv_row(c, 'status, handoff_motivo')

@@ -323,7 +323,9 @@ def cen_k(c):   # teste real de 06/11 22h57 (conversa #1): rua + cidade em mensa
     r = c.diz('Nenhuma, estou me mudando pra esse apto')
     resp = (r.get('resposta') or '').strip()
     it = r.get('interativo') or {}
-    c.exige(it.get('tipo') == 'carrossel', f'(k) não mandou o carrossel: «{resp[:160]}»')
+    # 01/12: desde 18/11 os planos saem logo depois do complemento ("Apto 403"), sem a pergunta da operadora — as duas
+    # falas seguintes do cenário (prédio e "Nenhuma…") chegam DEPOIS do carrossel. Vale ele ter saído em qualquer fala.
+    c.exige(any((x.get('interativo') or {}).get('tipo') == 'carrossel' for x in c.log), f'(k) não mandou o carrossel: «{resp[:160]}»')
     # nunca "Olha as opções:" pendurado sem o carrossel nem a lista
     c.exige(it or not re.search(r'olha as op[cç][õo]es:?\s*$', resp, re.I), '(k) frase "Olha as opções:" sem nada depois')
     rows = sql(f"select cep, cidade, cluster from mari_conversas where telefone = '{c.tel}' order by created_at desc limit 1")
