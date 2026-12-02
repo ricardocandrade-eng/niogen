@@ -368,22 +368,27 @@ create or replace function sim.cadencia_ver(p_conversa uuid, p_agora timestamptz
 
 -- ───────────────────────── tempo ─────────────────────────
 -- "Passaram-se X": empurra para trás todas as datas das linhas desta conversa (e da venda dela). O relógio do banco não muda.
+-- 02/12/2026: a lista de tabelas e colunas de data sai do pg_catalog, não do information_schema — lá custava ~600 ms por
+-- chamada (62 % do tempo do portão); aqui, poucos ms. Mesma lista (conferida nas 145 tabelas): tabela comum ou particionada
+-- do public, colunas timestamp/timestamptz (ou domínio sobre elas) não geradas. Lida a cada chamada, então vê as tabelas
+-- e colunas que a migration em teste criou.
 create or replace function sim.passa(p_conversa uuid, p_intervalo interval) returns void language plpgsql as $$
 declare t record; v_venda uuid; sets text; chave text;
 begin
   select venda_id into v_venda from public.mari_conversas where id = p_conversa;
   perform set_config('session_replication_role', 'replica', true);
   for t in
-    select c.table_name, max(case when c.column_name = 'conversa_id' then 1 else 0 end) tem_conv,
-           max(case when c.column_name = 'venda_id' then 1 else 0 end) tem_venda
-      from information_schema.columns c join information_schema.tables tb
-        on tb.table_schema = c.table_schema and tb.table_name = c.table_name and tb.table_type = 'BASE TABLE'
-     where c.table_schema = 'public' group by c.table_name
+    select c.relname as table_name, max(case when a.attname = 'conversa_id' then 1 else 0 end) tem_conv,
+           max(case when a.attname = 'venda_id' then 1 else 0 end) tem_venda,
+           string_agg(format('%I = %I - %L::interval', a.attname, a.attname, p_intervalo), ', ')
+             filter (where a.attgenerated = '' and (case when ty.typtype = 'd' then ty.typbasetype else ty.oid end)
+                                                   in ('timestamptz'::regtype, 'timestamp'::regtype)) as sets
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+      join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      join pg_type ty on ty.oid = a.atttypid
+     where c.relkind in ('r', 'p') group by c.relname
   loop
-    select string_agg(format('%I = %I - %L::interval', column_name, column_name, p_intervalo), ', ') into sets
-      from information_schema.columns
-     where table_schema = 'public' and table_name = t.table_name and data_type in ('timestamp with time zone', 'timestamp without time zone')
-       and is_generated = 'NEVER';
+    sets := t.sets;
     if sets is null then continue; end if;
     if t.table_name = 'mari_conversas' then
       execute format('update public.mari_conversas set %s where id = %L', sets, p_conversa);
