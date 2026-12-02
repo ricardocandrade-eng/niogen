@@ -840,7 +840,7 @@
     // 02/12 (Ricardo: "o formulário tem vindo sem o nome da cidade e bairro"): sem portal nem DFV, vale o endereço do cliente
     // (ViaCEP da conversa ou a venda: o.end.rua/bairro/cidade/uf)
     let rua = (m && m[1]) || tituloEnd(r.logradouro || (r.fachada || {}).logradouro || e.rua);
-    const bairro = (m && m[2]) || tituloEnd(r.bairro || e.bairro);
+    const bairro = cidadeForms((m && m[2]) || r.bairro || e.bairro); // 02/12: bairro no mesmo padrão da cidade (Ricardo)
     const cidade = cidadeForms((m && m[3]) || (r.entrada || {}).municipio || e.cidade);
     const uf = (m && m[4]) || String((r.entrada || {}).uf || e.uf || '').toUpperCase();
     let tipo = '';
