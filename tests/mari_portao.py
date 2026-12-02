@@ -280,35 +280,46 @@ RX_RS_P31 = re.compile(r'r\$\s*\d')   # P31: nenhum preço na abertura (a cidade
 # Desligar: --sem-atalho. Os cenários que TESTAM o endereço (a, c, d, e, k, m, o, r…) não usam atalho — falam tudo.
 ATALHO = '--sem-atalho' not in sys.argv
 MOLDES = {}                      # nome → {'tel': ..., 'r': última resposta, 'ok': bool}
-MOLDE_LOCK = threading.Lock()
+MOLDE_LOCK = threading.RLock()   # reentrante: o molde fundo (até a data) nasce em cima do molde "até os planos"
 MOLDE_COLUNAS = ('etapa, cep, numero, complemento, endereco_cep, cidade, uf, cluster, dentro_area, segmento, mei, elegibilidade, '
                  'dfv_resultado, dfv_detalhe, plano_escolhido, forma_pagamento, visita_preferencia, instalacao_preferencia, lgpd_enviada, '
                  'upsell_oferecido, cobertura_decisao, cobertura_detalhe, cobertura_em, nio_viab_resultado, nio_viab_velocidade, '
                  'nio_viab_interesse_id, nio_viab_em, nio_viab_endereco_portal, rua_conferir, rua_conferir_em, unidade_conferir, '
-                 'unidade_conferir_em, ultima_msg_lead_at, ultima_msg_mari_at').split(', ')
+                 'unidade_conferir_em, ultima_msg_lead_at, ultima_msg_mari_at, '
+                 # molde fundo (até a data da instalação): nome confiável e o crédito que a Mari consultou no caminho
+                 'nome_confiavel, credito_autorizado_em, credito_autorizacao_frase, credito_recusado_em, credito_resultado, credito_formas, '
+                 'credito_em, credito_consultas, credito_origem, credito_endereco').split(', ')
 
 
-def _molde(nome, n, falas):
-    """Faz o preparo `falas` uma vez por rodada na conversa-molde `n`. Devolve o molde, ou None se ele não serviu."""
+def _pronto_planos(m, r):
+    row = conv_row(m, 'cep, numero, cluster')
+    return bool(row.get('cep')) and bool(row.get('numero')) and bool(row.get('cluster')) and (
+        (r.get('interativo') or {}).get('tipo') == 'carrossel' or bool(re.search(r'(?m)^\s*1\)', r.get('resposta') or '')))
+
+
+def _molde(nome, n, falas, pronto=_pronto_planos):
+    """Faz o preparo uma vez por rodada na conversa-molde `n`. `falas` é a lista de falas ou uma função que conduz a conversa e
+    devolve a última resposta. Devolve o molde, ou None se ele não serviu (`pronto` diz se chegou ao ponto esperado)."""
     with MOLDE_LOCK:
         if nome in MOLDES:
             return MOLDES[nome] if MOLDES[nome]['ok'] else None
         m = ConversaPortao(f'molde:{nome}', n)
         r = {}
         try:
-            for f in falas:
-                if callable(f):
-                    f = f(r)
-                    if f is None:
-                        continue
-                r = m.diz(f)
+            if callable(falas):
+                r = falas(m) or {}
+            else:
+                for f in falas:
+                    if callable(f):
+                        f = f(r)
+                        if f is None:
+                            continue
+                    r = m.diz(f)
         except TetoExcedido:
             raise
         except Exception as e:   # noqa: BLE001
             m.falha(f'exceção: {str(e)[:160]}')
-        row = conv_row(m, 'cep, numero, cluster')
-        ok = not m.falhas and bool(row.get('cep')) and bool(row.get('numero')) and bool(row.get('cluster')) \
-            and ((r.get('interativo') or {}).get('tipo') == 'carrossel' or bool(re.search(r'(?m)^\s*1\)', r.get('resposta') or '')))
+        ok = not m.falhas and bool(pronto(m, r))
         MOLDES[nome] = {'tel': m.tel, 'r': r, 'ok': ok, 'conv': m}
         print(f"(molde {nome}) {'pronto' if ok else 'NÃO serviu — os cenários fazem o caminho inteiro'}"
               + ''.join(f'\n    - {x}' for x in m.falhas), flush=True)
@@ -344,11 +355,11 @@ def _copiar_molde(c, molde):
     return bool(res) and int(res[0].get('conv') or 0) == 1 and int(res[0].get('turnos') or 0) >= 4 and row == mrow and bool(row.get('cep'))
 
 
-def _por_atalho(c, nome, n, falas):
+def _por_atalho(c, nome, n, falas, pronto=_pronto_planos):
     """Leva `c` ao fim do preparo pelo molde. Devolve a última resposta do molde, ou None (o cenário fala o caminho todo)."""
-    if not ATALHO:
+    if not ATALHO or getattr(c, 'atalho_falhou', False) or getattr(c, 'atalho', None):
         return None
-    molde = _molde(nome, n, falas)
+    molde = _molde(nome, n, falas, pronto)
     if not molde:
         return None
     c.diz('Oi')                       # cria a conversa e manda a abertura fixa (sem modelo, sem custo)
@@ -1068,8 +1079,19 @@ def cen_az(c):   # P53 (24/11, conversa L-363, Iranilda, #250): o toque em "🏠
         c.log += x.log
 
 
+def _pronto_data(m, r):
+    row = conv_row(m, "cep, plano_escolhido, forma_pagamento, dados->>'cpf' as cpf, dados->>'email' as email")
+    return (r.get('interativo') or {}).get('chave') == 'data' and all(row.get(k) for k in ('cep', 'plano_escolhido', 'forma_pagamento', 'cpf', 'email'))
+
+
 def ate_data_instalacao(c):
-    """Varejo em JF até os botões de data da instalação (plano Fibra, boleto, nome, CPF e e-mail dados)."""
+    """Varejo em JF até os botões de data da instalação (plano Fibra, boleto, nome, CPF e e-mail dados).
+    01/12: molde fundo — o caminho é falado uma vez por rodada (telefone 992, em cima do molde "até os planos") e copiado."""
+    r = _por_atalho(c, 'jf_ate_data', 992, _ate_data_falando, _pronto_data)
+    return r if r is not None else _ate_data_falando(c)
+
+
+def _ate_data_falando(c):
     ate_planos_jf(c)
     r = c.diz('Quero o plano Nio Fibra')
     if 'por mais r$' in fala(r):
