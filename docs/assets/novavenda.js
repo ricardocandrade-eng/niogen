@@ -14,7 +14,7 @@
     <div class="g-cab">
       <div>
         <h2>Nova venda de rua</h2>
-        <p>PAP ou indicação. Salve como qualificado agora; o pedido sai no portal PAP e a biometria vai por link.</p>
+        <p>PAP, indicação ou parceiro. Salve como qualificado agora: o robô consulta a viabilidade no portal PAP em até 2 min (7h–23h), como na coleta da Mari; o pedido sai no portal e a biometria vai por link.</p>
       </div>
       <button type="button" class="g-fechar" data-fechar aria-label="Fechar">×</button>
     </div>
@@ -145,7 +145,7 @@
         <div class="dir">
           <button type="button" class="btn" id="btn-qualificado" disabled title="Antes do pedido no portal: cria a venda em 0 · Qualificado">Salvar como qualificado</button>
           <button type="button" class="btn btn-acc" id="btn-avancar">Continuar →</button>
-          <button type="button" class="btn btn-acc" id="btn-venda" disabled hidden title="Exige nº do pedido do portal, biometria validada, conferências e viabilidade (&lt; 7 dias)">Registrar venda</button>
+          <button type="button" class="btn btn-acc" id="btn-venda" disabled hidden title="Exige nº do pedido do portal, biometria validada, conferências e viabilidade do portal (Viável)">Registrar venda</button>
         </div>
       </div>
     </div>
@@ -707,7 +707,8 @@
       }
       botao.disabled = false;
       if (error) { NG.toast(NG.msgErro(error), 'bad'); atualizar(); return; }
-      NG.toast(`${NG.primeiroNome(linha.cliente_nome)} salvo como ${status === 'saida' ? `saída · ${linha.motivo_saida}` : STATUS_MAP[status].curto}`, 'ok');
+      NG.toast(`${NG.primeiroNome(linha.cliente_nome)} salvo como ${status === 'saida' ? `saída · ${linha.motivo_saida}` : STATUS_MAP[status].curto}`
+        + (status === '0_qualificado' ? ' · a viabilidade do portal sai sozinha em até 2 min (robô)' : ''), 'ok');
       limpar();
       NG.gaveta.fechar();
       if (aoSalvar) await aoSalvar(data);

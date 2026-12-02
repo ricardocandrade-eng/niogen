@@ -793,6 +793,22 @@
   // 0102 (trava B1): recompra / cliente já Nio = multa R$ 500 + estorno 100 %. "Gravar pedido" com selo de possível duplicado
   // (⚠️ ↩️ 🏠 📱) ou nota "VENDA NÃO CRIADA" exige marcar a conferência. Não bloqueia a venda; grava o evento conferencia_recompra.
   const selosRecompra = () => ((d && d.avisos && d.avisos.selos) || []).filter((s) => s.venda_id !== (d.v || {}).id);
+  // 0474 (Ricardo, 02/12, caso L-918 x L-728): venda feita por fora e a mesma pessoa numa conversa da Mari -> ligar pela porta.
+  // Aparece so na venda SEM conversa, quando o aviso de telefone aponta UMA conversa (o banco confere telefone e o resto).
+  function botaoLigarConversa(v) {
+    if (!v || v.status === 'saida' || (d && d.conversaId)) return '';
+    const s = ((d && d.avisos && d.avisos.selos) || []).find((x) => x.tipo === 'telefone' && x.conversa_id && !/outras conversas/.test(x.texto || ''));
+    if (!s) return '';
+    return `<div class="f-ligar-conv"><button type="button" class="btn btn-sm" data-f="ligar-conv" data-conv="${esc(s.conversa_id)}" title="A conversa da Mari passa a ser desta venda: um lead só, e os avisos da venda (OS, instalação, véspera) chegam ao cliente">🔗 Ligar esta conversa à venda</button></div>`;
+  }
+  async function ligarConversa(conv) {
+    if (!window.confirm('Ligar a conversa da Mari a esta venda?\n\nVira um lead só: a conversa passa a ser desta venda e os avisos da venda (OS, dia da instalação, véspera) chegam ao cliente por ela. A viabilidade Viável que o robô já leu na conversa vem junto. O banco confere se o telefone é o mesmo.')) return;
+    const { data, error } = await NG.sb.rpc('venda_ligar_conversa', { p_venda: d.v.id, p_conversa: conv, p_motivo: 'ficha' });
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+    NG.toast((data && data.resumo) || 'Conversa ligada à venda', 'ok');
+    await recarregar();
+    avisarOuvintes(data);
+  }
   const naoCriada = () => /VENDA N[ÃA]O CRIADA/i.test(String((d && d.convInfo && d.convInfo.handoff_briefing) || ''));
   const precisaConferir = () => selosRecompra().length > 0 || naoCriada();
   const checkRecompra = () => (precisaConferir()
@@ -2460,7 +2476,7 @@
         ${regua(passosVenda(v))}
         ${faixaProximo(v, pr)}
         ${formAtivo === 'saida' || formAtivo === 'pend_abrir' ? `<div class="f-form-solto">${FORMS[formAtivo](v)}</div>` : ''}
-        ${v.status === 'saida' ? '' : NG.selosFicha(d.avisos, { ignorar: v.id })}
+        ${v.status === 'saida' ? '' : NG.selosFicha(d.avisos, { ignorar: v.id })}${botaoLigarConversa(v)}
         ${linhaStatus(v)}
         </div><div class="f-col-b">
         ${cartaoPendencia(v)}
@@ -4254,7 +4270,7 @@ Registrar?`)) return;
     return `<div class="fc-cards-over fc-passo" role="dialog" aria-label="Próximo passo">
       <div class="fc-card-h"><h3>${esc(formAtivo === 'saida' ? TIT_SAIDA : p.alertaConv ? 'Conversa · agora' : NIVEL_ROT[p.nivel] || 'Próximo passo')}</h3><span class="fc-sp"></span><button type="button" class="fc-x" data-f="fc-passo-x" aria-label="Fechar">${IC.x}</button></div>
       <div class="fc-passo-corpo">
-        ${v.status === 'saida' ? '' : NG.selosFicha(d.avisos, { ignorar: v.id })}
+        ${v.status === 'saida' ? '' : NG.selosFicha(d.avisos, { ignorar: v.id })}${botaoLigarConversa(v)}
         ${extra || `${p.alertaConv ? `<div class="fc-passo-b"><b>${esc(p.jReal.o_que_fazer)}</b>${p.corpoConv}</div>` : ''}
         <div class="fc-passo-b">${formAtivo === 'saida' ? '' : `<b>${esc(p.texto || '—')}</b>`}${p.corpo}</div>${p.feito}
         ${cartaoConferencia(v)}${mostraCartoesPortal(v) ? cartaoPortal(v) : ''}`}
@@ -5372,6 +5388,7 @@ Registrar?`)) return;
     }   // 15/11: quadro "Handoff da Mari"
     if (a === 'fc-etapa') { const k = b.dataset.k; fc.etapa = fc.etapa === k || b.closest('.fc-pop') ? null : k; fc.etapaX = !fc.etapa; if (fc.etapa) { fc.passo = false; fc.ver = null; fc.conf = false; fc.pend = false; } render(); return; }
     if (a === 'fc-op') { rodarOp(b.dataset.t); return; }
+    if (a === 'ligar-conv') { b.disabled = true; ligarConversa(b.dataset.conv).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
     if (a === 'lib-acao') { b.disabled = true; liberacaoAcao(b.dataset.acao).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
     if (a === 'fc-os-ler') { abrirOsModal(); return; }
     if (a === 'fc-op-reg') {
