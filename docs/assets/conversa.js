@@ -458,6 +458,9 @@
       const jn = janela();
       const nome = NG.nomeLegivel((c.dados && c.dados.nome) || o.nome || c.nome_contato || 'Cliente', c.telefone);   // 16/11: nome legível
       const link = NG.linkChatwoot(c.chatwoot_conversation_id);
+      // 02/12 (0467): o número em que o cliente fala (1265 = Mari, 0150 = disparo) — chip ao lado do nome; lê uma vez por conversa
+      const htmlNum = NG.chipNumero ? NG.chipNumero(c.chatwoot_conversation_id) : '';
+      if (!htmlNum && NG.carregarCaixas && c.chatwoot_conversation_id) NG.carregarCaixas([c.chatwoot_conversation_id]).then((novo) => { if (novo) desenhar(); }, () => {});
       // 14/11 (Ricardo: "não precisamos das opções Ricardo, Time backoffice e Mari… um botão de interruptor entre os dois"):
       // o seletor de dono virou interruptor de 2 posições — Mari ⇄ Time backoffice. Conversa com uma pessoa (agente no
       // Chatwoot ou assumida) fica do lado do Time; ligar a Mari = devolver_mari, ligar o Time = atribuir ao time (tira o agente).
@@ -489,12 +492,12 @@
         troca('cab', cab, `<div class="cvp-u">${o.aoFechar ? `<button type="button" class="btn btn-sm cvp-u-voltar" data-cv="fechar">${esc(o.rotuloFechar)}</button>` : ''}
           <span class="cvp-u-av ${ladoTime ? 'time' : 'mari'}" aria-hidden="true">${esc(ini)}</span>
           <span class="cvp-u-id"><b class="cvp-nome" title="${esc(nome)}">${esc(nome)}</b><small>${sub}</small></span>
-          <span class="chip ${com[0]}" title="${esc(titSw)}">${esc(com[1])}</span>
+          ${htmlNum}<span class="chip ${com[0]}" title="${esc(titSw)}">${esc(com[1])}</span>
           ${btDono}${typeof u.acoes === 'function' ? u.acoes(c) : ''}
           ${link ? `<a class="cvp-cw" href="${esc(link)}" target="_blank" rel="noopener" title="Áudio e foto aparecem aqui na conversa. O Chatwoot fica para vídeo e documento — responda por aqui">Chatwoot ↗</a>` : ''}</div>`);
       } else troca('cab', cab, `<div class="cvp-topo">${o.aoFechar ? `<button type="button" class="btn btn-sm" data-cv="fechar">${esc(o.rotuloFechar)}</button>` : ''}
-        <b class="cvp-nome" title="${esc(nome)}">${esc(nome)}</b>
-        ${link ? `<a class="cvp-cw" href="${esc(link)}" target="_blank" rel="noopener" title="Áudio e foto aparecem aqui na conversa. O Chatwoot fica para vídeo e documento — responda por aqui">Chatwoot ↗</a>` : ''}
+        <b class="cvp-nome" title="${esc(nome)}">${esc(nome)}</b>${htmlNum}
+        ${link ?`<a class="cvp-cw" href="${esc(link)}" target="_blank" rel="noopener" title="Áudio e foto aparecem aqui na conversa. O Chatwoot fica para vídeo e documento — responda por aqui">Chatwoot ↗</a>` : ''}
         ${o.aoConcluir ? '<button type="button" class="btn btn-acc btn-sm" data-cv="concluir" title="Terminou com este cliente? Fecha o caso e abre o próximo da fila. Até apertar aqui, a conversa fica aberta.">✓ Concluir</button>' : ''}</div>
         <div class="cvp-chips">
         <span class="cvp-pill fixo" title="Só leitura (17/11, passo 6 — regra de ouro 4): quem abre e fecha a conversa é a situação do lead. Responder, Assumir, Devolver, Em espera e Saída fazem isso sozinhos.">${c.chatwoot_status === 'resolved' ? 'Resolvida' : 'Aberta'}</span>

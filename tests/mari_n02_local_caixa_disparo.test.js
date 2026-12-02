@@ -47,6 +47,16 @@ caso('caixa 153431 (número da Mari) segue como antes, com o número da Mari', (
   assert.strictEqual(j.config.PNID, '1342993658907403');
   assert.strictEqual(j.config.CHATWOOT_NIO_INBOX, '153431');
 });
+// 0467 (Ricardo, 02/12: "coloca o número na conversa e nas listas"): a caixa vai no p_msg do espelho → conversa_caixa.
+caso('a caixa segue no p_msg do espelho (mensagem criada), 0150 e 1265', () => {
+  assert.strictEqual(entrada(162399)[0].json.cwStatus.p_msg.caixa, '162399');
+  assert.strictEqual(entrada(153431)[0].json.cwStatus.p_msg.caixa, '153431');
+});
+caso('a caixa segue no p_msg do espelho (mensagem atualizada: entregue/lida)', () => {
+  const r = entrada(162399, { event: 'message_updated', status: 'delivered' });
+  assert.strictEqual(r[0].json.soStatus, true);
+  assert.strictEqual(r[0].json.cwStatus.p_msg.caixa, '162399');
+});
 caso('outra caixa da conta continua descartada em silêncio', () => {
   assert.deepStrictEqual(entrada(99999), []);
 });

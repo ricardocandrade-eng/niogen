@@ -97,6 +97,8 @@ a.st-selo:hover { color: var(--text); border-color: var(--border-strong); }
 .chip.info { background: var(--info-bg); color: var(--info-fg); }
 .chip.warn { background: var(--warn-bg); color: var(--warn-fg); }
 .chip.bad { background: var(--bad-bg); color: var(--bad-fg); }
+.chip.num-0150 { background: var(--info-bg); color: var(--info-fg); white-space: nowrap; }   /* 0467: cliente no número do disparo */
+.chip.num-1265 { white-space: nowrap; }
 .chip.dim { background: var(--surface-dim); border: 1px solid var(--border); }
 
 .alerta { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; color: var(--muted); }

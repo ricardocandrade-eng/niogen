@@ -19,12 +19,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=221126-3">
+<link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=121126-8"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=201126-16"></script>
+<script src="assets/app.js?v=021226-1"></script>
 <script src="assets/sidebar.js?v=261126-5"></script>
-<script src="assets/conversa.js?v=271126-rr1"></script>
+<script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=301126-2"></script>
 <script src="assets/pulso.js?v=181126-2"></script>
 <style>
@@ -186,6 +186,7 @@
     D = data;
     if (foco && !fila().some((t) => t.k === foco)) foco = null;
     render();
+    if (NG.carregarCaixasConversas) NG.carregarCaixasConversas(fila().map((t) => t.conversa_id)).then((novo) => { if (novo && D === data) render(); }, () => {});   // 0467
     if (NGFicha.modo === 'cheia' && NGFicha.aberta) NGFicha.redesenhar();
     const novos = (D.reforco || []).filter((r) => !mostrados.has(`${r.conversa_id}|${r.sinal}`));
     if (novos.length) {
@@ -406,8 +407,10 @@
   // 26/11: o nome do cliente abre a ficha (comanda e fila inteira); a comanda ganha o botão "Abrir ficha" quando a tarefa não tem um
   // 0464: lead com estrela leva o ⭐ no nome, seja qual for a linha escolhida
   const estrelaDe = (t) => ((t.fontes || []).includes('estrela') ? '<span title="Com estrela: fica na Live 2.0 até tirar a estrela">⭐ </span>' : '');
+  // 02/12 (0467, Ricardo: "coloca o número na conversa e nas listas"): 📞 1265 (Mari) ou 📞 0150 (disparo) depois do nome
+  const numHtml = (t) => (t.conversa_id && NG.chipNumeroConversa ? ` ${NG.chipNumeroConversa(t.conversa_id)}` : '');
   const nomeHtml = (t) => estrelaDe(t) + (temFichaK(t)
-    ? `<button type="button" class="l2-nome" data-abrir="${esc(kFicha(t))}" title="Abrir a ficha do cliente">${esc(t.nome)}</button>` : esc(t.nome));
+    ? `<button type="button" class="l2-nome" data-abrir="${esc(kFicha(t))}" title="Abrir a ficha do cliente">${esc(t.nome)}</button>` : esc(t.nome)) + numHtml(t);
   const comanda = (t, pos) => {
     const pz = prazoDe(t);
     return `<article class="l2-comanda" style="--c:${cor(t.tipo)}">

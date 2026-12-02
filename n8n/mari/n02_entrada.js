@@ -164,7 +164,7 @@ if (ex('1 · Webhook Mari teste')) {
     if (!stU || mu.private || !(mu.id || pu.id)) return [];
     stU.p_msg = { id: Number(mu.id ?? pu.id), wamid: String(mu.source_id || pu.source_id || '') || null, status: statusMsg(mu, cu, mu.id ?? pu.id) || pu.status || null,
       dir: (mu.message_type ?? pu.message_type) === 0 || (mu.message_type ?? pu.message_type) === 'incoming' ? 'in' : 'out',
-      texto: String(mu.content || pu.content || '').slice(0, 300), em: mu.created_at ?? pu.created_at ?? null };
+      texto: String(mu.content || pu.content || '').slice(0, 300), em: mu.created_at ?? pu.created_at ?? null, caixa: caixaExec };
     return [{ json: { soStatus: true, cwStatus: stU } }];
   }
   if (b.event && b.event !== 'message_created') return [];
@@ -180,9 +180,10 @@ if (ex('1 · Webhook Mari teste')) {
   const cwStatus = statusDe(conv, convId);
   if (msg.private) return cwStatus ? [{ json: { soStatus: true, cwStatus } }] : [];
   // 20/11 (0334): a mensagem (id do Chatwoot, wamid, status) vai junto com o status da conversa → mari_msg_cw (tiques e citar)
+  // 02/12 (0467): e a caixa (153431 = 1265, 162399 = 0150) → conversa_caixa (o número aparece na conversa e nas listas do NIOGEN)
   if (cwStatus && (msg.id || p.id)) {
     cwStatus.p_msg = { id: Number(msg.id ?? p.id), wamid: String(msg.source_id || p.source_id || '') || null, status: statusMsg(msg, conv, msg.id ?? p.id) || p.status || null,
-      dir: entrante ? 'in' : 'out', texto: String(msg.content || p.content || '').slice(0, 300), em: msg.created_at ?? p.created_at ?? null };
+      dir: entrante ? 'in' : 'out', texto: String(msg.content || p.content || '').slice(0, 300), em: msg.created_at ?? p.created_at ?? null, caixa: caixaExec };
   }
 
   // Fala do consultor no Chatwoot (saída, não privada, de um usuário): vira turno 'humano' no histórico da Mari,

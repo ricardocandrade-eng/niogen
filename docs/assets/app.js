@@ -709,6 +709,50 @@
   const CHATWOOT_NIO_ACCOUNT = '195428';   // conta "Nio Atendimento" (modo chatwoot desde 04/11)
   const linkChatwoot = (conversa) => (CHATWOOT_NIO_ACCOUNT && conversa
     ? `https://app.chatwoot.com/app/accounts/${CHATWOOT_NIO_ACCOUNT}/conversations/${encodeURIComponent(conversa)}` : null);
+  // 02/12 (0467, Ricardo: "coloca o número na conversa e nas listas"): em qual número o cliente fala com a gente — a caixa do
+  // Chatwoot de cada conversa (conversa_caixa). Cache por id de conversa do Chatwoot; quem desenha chama carregarCaixas(ids) e,
+  // se voltou true (achou algo novo), redesenha. Sem caixa conhecida: nada aparece.
+  const NUMERO_CAIXA = { 153431: '1265', 162399: '0150' };
+  const caixas = new Map();
+  const caixaTentou = new Map();   // sem caixa ainda (conversa nova): tenta de novo depois de 1 min
+  async function carregarCaixas(ids) {
+    const agora = Date.now();
+    const falta = [...new Set((ids || []).filter(Boolean).map(String))].filter((i) => !caixas.has(i) && agora - (caixaTentou.get(i) || 0) > 60000);
+    if (!falta.length) return false;
+    falta.forEach((i) => caixaTentou.set(i, agora));
+    let novo = false;
+    const lotes = [];
+    for (let i = 0; i < falta.length; i += 200) lotes.push(falta.slice(i, i + 200));
+    await Promise.all(lotes.map(async (lote) => {
+      const { data, error } = await sb.from('conversa_caixa').select('chatwoot_conversation_id, inbox_id').in('chatwoot_conversation_id', lote);
+      if (error) return;
+      (data || []).forEach((r) => { caixas.set(String(r.chatwoot_conversation_id), String(r.inbox_id)); novo = true; });
+    }));
+    return novo;
+  }
+  // Listas que só têm o id da conversa do NIOGEN (Live): acha o id do Chatwoot de cada uma e depois a caixa.
+  const cwDaConversa = new Map();
+  async function carregarCaixasConversas(ids) {
+    const falta = [...new Set((ids || []).filter(Boolean).map(String))].filter((i) => !cwDaConversa.has(i));
+    let novo = false;
+    if (falta.length) {
+      const lotes = [];
+      for (let i = 0; i < falta.length; i += 200) lotes.push(falta.slice(i, i + 200));
+      await Promise.all(lotes.map(async (lote) => {
+        const { data, error } = await sb.from('mari_conversas').select('id, chatwoot_conversation_id').in('id', lote);
+        if (!error) (data || []).forEach((r) => { if (r.chatwoot_conversation_id) cwDaConversa.set(String(r.id), String(r.chatwoot_conversation_id)); });
+      }));
+    }
+    const cws = (ids || []).map((i) => cwDaConversa.get(String(i))).filter(Boolean);
+    if (await carregarCaixas(cws)) novo = true;
+    return novo || (falta.length > 0 && falta.some((i) => numeroConversa(cwDaConversa.get(i))));
+  }
+  const chipNumeroConversa = (id) => (id ? chipNumero(cwDaConversa.get(String(id))) : '');
+  const numeroConversa = (cw) => (cw ? NUMERO_CAIXA[caixas.get(String(cw))] || '' : '');
+  const chipNumero = (cw) => {
+    const n = numeroConversa(cw);
+    return n ? `<span class="chip num-${n}" title="${n === '0150' ? 'O cliente fala com a gente no 32 2888-0150 (número do disparo da Fila Vero)' : 'O cliente fala com a gente no 31 2888-1265 (número da Mari)'}">📞 ${n}</span>` : '';
+  };
   function dfvValido(v) {
     return DFV_OK.includes(v.dfv_viabilidade);   // 0395 (Ricardo, 25/11): o DFV não vence
   }
@@ -2086,7 +2130,7 @@
     PERIODOS, periodo, noPeriodo, somaDias, filtroPeriodo, kpi, abasPilulas, ligarOrdenacao, ordenar, pilulaEtapa, proxPasso, quando, gaveta,
     proximoPasso, ultimosContatos, abrirVenda, PARADAS, paradaDe, haQuanto,   // onda 2.1: faixa do Painel
     selosFicha, ICONE_SELO,   // onda 3.1: ficha única (só aviso)
-    CHATWOOT_NIO_ACCOUNT, linkChatwoot,
+    CHATWOOT_NIO_ACCOUNT, linkChatwoot, carregarCaixas, carregarCaixasConversas, numeroConversa, chipNumero, chipNumeroConversa,   // 0467: número da conversa (1265 / 0150)
     QUEM_DESTRAVA, RESULTADO_PENDENCIA, pendencia, diaCurto,   // 0064: "Em espera"
     DFV_OPCOES, DFV_OK, TEXTOS_DFV, DFV_MAPA, DFV_RESULTADO, DFV_ROTULO, dadosDfv, dfvValido, seloDfv, dfvCampos, dfvLer, ligarLinkDfv,
     dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,

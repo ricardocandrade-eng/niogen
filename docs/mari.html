@@ -32,12 +32,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=221126-3">
+<link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=251126-18"></script>
+<script src="assets/app.js?v=021226-1"></script>
 <script src="assets/sidebar.js?v=261126-5"></script>
-<script src="assets/conversa.js?v=271126-rr1"></script>
+<script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=301126-2"></script>
 </head>
 <body>
@@ -304,6 +304,7 @@
     });
     contexto();
     render();
+    if (NG.carregarCaixas) NG.carregarCaixas(convs.map((c) => c.chatwoot_conversation_id)).then((novo) => { if (novo) render(); }, () => {});   // 0467
     if (acesos.size) setTimeout(() => { acesos.clear(); document.querySelectorAll('.mav.acende').forEach((x) => x.classList.remove('acende')); }, 2600);
   }
 
@@ -955,6 +956,8 @@
     return 'v-cli';
   }
   const VEZ_TXT = { 'v-time': 'vez do time', 'v-mari': 'vez da Mari', 'v-cli': 'esperando o cliente', 'v-off': 'fora da jornada' };
+  // 02/12 (0467, Ricardo: "coloca o número na conversa e nas listas"): 📞 1265 (Mari) ou 📞 0150 (disparo) ao lado do nome.
+  const num = (c) => (NG.chipNumero ? ` ${NG.chipNumero(c.chatwoot_conversation_id)}` : '');
   function cardHtml(c, { tag = 'div' } = {}) {
     const q = qd[c.id];
     const fora = degrauDe(c) === 'saida';
@@ -966,7 +969,7 @@
     const l2 = [c.cidade, p ? `${p.nome_curto || p.nome}${v != null ? ` ${NG.fmtMoeda(v)}` : ''}` : null].filter(Boolean).join(' · ');
     const cls = ['qcard', 'mq2-card', vc, a.vivo ? 'digitando' : '', op ? 'op' : '', fora ? 'dim' : '', acesos.has(c.id) ? 'acende' : ''].filter(Boolean).join(' ');
     return `<${tag} class="${cls}" data-id="${c.id}" ${tag === 'button' ? 'type="button"' : 'role="button" tabindex="0"'} title="${esc(`${VEZ_TXT[vc]} — abrir a ficha`)}">
-      <span class="mq2-l1"><b>${esc(contatoDe(c))}${ehTeste(c) ? ' <span class="chip">teste</span>' : ''}</b><small>${esc(ha(ultimaDe(c)).replace('há ', ''))}</small></span>
+      <span class="mq2-l1"><b>${esc(contatoDe(c))}${ehTeste(c) ? ' <span class="chip">teste</span>' : ''}${num(c)}</b><small>${esc(ha(ultimaDe(c)).replace('há ', ''))}</small></span>
       <small class="mq2-l2">${esc(l2 || '—')}</small>
       <span class="mav-agora ${a.cls || ''}${a.vivo ? ' digitando' : ''}"${op ? ` title="${esc(op.motivo)}"` : ''}>${esc(a.txt)}</span>
       ${fora ? '' : `<span class="mav-l3">${barra(q)}${chipCard(c)}</span>`}
@@ -983,7 +986,7 @@
       const vc = vezCls(c);
       const p = plano(c);
       return `<tr class="clicavel mq2-tr ${vc}${fora ? ' saida' : ''}${op ? ' mav-tr-op' : ''}${acesos.has(c.id) ? ' acende' : ''}" data-id="${c.id}" tabindex="0" title="${esc(`${VEZ_TXT[vc]} — abrir a ficha`)}">
-        <td class="cli"><b>${esc(contatoDe(c))}${ehTeste(c) ? ' <span class="chip">teste</span>' : ''}</b><small>${esc([c.cidade, p ? p.nome_curto || p.nome : null].filter(Boolean).join(' · ') || '—')}</small></td>
+        <td class="cli"><b>${esc(contatoDe(c))}${ehTeste(c) ? ' <span class="chip">teste</span>' : ''}${num(c)}</b><small>${esc([c.cidade, p ? p.nome_curto || p.nome : null].filter(Boolean).join(' · ') || '—')}</small></td>
         <td><span class="mq2-deg d-${esc(degrauDe(c))}">${esc(degrauNome(c))}</span></td>
         <td><span class="mav-agora ${a.cls || ''}${a.vivo ? ' digitando' : ''}"${op ? ` title="${esc(op.motivo)}"` : ''}>${esc(a.txt)}</span></td>
         <td>${fora ? '<span class="apagado">—</span>' : `<span class="mav-l3">${barra(q)}${chipCard(c)}</span>`}</td>

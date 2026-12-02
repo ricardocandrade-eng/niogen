@@ -32,12 +32,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=221126-3">
+<link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=251126-18"></script>
+<script src="assets/app.js?v=021226-1"></script>
 <script src="assets/sidebar.js?v=261126-5"></script>
-<script src="assets/conversa.js?v=271126-rr1"></script>
+<script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=301126-2"></script>
 <style>
   /* 22/11 (novo layout, passo 3) — só desta tela. O celular (≤ 640 px) e a tela estreita (≤ 900 px) seguem as regras do app.css. */
@@ -333,6 +333,7 @@
     parcial = false;
     guardar(data);
     render();
+    if (NG.carregarCaixas) NG.carregarCaixas(lista.map((c) => c.chatwoot_conversation_id)).then((novo) => { if (novo) render(); }, () => {});   // 0467
     if (atual && !movel()) sobre();
     if (window.NGcvTempo == null) window.NGcvTempo = Math.round(performance.now() - T0);   // regra 19: lista na tela desde o início do script
   }
@@ -382,6 +383,8 @@
     itensEl.innerHTML = l.length ? l.map(movel() ? itemMovel : item).join('') : vazio;
   }
 
+  // 02/12 (0467, Ricardo: "coloca o número na conversa e nas listas"): 📞 1265 (Mari) ou 📞 0150 (disparo)
+  const numC = (c) => (NG.chipNumero ? NG.chipNumero(c.chatwoot_conversation_id) : '');
   // 22/11: linha do computador — iniciais · nome e hora · prévia · não lidas · um selo · com quem está
   function item(c) {
     const nl = naoLidas(c);
@@ -393,7 +396,7 @@
       <span class="cv-n-meio">
         <span class="cv-l1"><b>${esc(c.nome)}</b><span class="cv-hora">${esc(quando(c.ultima_em))}</span></span>
         <span class="cv-n-l2"><span class="cv-n-prev">${esc(quem + (NGConversa.textoTurno(c.ultima_txt) || '—'))}</span>${nl ? `<span class="cv-n-nl" aria-label="${nl} ${nl === 1 ? 'mensagem não lida' : 'mensagens não lidas'}">${nl > 99 ? '99+' : nl}</span>` : ''}</span>
-        <span class="cv-n-l3"><span class="chip ${cls}" title="${esc(tit)}">${esc(txt)}</span><span class="cv-n-dono">· ${esc(comQuem(c))}</span></span>
+        <span class="cv-n-l3">${numC(c)}<span class="chip ${cls}" title="${esc(tit)}">${esc(txt)}</span><span class="cv-n-dono">· ${esc(comQuem(c))}</span></span>
       </span>
     </button>`;
   }
@@ -406,6 +409,7 @@
     const jm = janelaMin(c);
     const selos = [];
     const au = auto(c), vv = viva(c);
+    if (numC(c)) selos.push(numC(c));   // 0467
     if (c.cliente_esperando && !c.encerrada && c.esperando_min != null) selos.push(`<span class="cv-tag quente">🔥 esperando ${durTxt(c.esperando_min)}</span>`);
     if (au && !c.encerrada) selos.push(`<span class="cv-tag auto" title="${esc(AUTO_AJUDA)}">⏱ ${esc(au[1])}: ${esc(au[0])}</span>`);
     else if (!c.encerrada && jm != null) selos.push(jm > 0 ? `<span class="cv-tag${jm <= 240 ? ' aviso' : ''}" title="Janela de 24 h do WhatsApp: depois dela, só template aprovado">⏱ 24 h · fecha em ${durTxt(jm)}</span>` : '<span class="cv-tag apagada" title="Janela de 24 h fechada: só template aprovado">janela fechada</span>');
