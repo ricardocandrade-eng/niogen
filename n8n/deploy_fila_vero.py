@@ -30,7 +30,7 @@ WF_NOME = 'fila_vero_webhook'
 ID_KEY = 'fila_vero_webhook_workflow_id'
 ROTA = 'niogen-fila-vero-webhook'
 CALLBACK = f'{dm.N8N}/webhook/{ROTA}'
-WABA_FILA = '974428375341104'
+WABA_FILA = '2949716945407409'  # 02/12/2026: número movido para a WABA "BM - Dharma Telecom Ricardo - Chatwoot Inc" (antes 974428375341104, Apoio Nio)
 PHONE_FILA = '1124589070738034'
 
 EXTRAIR = r"""

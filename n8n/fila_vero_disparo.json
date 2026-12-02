@@ -285,7 +285,7 @@
     {
       "parameters": {
         "method": "GET",
-        "url": "https://graph.facebook.com/v21.0/974428375341104/message_templates?fields=name,status,quality_score&limit=100",
+        "url": "https://graph.facebook.com/v21.0/2949716945407409/message_templates?fields=name,status,quality_score&limit=100",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

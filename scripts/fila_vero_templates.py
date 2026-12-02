@@ -23,7 +23,7 @@ if sys.platform == 'win32':
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NPX = 'npx.cmd' if sys.platform == 'win32' else 'npx'
-WABA_FILA = '974428375341104'
+WABA_FILA = '2949716945407409'  # 02/12/2026: número movido para a WABA "BM - Dharma Telecom Ricardo - Chatwoot Inc" (antes 974428375341104, Apoio Nio)
 GRAPH = 'https://graph.facebook.com/v21.0'
 RODAPE = 'Revendedor autorizado Nio · Responda SAIR para não receber'
 
