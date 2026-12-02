@@ -3529,7 +3529,7 @@ Registrar?`)) return;
     const le = liberacaoEspera();
     const url = dz.motivoForms && lkForms.lib ? NG.formsNioUrl(lkForms.lib, dz.motivoForms, { end: e, portal: s, dfv: r, email: lkForms.email }) : null;
     const cob = e.cep ? `cobertura.html?${new URLSearchParams({ cep: e.cep, numero: e.numero || '', complemento: e.complemento || '' })}` : 'cobertura.html';
-    const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(lkForms.acomp)}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
+    const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(NG.urlRespostaNio(lkForms.acomp, e.cep, e.numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
     const aCob = dz.chave !== 'sem_cobertura' ? `<a class="btn btn-sm" href="${esc(cob)}" target="_blank" rel="noopener" title="Mesma consulta na tela Cobertura: mapa dos 200 m e fachadas do CEP">Ver na Cobertura ↗</a>` : '';
     const B = (acao, txt, acc) => `<button type="button" class="btn btn-sm${acc ? ' btn-acc' : ''}" data-f="lib-acao" data-acao="${acao}">${esc(txt)}</button>`;
     let corpo;

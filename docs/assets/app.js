@@ -817,6 +817,16 @@
   const cepHifen = (c) => { const n = soDigitos(c); return n.length === 8 ? `${n.slice(0, 5)}-${n.slice(5)}` : n; };   // o Forms quer 00000-000
   // motivo: 'liberacao' (200 m) · 'fachada' (a própria fachada viável no DFV, portal diz não) · 'cadastro' (unidade fora da lista)
   // o: { end: {cep, numero, complemento}, portal: s do operador (endereco.resolvido, consultado_em, opcoes), dfv: resposta do dfv-consulta, email }
+  // 02/12 (Ricardo: "o botão Ver resposta da Nio já podia abrir com a url montada… CEP e número da fachada já montados"):
+  // a página de acompanhamento da Nio (config_links.nio_acompanhar_liberacao) abre já na consulta do CEP e do número.
+  // A mesma montagem roda no banco (_url_resposta_form, 0465) para o botão da Live 2.0.
+  function urlRespostaNio(base, cep, numero) {
+    if (!base) return null;
+    const c = soDigitos(cep);
+    if (c.length !== 8) return base;
+    const n = String(numero || '').replace(/[^0-9A-Za-z]/g, '');
+    return `${base}${base.includes('?') ? '&' : '?'}fonte=nacional&cep=${cepHifen(c)}${n ? `&numero_fachada=${encodeURIComponent(n)}` : ''}`;
+  }
   function formsNioUrl(base, motivo, o) {
     if (!base) return null;
     const e = o.end || {};
@@ -2074,7 +2084,7 @@
     CHATWOOT_NIO_ACCOUNT, linkChatwoot,
     QUEM_DESTRAVA, RESULTADO_PENDENCIA, pendencia, diaCurto,   // 0064: "Em espera"
     DFV_OPCOES, DFV_OK, TEXTOS_DFV, DFV_MAPA, DFV_RESULTADO, DFV_ROTULO, dadosDfv, dfvValido, seloDfv, dfvCampos, dfvLer, ligarLinkDfv,
-    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, coordBloco, semViabDecisao, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
+    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n

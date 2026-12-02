@@ -527,7 +527,7 @@
       ? `<a class="btn btn-acc" data-forms-nio href="${esc(formsUrl(linkLiberacao, mot || 'liberacao'))}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (Maps) e a foto">Pedir liberação (formulário) ↗</a>`
       : '<span class="chip warn" title="config_links.nio_pedido_liberacao">Pedir liberação: formulário ainda não cadastrado no NIOGEN — pedir ao Rogério</span>'),
     cadastro: () => (linkCadastro ? `<a class="btn btn-acc" data-forms-nio href="${esc(formsUrl(linkCadastro, 'cadastro'))}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (Maps) e a foto">Pedir cadastro da unidade (formulário) ↗</a>` : ''),
-    acompanhar: () => (linkAcompanhar ? `<a class="btn" href="${esc(linkAcompanhar)}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação da fachada (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : ''),
+    acompanhar: () => (linkAcompanhar ? `<a class="btn" href="${esc(NG.urlRespostaNio(linkAcompanhar, (ultimo || endereco() || {}).cep, (ultimo || endereco() || {}).numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação da fachada (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : ''),
     conferirDfv: '<button type="button" class="btn" data-ver-dfv>Conferir no DFV ↓</button>',
   };
 
