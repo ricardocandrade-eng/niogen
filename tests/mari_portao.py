@@ -270,9 +270,106 @@ RX_DESPEDE = re.compile(r'se mudar de ideia|nao quero tomar mais|foi um prazer|q
 RX_RS_P31 = re.compile(r'r\$\s*\d')   # P31: nenhum preço na abertura (a cidade ainda não é conhecida)
 
 
+# ───────── atalho de preparo (01/12/2026 — Ricardo: "Faz o atalho de preparo pra baratear a bateria") ─────────
+# Medido na rodada completa de 01/12: 58 % das falas eram só preparo (CEP, número, "Sim", complemento…) repetido em quase todo
+# cenário. O caminho "Juiz de Fora até os planos" era refeito em ~16 conversas, 4 chamadas pagas cada.
+# Como funciona: a rodada faz esse caminho UMA vez, de verdade, numa conversa-molde (telefones 990+, do mesmo prefixo de teste,
+# com as checagens globais valendo). Cada cenário que só precisa CHEGAR ali manda o "Oi" (abertura fixa, sem custo) e recebe
+# por SQL o estado e o histórico do molde. Nada é montado à mão: o estado copiado é o que o sistema produziu nesta rodada.
+# Molde com falha, ou cópia que não confere → o cenário faz o caminho inteiro, como antes (nada fica escondido).
+# Desligar: --sem-atalho. Os cenários que TESTAM o endereço (a, c, d, e, k, m, o, r…) não usam atalho — falam tudo.
+ATALHO = '--sem-atalho' not in sys.argv
+MOLDES = {}                      # nome → {'tel': ..., 'r': última resposta, 'ok': bool}
+MOLDE_LOCK = threading.Lock()
+MOLDE_COLUNAS = ('etapa, cep, numero, complemento, endereco_cep, cidade, uf, cluster, dentro_area, segmento, mei, elegibilidade, '
+                 'dfv_resultado, dfv_detalhe, plano_escolhido, forma_pagamento, visita_preferencia, instalacao_preferencia, lgpd_enviada, '
+                 'upsell_oferecido, cobertura_decisao, cobertura_detalhe, cobertura_em, nio_viab_resultado, nio_viab_velocidade, '
+                 'nio_viab_interesse_id, nio_viab_em, nio_viab_endereco_portal, rua_conferir, rua_conferir_em, unidade_conferir, '
+                 'unidade_conferir_em, ultima_msg_lead_at, ultima_msg_mari_at').split(', ')
+
+
+def _molde(nome, n, falas):
+    """Faz o preparo `falas` uma vez por rodada na conversa-molde `n`. Devolve o molde, ou None se ele não serviu."""
+    with MOLDE_LOCK:
+        if nome in MOLDES:
+            return MOLDES[nome] if MOLDES[nome]['ok'] else None
+        m = ConversaPortao(f'molde:{nome}', n)
+        r = {}
+        try:
+            for f in falas:
+                if callable(f):
+                    f = f(r)
+                    if f is None:
+                        continue
+                r = m.diz(f)
+        except TetoExcedido:
+            raise
+        except Exception as e:   # noqa: BLE001
+            m.falha(f'exceção: {str(e)[:160]}')
+        row = conv_row(m, 'cep, numero, cluster')
+        ok = not m.falhas and bool(row.get('cep')) and bool(row.get('numero')) and bool(row.get('cluster')) \
+            and ((r.get('interativo') or {}).get('tipo') == 'carrossel' or bool(re.search(r'(?m)^\s*1\)', r.get('resposta') or '')))
+        MOLDES[nome] = {'tel': m.tel, 'r': r, 'ok': ok, 'conv': m}
+        print(f"(molde {nome}) {'pronto' if ok else 'NÃO serviu — os cenários fazem o caminho inteiro'}"
+              + ''.join(f'\n    - {x}' for x in m.falhas), flush=True)
+        return MOLDES[nome] if ok else None
+
+
+def _copiar_molde(c, molde):
+    """Copia para a conversa de `c` (que já recebeu o "Oi") o estado e o histórico do molde. True se conferiu."""
+    assert c.tel.startswith(B.PREFIXO) and molde['tel'].startswith(B.PREFIXO), 'atalho só entre telefones de teste'
+    sets = ', '.join(f'{k} = m.{k}' for k in MOLDE_COLUNAS)
+    q = f"""
+      with m as (select * from public.mari_conversas where telefone = '{molde['tel']}' order by created_at desc limit 1),
+           a as (select id, telefone, dados from public.mari_conversas where telefone = '{c.tel}' order by created_at desc limit 1),
+           u as (update public.mari_conversas x set {sets},
+                        dados = case when m.dados ? 'telefone'
+                                     then jsonb_set(m.dados, '{{telefone}}', coalesce(a.dados -> 'telefone', to_jsonb(right(a.telefone, 11))))
+                                     else m.dados end
+                   from m, a where x.id = a.id returning x.id),
+           d as (delete from public.mari_turnos t using a where t.conversa_id = a.id returning t.id),
+           i as (insert into public.mari_turnos (conversa_id, papel, texto, tags, modelo, tokens_in, tokens_out, latencia_ms, pendente, created_at, midia, parceiro_id)
+                 select a.id, t.papel, t.texto, t.tags, t.modelo, t.tokens_in, t.tokens_out, t.latencia_ms, false,
+                        now() - ((select max(created_at) from public.mari_turnos where conversa_id = m.id) - t.created_at) - interval '2 seconds',
+                        t.midia, t.parceiro_id
+                   from public.mari_turnos t, m, a where t.conversa_id = m.id order by t.created_at, t.id returning 1)
+      select (select count(*) from u) as conv, (select count(*) from d) as apagados, (select count(*) from i) as turnos"""
+    try:
+        res = B.sql(q, escrita=True)
+    except Exception as e:   # noqa: BLE001
+        print(f'    (atalho) cópia do molde falhou para {c.cid}: {str(e)[:160]}', flush=True)
+        return False
+    row = conv_row(c, 'cep, numero, cluster')
+    mrow = conv_row(molde['conv'], 'cep, numero, cluster')
+    return bool(res) and int(res[0].get('conv') or 0) == 1 and int(res[0].get('turnos') or 0) >= 4 and row == mrow and bool(row.get('cep'))
+
+
+def _por_atalho(c, nome, n, falas):
+    """Leva `c` ao fim do preparo pelo molde. Devolve a última resposta do molde, ou None (o cenário fala o caminho todo)."""
+    if not ATALHO:
+        return None
+    molde = _molde(nome, n, falas)
+    if not molde:
+        return None
+    c.diz('Oi')                       # cria a conversa e manda a abertura fixa (sem modelo, sem custo)
+    if _copiar_molde(c, molde):
+        c.atalho = nome
+        return molde['r']
+    c.atalho_falhou = True            # a conversa só tem o "Oi": segue o caminho inteiro a partir do CEP
+    return None
+
+
+_SIM_SE_PERGUNTOU = lambda r: 'Sim' if ((r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or '')) else None  # noqa: E731
+FALAS_JF = ['Oi', '36035130', '123', _SIM_SE_PERGUNTOU]
+
+
 def ate_planos_jf(c):
     """Varejo em Juiz de Fora até os planos (CEP 36035-130, nº 123, apto 403, referência; sem operadora desde 18/11)."""
-    c.diz('Oi')
+    r = _por_atalho(c, 'jf_com_ref', 990, FALAS_JF + ['Apto 403, perto da igreja'])
+    if r is not None:
+        return r
+    if not getattr(c, 'atalho_falhou', False):
+        c.diz('Oi')
     c.diz('36035130')
     r = c.diz('123')
     if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
@@ -566,7 +663,11 @@ def cen_al(c):   # P38 (17/11, Ricardo): cliente que já é Nio, irritado → ca
 
 def ate_dados_sem_referencia(c):
     """JF até os planos SEM dar ponto de referência; devolve a fala depois do complemento (já com os planos, desde 18/11)."""
-    c.diz('Oi')
+    r = _por_atalho(c, 'jf_sem_ref', 991, FALAS_JF + ['Apto 403'])
+    if r is not None:
+        return r
+    if not getattr(c, 'atalho_falhou', False):
+        c.diz('Oi')
     c.diz('36035130')
     r = c.diz('123')
     if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
