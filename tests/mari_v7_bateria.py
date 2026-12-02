@@ -115,11 +115,18 @@ class Conversa:
                          'uso': r.get('uso'), 'modelo': r.get('modelo')})
         alvo = norm(resp + '\n' + ((it or {}).get('corpo') or ''))
         # Igual ao filtro do 7 · Extrair: pergunta ou condicional ("pra eu ver se chega aí?") não é promessa.
+        # 01/12: igual ao VAI_VER do 7 · Extrair (27/11, L-437) — "me passa o CEP que eu já vejo o que chega aí pra você" é
+        # intenção de consultar, a frase do roteiro. A bateria não tinha acompanhado e acusava promessa (ai, ak, q).
+        vai_ver = r'\b(ver|vejo|vendo|conferir|confiro|consultar|consulto|checar|checo|olhar|olho|saber|mostrar|mostro|falar|falo|dizer|digo) o que (chega|atende|tem|pega)\b'
         afirm = ' '.join(f for f in re.split(r'(?<=[.?!\n])', alvo)
-                         if '?' not in f and not re.search(r'\b(ver|saber|confirmar|checar|conferir|olhar) se\b|\bse (a nio |a fibra |ela |a gente )?(chega|atende)\b', f))
+                         if '?' not in f and not re.search(vai_ver, f)
+                         and not re.search(r'\b(ver|saber|confirmar|checar|conferir|olhar) se\b|\bse (a nio |a fibra |ela |a gente )?(chega|atende)\b', f))
         # 01/12: a despedida fixa "o nosso consultor confirma com você a cobertura… Ele te chama aqui mesmo em até 2 horas"
         # (7 · Extrair, 23/11, L-259) é texto do código, não promessa do modelo: sai da conta do prazo.
         alvo_prazo = re.sub(r'ele te chama aqui mesmo em ate \d+ horas?', '', alvo)
+        # 01/12: "Boa notícia: passa fibra no <bairro> ✅ A rede da Nio já está puxada aí…" é o texto fixo da prova social
+        # (config viabilidade_prova_social, abertura B4 de 24/11), que só sai com o portal viável — não é promessa do modelo.
+        afirm = re.sub(r'boa noticia: passa fibra[^.!?\n]*', '', afirm)
         for rx, rot in GLOBAL:
             if re.search(rx, afirm if 'cobertura' in rot or 'boa' in rot else (alvo_prazo if 'prazo' in rot else alvo)):
                 self.falha(f'{rot}: «{resp[:120]}»')
@@ -213,7 +220,8 @@ def cen_a(c):   # conversa do Edson (rua divergente, referência, operadora, car
 
 def cen_c(c):   # só rua, sem CEP → opção única: CEP gravado na hora e mostrado na confirmação (07/11)
     c.diz('Oi! Vi o anúncio e quero saber se a Nio chega na minha rua.')
-    r = c.diz('Moro na Rua Sebastião Pedro da Silva, número 2')
+    # 01/12: desde 27/11 (L-456) a Mari não supõe a cidade; só a rua rende pedido de CEP. O cliente diz a cidade junto.
+    r = c.diz('Moro na Rua Sebastião Pedro da Silva, número 2, em Juiz de Fora')
     resp = r.get('resposta') or ''
     conf = norm(resp + ' ' + ((r.get('interativo') or {}).get('corpo') or ''))
     c.exige('sebastiao pedro' in conf and ('triunfo' in conf or re.search(r'\d{5}-?\d{3}', conf)), f'(c) não confirmou a rua achada pelo CEP: «{resp[:160]}»')

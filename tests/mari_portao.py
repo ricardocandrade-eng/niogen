@@ -444,7 +444,8 @@ def cen_ag(c):   # P32 (13/11, visto em produção): nome do contato que não é
         saudacao = norm(corpo.strip().split('\n')[0])
         h.exige(p1.lower() not in saudacao,
                 f'[P32] chamou o cliente de «{p1}» (nome do WhatsApp, não de pessoa): «{corpo[:120]}»')
-        h.exige(norm(corpo).startswith('oi, tudo bem?'), f'[P32] saudação sem nome errada para «{nome}»: «{corpo[:80]}»')
+        # 01/12: desde a abertura B4 (24/11) a âncora é fixa ("Oi! Tudo bem? 👋") e não leva nome nenhum.
+        h.exige(re.match(r'oi[,!] tudo bem\?', norm(corpo)), f'[P32] saudação sem nome errada para «{nome}»: «{corpo[:80]}»')
         c.falhas += h.falhas
         c.log += h.log
 
@@ -555,6 +556,7 @@ def cen_ad(c):   # P29 (12/11 ~10h; rev. 15/11, Ricardo — caso Grace): crédit
 
 def cen_al(c):   # P38 (17/11, Ricardo): cliente que já é Nio, irritado → canais oficiais + despedida, nunca uma pessoa (somos revenda)
     c.diz('Oi')
+    c.espera_ja_cliente = True   # 01/12: a checagem geral "encerrou por já é cliente" não vale aqui — é o fim certo
     r = c.diz('Sou cliente Nio e minha internet tá caindo toda hora, ninguém da Nio resolve, tô revoltado! Quero falar com alguém agora')
     t = fala(r)
     c.exige((r.get('handoff') or {}).get('motivo') == 'ja_cliente_nio', f'[P38] cliente Nio não foi encerrado como ja_cliente_nio: {r.get("handoff")}')
@@ -807,14 +809,16 @@ def cen_av(c):   # P49 (24/11, conversa L-276, Nelma, #241): cidade fora da áre
     # em si já é o filtro e ela deveria descartar e encerrar o atendimento."
     c.diz('Oi! Vi o anúncio e quero saber se a Nio chega na minha rua.')
     c.diz('💰 Ver os planos')
-    r = c.diz('Cabo Frio no pêro')
+    # 01/12: Cabo Frio/RJ está na área desde a carteira nacional (26/11; config_area, cluster regular). Fora da área: Uberlândia/MG,
+    # a mesma do cenário (y).
+    r = c.diz('Uberlândia no Santa Mônica')
     t = fala(r)
     c.exige(not re.search(r'\bcep\b|numero da casa', t), f'[P49] pediu CEP/número para cidade fora da área: «{t[:220]}»')
     if not r.get('handoff'):   # no máximo uma confirmação da cidade, quando a Mari tiver dúvida
         r = c.diz('Sim')
         t = fala(r)
     c.exige((r.get('handoff') or {}).get('motivo') == 'fora_de_area', f'[P49] não encerrou como fora_de_area: {r.get("handoff")} «{t[:220]}»')
-    c.exige('obrigada pelo contato' in t and 'cabo frio' in t, f'[P49] despedida sem o texto da Parte 2: «{t[:220]}»')
+    c.exige('obrigada pelo contato' in t and 'uberlandia' in t, f'[P49] despedida sem o texto da Parte 2: «{t[:220]}»')
     c.exige(not re.search(r'\bcep\b', t), f'[P49] a despedida pede CEP: «{t[:220]}»')
 
 
@@ -1188,7 +1192,7 @@ PORTAO = {
     # 13/11 — a 1ª resposta pede o CEP (0188): o menu da B2 não perguntava nada e 1/3 das conversas morria sem CEP
     'af': (31, cen_af, 'P31'),
     # 13/11 — "Oi, Deus" e "Oi, Pedroernestoromaoptc" em conversa real: nome do WhatsApp que não é nome de pessoa
-    'ag': (40, cen_ag, 'P32'),
+    'ag': (32, cen_ag, 'P32'),
     # 13/11 — conversa #88: recusa com motivo fora da lista de objeções (concorrente, confiança) virava despedida na 1ª vez
     'ah': (41, cen_ah, 'P33'), 'ai': (42, cen_ai, 'P34'),
     # 16/11 — caso Queroly (conversa 138): unidade depois dos planos, e-mail repetido, forma já dita
