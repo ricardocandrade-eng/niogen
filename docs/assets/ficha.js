@@ -3527,9 +3527,9 @@ Registrar?`)) return;
       <div class="fc-sv-l"><span class="fc-sv-k">DFV</span><span class="fc-pill ${dCls}">${esc(dRot)}</span><small>${esc(ver === 'viavel' ? ruaD : ver === 'elegivel' && r ? `${r.total_fachadas_no_cep} viáveis no CEP` : '')}</small></div></div>`;
     if (ver === undefined && !parcial) return { ver, html: linhas };
     const le = liberacaoEspera();
-    const url = dz.motivoForms && lkForms.lib ? NG.formsNioUrl(lkForms.lib, dz.motivoForms, { end: e, portal: s, dfv: r, email: lkForms.email }) : null;
+    const url = dz.motivoForms && lkForms.lib ? NG.formsNioUrl(lkForms.lib, dz.motivoForms, { end: endForms(), portal: s, dfv: r, email: lkForms.email }) : null;
     const cob = e.cep ? `cobertura.html?${new URLSearchParams({ cep: e.cep, numero: e.numero || '', complemento: e.complemento || '' })}` : 'cobertura.html';
-    const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(NG.urlRespostaNio(lkForms.acomp, e.cep, e.numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
+    const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(NG.urlRespostaNio(lkForms.acomp, endForms().cep, endForms().numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
     const aCob = dz.chave !== 'sem_cobertura' ? `<a class="btn btn-sm" href="${esc(cob)}" target="_blank" rel="noopener" title="Mesma consulta na tela Cobertura: mapa dos 200 m e fachadas do CEP">Ver na Cobertura ↗</a>` : '';
     const B = (acao, txt, acc) => `<button type="button" class="btn btn-sm${acc ? ' btn-acc' : ''}" data-f="lib-acao" data-acao="${acao}">${esc(txt)}</button>`;
     let corpo;
@@ -4635,6 +4635,20 @@ Registrar?`)) return;
   // 15/11 (Ricardo: "é interessante eu ter essa informação do DFV, de que já tem Nio nesse endereço ou qualquer outro retorno"):
   // a ficha lê a DFV ao vivo (API do Power BI, ~1 s) uma vez ao abrir, sem travar a tela. HC = clientes Nio na fachada;
   // HP livre = portas livres. Cliente Nio no endereço + nenhuma porta livre = recompra possível e explica "Critérios Antifraude".
+  // 02/12: o endereço para os formulários da Nio — CEP e número (como o DFV) e também rua, bairro, cidade e UF do cliente,
+  // da venda ou do ViaCEP gravado na conversa (endereco_cep); CEP e número caem para o ViaCEP quando a ficha não tem os dois.
+  function endForms() {
+    const v = d && !d.soConversa ? d.v : null;
+    const c = (d && d.conv) || null;
+    const ec = (c && c.endereco_cep && typeof c.endereco_cep === 'object') ? c.endereco_cep : {};
+    const b = dfvEnd() || {};
+    return { ...b,
+      cep: b.cep || NG.soDigitos((v && v.cep) || (c && c.cep) || ec.cep || ''),
+      numero: b.numero || String((v && v.numero) || (c && c.numero) || '').trim(),
+      complemento: b.complemento || String((v && v.complemento) || (c && c.complemento) || '').trim(),
+      rua: (v && v.logradouro) || ec.logradouro || '', bairro: (v && v.bairro) || ec.bairro || '',
+      cidade: (v && v.cidade) || (c && c.cidade) || ec.localidade || '', uf: (v && v.uf) || (c && c.uf) || ec.uf || '' };
+  }
   function dfvEnd() {
     const v = d && !d.soConversa ? d.v : null;
     const c = d && d.soConversa ? d.conv : null;

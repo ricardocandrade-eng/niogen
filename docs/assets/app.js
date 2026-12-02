@@ -827,6 +827,9 @@
     const n = String(numero || '').replace(/[^0-9A-Za-z]/g, '');
     return `${base}${base.includes('?') ? '&' : '?'}fonte=nacional&cep=${cepHifen(c)}${n ? `&numero_fachada=${encodeURIComponent(n)}` : ''}`;
   }
+  // 02/12 (Ricardo: "a cidade precisa ter cada palavra iniciada com maiúscula, exemplo: Juiz De Fora e sem qualquer acento")
+  const cidadeForms = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+    .replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
   function formsNioUrl(base, motivo, o) {
     if (!base) return null;
     const e = o.end || {};
@@ -834,10 +837,12 @@
     const r = (o.dfv && o.dfv.fonte !== 'base_congelada') ? o.dfv : {};
     // "Rua Almirante Barroso, 170 - Paineiras, Juiz De Fora - MG" (portal) → rua, bairro, cidade, UF; senão, o DFV
     const m = String((s.endereco && s.endereco.resolvido) || '').match(/^(.+?),\s*[^,]*?-\s*(.+?),\s*(.+?)\s*-\s*([A-Z]{2})\s*$/);
-    let rua = m ? m[1] : tituloEnd(r.logradouro || (r.fachada || {}).logradouro);
-    const bairro = m ? m[2] : tituloEnd(r.bairro);
-    const cidade = m ? tituloEnd(m[3]) : tituloEnd((r.entrada || {}).municipio);
-    const uf = m ? m[4] : String((r.entrada || {}).uf || '').toUpperCase();
+    // 02/12 (Ricardo: "o formulário tem vindo sem o nome da cidade e bairro"): sem portal nem DFV, vale o endereço do cliente
+    // (ViaCEP da conversa ou a venda: o.end.rua/bairro/cidade/uf)
+    let rua = (m && m[1]) || tituloEnd(r.logradouro || (r.fachada || {}).logradouro || e.rua);
+    const bairro = (m && m[2]) || tituloEnd(r.bairro || e.bairro);
+    const cidade = cidadeForms((m && m[3]) || (r.entrada || {}).municipio || e.cidade);
+    const uf = (m && m[4]) || String((r.entrada || {}).uf || e.uf || '').toUpperCase();
     let tipo = '';
     const pal = String(rua || '').split(/\s+/);
     const achado = TIPO_LOG.find(([re]) => re.test(pal[0] || ''));
