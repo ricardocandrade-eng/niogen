@@ -1562,15 +1562,23 @@
   }
   function passosVenda(v) {
     const viab = v.nio_viab_resultado;
+    // 01/12 (Ricardo: "Aguardando retorno do form (CEP e número)" gravado na jornada): formulário de liberação enviado à Nio
+    const formV = !NG.portalViavel(v) && liberacaoEspera();
     const pViab = NG.portalViavel(v) ? { s: 'ok', d: 'portal · ok' }
+      : formV ? { s: 'wa', d: `${FORM_ROT} · enviado ${NG.fmtData(formV.desde)}` }
       : ['sem_viabilidade', 'nao_encontrado', 'posse'].includes(viab) ? { s: 'wa', d: (NG.VIAB_NIO[viab] || viab).toLowerCase() }
       : { s: 'no', d: '' };
     const bio = v.biometria_status;
+    // 01/12 (Ricardo: "o status do GED… sempre dentro da jornada o status real: se foi enviado, ou pendente se ainda não"):
+    // o envio vem do GED360 (andamento, lido a cada 5 min) ou do link gravado na venda; sem envio, "pendente · link não enviado".
+    const ag = (d && !d.soConversa && d.andamento) || {};
+    const bioEnv = ag.bio_envio || v.biometria_link_enviado_em;
+    const gedTxt = ag.bio_resultado ? ` · GED360: ${String(ag.bio_rotulo || ag.bio_resultado).toLowerCase()}` : '';
     const pBio = bio === 'validada' && v.biometria_dispensada_em ? { s: 'ok', d: `dispensada pela Nio ${NG.fmtData(v.biometria_dispensada_em)}` }
       : bio === 'validada' ? { s: 'ok', d: v.biometria_validada_em ? `validada ${NG.fmtData(v.biometria_validada_em)}` : 'validada' }
-      : bio === 'com_risco' ? { s: 'wa', d: 'com risco' }
-      : bio === 'pendente' && v.biometria_link_enviado_em ? { s: 'no', d: `link da Nio ${NG.fmtData(v.biometria_link_enviado_em)}` }
-      : { s: 'no', d: ['aprovado', 'so_cartao'].includes(v.credito_resultado) ? '' : 'depois do crédito' };   // 0247: a biometria vem antes da OS
+      : bio === 'com_risco' ? { s: 'wa', d: `com risco${gedTxt}` }
+      : bioEnv ? { s: 'no', d: `link enviado ${NG.fmtDataHora(bioEnv)}${gedTxt || ' · aguardando o cliente'}`, azul: true }
+      : { s: 'no', d: `pendente · link não enviado${['aprovado', 'so_cartao'].includes(v.credito_resultado) ? '' : ' (depois do crédito)'}` };   // 0247: a biometria vem antes da OS
     const pendNio = v.nio_pendencia_cod || v.nio_pendencia_desc;
     // 15/11 (revisão dos fluxos, F2/F7): o motivo da Saída vem da venda, do lead ou do texto do cancelamento da Nio (OSAB:
     // "Nio: …" — a venda não passou pela Saída manual e o saida_motivo fica vazio).
@@ -2625,11 +2633,14 @@
       : crC === 'negado_debito' ? { s: 'x', d: 'negado · débito na Nio' }   // 0380 (L-70)
       : crC === 'negado' ? { s: 'x', d: 'negado · outro CPF?' }
       : crC === 'pendente' ? { s: 'wa', d: 'pendente' } : crC === 'pedido_em_andamento' ? { s: 'wa', d: 'já tem pedido Nio no CPF' } : crC === 'pedido_endereco' ? { s: 'wa', d: 'já tem pedido Nio no endereço' } : { s: 'no', d: '' };
+    const formC = viabC !== 'viavel' && liberacaoEspera();   // 01/12: formulário de liberação enviado à Nio
     const pViabC = ['fachada_nao_atendida', 'cidade_nao_atendida'].includes(smC) ? { s: 'x', d: smC === 'cidade_nao_atendida' ? 'fora da área · saída' : 'sem cobertura · saída' }
+      : formC ? { s: 'wa', d: `${FORM_ROT} · enviado ${NG.fmtData(formC.desde)}` }
       : { s: viabC === 'viavel' ? 'ok' : ['sem_viabilidade', 'nao_encontrado', 'posse'].includes(viabC) ? 'wa' : 'no', d: viabC ? (viabC === 'viavel' ? 'portal · ok' : (NG.VIAB_NIO[viabC] || viabC).toLowerCase()) : '' };
+    // 01/12 (Ricardo: status do GED sempre na jornada): sem venda não há pedido na Nio, então o link da biometria ainda não saiu
     const passosConv = [
       { nome: 'Viabilidade', ...pViabC },
-      { nome: 'Crédito', ...pCredC }, { nome: 'Biometria', s: 'no', d: '' }, { nome: 'Pedido (OS)', s: 'no', d: '' }, { nome: 'Instalação', s: 'no', d: '' },
+      { nome: 'Crédito', ...pCredC }, { nome: 'Biometria', s: 'no', d: 'pendente · link não enviado' }, { nome: 'Pedido (OS)', s: 'no', d: '' }, { nome: 'Instalação', s: 'no', d: '' },
     ];
     const travasC = [q.trava_cliente_nio === 'bloqueia' && 'já é cliente Nio', q.trava_endereco_nio === 'bloqueia' && 'endereço com Nio', q.trava_viabilidade === 'bloqueia' && 'sem viabilidade'].filter(Boolean);
     // 0147: destino único + etapa; alerta quando alguém agiu direto no Chatwoot.
@@ -2721,8 +2732,59 @@
         <div class="f-corpo"><div class="placeholder">${esc(r.erro)} <a href="vendas.html">Voltar a Vendas</a></div></div></div>`;
       return;
     }
+    if (d && d.estrela != null && !r.erro) r.estrela = d.estrela;   // mantém o ⭐ já lido entre recargas (a leitura abaixo confirma)
     d = r;
     render();
+    extrasCab(id);
+  }
+  // 01/12 (Ricardo): ⭐ estrela (0464) e o selo Regular/BTU da cidade — lidos depois de desenhar, sem segurar a abertura da ficha.
+  let areaCache = null;   // config_area ativa (cidade, uf, cluster), uma leitura por página
+  async function extrasCab(id) {
+    if (!d || id !== idAtual) return;
+    const ehConv = String(id).startsWith('c:');
+    const cid = d.conversaId || (ehConv ? id.slice(2) : null);
+    const vid = !ehConv && d.v ? d.v.id : null;
+    const filtro = [cid ? `conversa_id.eq.${cid}` : '', vid ? `venda_id.eq.${vid}` : ''].filter(Boolean).join(',');
+    const [re, ra] = await Promise.all([
+      ehBO() && filtro ? NG.sb.from('lead_estrelas').select('id').or(filtro).limit(1) : Promise.resolve(null),
+      areaCache ? Promise.resolve(null) : NG.sb.from('config_area').select('cidade, uf, bairro, cluster').eq('ativo', true),
+    ]);
+    if (ra && !ra.error) areaCache = ra.data || [];
+    if (!d || id !== idAtual) return;
+    const est = !!(re && !re.error && (re.data || []).length);
+    const mudou = est !== !!d.estrela || (ra && !ra.error);
+    d.estrela = est;
+    if (mudou && !formAtivo && !edicao) render();
+  }
+  // A faixa de preço da cidade (config_area: regular ou btu). Vem do que a Mari gravou na conversa ou da cidade (CEP ou dita na conversa).
+  const normA = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+  function clusterCidade() {
+    if (!d) return null;
+    const c = d.soConversa ? d.conv || {} : d.v || {};
+    const cv = d.conv || d.convInfo || {};
+    const cidade = c.cidade || cv.cidade;
+    const uf = c.uf || cv.uf;
+    if (!cidade) return null;
+    let cl = (d.soConversa ? c.cluster : null) || null;
+    if (!cl && areaCache) {
+      const a = areaCache.filter((x) => normA(x.cidade) === normA(cidade) && (!uf || normA(x.uf) === normA(uf)) && !x.bairro)[0]
+        || areaCache.filter((x) => normA(x.cidade) === normA(cidade) && (!uf || normA(x.uf) === normA(uf)))[0];
+      cl = a ? a.cluster : areaCache.length ? 'fora' : null;
+    }
+    return cl ? { cl, cidade: [cidade, uf].filter(Boolean).join('-') } : null;
+  }
+  function seloCluster() {
+    const x = clusterCidade();
+    if (!x) return '';
+    const T = { regular: ['Regular', 'ok', 'Cidade Regular: tabela cheia, com desconto no cartão.'],
+      btu: ['BTU', 'warn', 'Cidade BTU (Oferta 50%): tabela própria, sem desconto no cartão.'],
+      fora: ['Fora da área', 'bad', 'A cidade não está na área de atuação ativa (config_area).'] };
+    const t = T[String(x.cl).toLowerCase()] || [String(x.cl).toUpperCase(), 'mute', `Faixa de preço da cidade: ${x.cl}.`];
+    return `<span class="fc-pill ${t[1]} fc-cluster" title="${esc(`${x.cidade} · ${t[2]}`)}">${esc(t[0])}</span>`;
+  }
+  function botaoEstrela() {
+    if (!d || !ehBO() || (!d.conversaId && !(d.v && d.v.id))) return '';
+    return `<button type="button" class="fc-estrela${d.estrela ? ' on' : ''}" data-f="fc-estrela" aria-pressed="${!!d.estrela}" title="${d.estrela ? 'Com estrela: fica na Live 2.0 sem critério nenhum. Clique para tirar.' : 'Marcar com estrela: o lead vai para a Live 2.0 e fica lá até você tirar a estrela'}">${d.estrela ? '★' : '☆'}</button>`;
   }
 
   // ---------- eventos (delegação na raiz) ----------
@@ -2882,6 +2944,19 @@ Registrar?`)) return;
         fc.menu = false;
         fc.ind = undefined;
         await recarregar();
+        return;
+      }
+      if (acao === 'fc-estrela') {   // 01/12 (0464): ⭐ põe o lead na Live 2.0 sem critério nenhum; clicar de novo tira
+        if (!d || !ehBO()) return;
+        const ligar = !d.estrela;
+        b.disabled = true;
+        const { data, error } = await NG.sb.rpc('lead_estrela', { p_conversa: d.conversaId || null, p_venda: d.soConversa ? null : (d.v && d.v.id) || null, p_ligar: ligar });
+        b.disabled = false;
+        if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+        d.estrela = ligar;
+        NG.toast((data && data.resumo) || (ligar ? 'Estrela marcada' : 'Estrela tirada'), 'ok');
+        render();
+        avisarOuvintes(data);
         return;
       }
       if (acao === 'fc-nota-ok') {   // 24/11: fecha o balão do post-it nesta abertura
@@ -3401,12 +3476,15 @@ Registrar?`)) return;
   // "Aguardando liberação da Nio" (Ricardo: "Cria o estado… com prazo"): lead sem venda = Em espera (backoffice_conversa_espera,
   // 2 dias, motivo fixo); venda = pendência "Confirmar viabilidade com a Nio" (pendencia_abrir, quem destrava: Nio). Os dois já passam
   // pela porta, saem do Live até o prazo, pausam a Mari e voltam para o time no dia (ou antes, se o cliente escrever).
-  const LIB_MOTIVO = 'Aguardando liberação da Nio (formulário enviado)';
+  // 01/12 (Ricardo, 0464): o nome do estado na jornada é "Aguardando retorno do form (CEP e número)"; enquanto espera, o lead
+  // aparece na Live 2.0 para conferir a resposta da Nio. O motivo antigo ("liberação da Nio") continua reconhecido.
+  const FORM_ROT = 'Aguardando retorno do form (CEP e número)';
+  const LIB_MOTIVO = FORM_ROT;
   function liberacaoEspera() {
     if (!d) return null;
     if (d.soConversa) {
       const c = d.conv || {};
-      return c.espera_ate && /liberação da Nio/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em } : null;
+      return c.espera_ate && /liberação da Nio|retorno do form/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em } : null;
     }
     const p = d.pendAberta;
     return p && p.motivo === 'viabilidade_confirmar' ? { ate: p.revisar_em, desde: p.aberta_em, id: p.id } : null;
@@ -3456,7 +3534,7 @@ Registrar?`)) return;
     const B = (acao, txt, acc) => `<button type="button" class="btn btn-sm${acc ? ' btn-acc' : ''}" data-f="lib-acao" data-acao="${acao}">${esc(txt)}</button>`;
     let corpo;
     if (le) {   // o estado: aguardando a Nio
-      corpo = `<div class="fc-sv-espera"><b>⏳ Aguardando liberação da Nio</b> — pedido enviado ${esc(NG.fmtData(le.desde))}; volta para você ${esc(NG.fmtData(le.ate))}. A Mari não cobra o cliente enquanto isso.</div>
+      corpo = `<div class="fc-sv-espera"><b>⏳ ${esc(FORM_ROT)}</b> — pedido enviado ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Enquanto isso o lead fica na Live 2.0 para você conferir a resposta da Nio; a Mari não cobra o cliente.</div>
         <div class="fc-op-bts">${aAcomp}${B('liberou', 'A Nio liberou → consultar o portal', true)}${B('mais', 'Ainda não respondeu: +2 dias')}</div>
         <span class="nota-campo">A Nio recusou? Saída › Fachada não atendida.</span>`;
     } else {
@@ -4032,7 +4110,7 @@ Registrar?`)) return;
     const menuT = menu.replace('<!--MENU-AG-->', `<div class="fc-mlab">Agir</div><!--AG-ITENS-->${btNada}${btRet}${btInd}${btReabrir}${btVirar}${extraM}${btSaida}`);
     return `<header class="fc-top">
       <button type="button" class="btn" data-f="fc-voltar" title="${naFila ? 'Volta para a fila (Esc)' : 'Fecha a ficha (Esc)'}">${IC.voltar}${naFila ? 'Fila' : 'Voltar'}</button>
-      <div class="fc-tit fc-tit-linha"><div class="fc-l1"><h1>${esc(nome)}</h1>${idsCab()}</div>${chips ? `<div class="fc-l2">${chips}</div>` : ''}<div class="fc-meta">${meta}${fc.ind && fc.ind.por && fc.ind.por.indicador_nome ? ` · <span class="fc-ind-por" title="Chegou por indicação (R$ 100 no Pix a quem indicou, se instalar)">🤝 indicado por ${esc(String(fc.ind.por.indicador_nome).split(/\s+/).slice(0, 2).join(' '))}</span>` : ''}</div><!--AGORA--></div>
+      <div class="fc-tit fc-tit-linha"><div class="fc-l1">${botaoEstrela()}<h1>${esc(nome)}</h1>${idsCab()}</div>${chips || seloCluster() ? `<div class="fc-l2">${seloCluster()}${chips}</div>` : ''}<div class="fc-meta">${meta}${fc.ind && fc.ind.por && fc.ind.por.indicador_nome ? ` · <span class="fc-ind-por" title="Chegou por indicação (R$ 100 no Pix a quem indicou, se instalar)">🤝 indicado por ${esc(String(fc.ind.por.indicador_nome).split(/\s+/).slice(0, 2).join(' '))}</span>` : ''}</div><!--AGORA--></div>
       <div class="fc-nav">
         ${pos && pos.n ? `<span class="fc-pos">${pos.i ? `${pos.i} de ${pos.n} na sua vez` : `${pos.n} na sua vez`}</span>` : ''}
         <button type="button" class="btn fc-bi" data-f="fc-nav" data-dir="-1"${naFila ? '' : ' hidden'} aria-label="Cliente anterior da fila"${pos && pos.prev ? '' : ' disabled'}>${IC.cima}</button>

@@ -2002,6 +2002,10 @@ dialog.bal-modal:not([open]) { display: none; }
 .fc-tit { min-width: 0; flex: 1; }
 .fc-l1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fc-l1 h1 { margin: 0; font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 01/12 (0464): estrela da ficha (lead fica na Live 2.0) e selo da faixa da cidade (Regular/BTU) */
+.fc-estrela { flex: 0 0 auto; background: none; border: 0; padding: 0 2px; font-size: 22px; line-height: 1; color: var(--muted); cursor: pointer; }
+.fc-estrela:hover { color: #F5C518; } .fc-estrela.on { color: #F5C518; }
+.fc-cluster { font-weight: 700; letter-spacing: .02em; }
 .fc-meta { color: var(--muted); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fc-meta .ico-dono { width: 13px; height: 13px; vertical-align: -2px; }
 .fc-chip { display: inline-flex; align-items: center; gap: 2px; font-family: var(--mono); font-size: 12px; color: var(--muted); padding: 0 2px 0 8px; border: 1px solid #232A33; border-radius: 6px; height: 28px; white-space: nowrap; flex: none; }

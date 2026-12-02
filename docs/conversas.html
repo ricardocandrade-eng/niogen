@@ -536,7 +536,9 @@
       aoMudar: () => carregar(),
     });
   }
-  window.addEventListener('popstate', () => { if (atual && !(history.state && history.state.mvConversa)) fechar(); });
+  // 01/12: no computador a conversa não empilha histórico (replaceState), então o voltar só fecha a do celular — senão o fechar
+  // da ficha (que volta uma casa no histórico) fecharia também a conversa que acabou de abrir por baixo.
+  window.addEventListener('popstate', () => { if (movel() && atual && !(history.state && history.state.mvConversa)) fechar(); });
   MQ.addEventListener('change', () => { const id = atual; if (id) { fechar(); abrir(id); } else render(); });
 
   function fechar() {
@@ -551,7 +553,25 @@
     render();
   }
 
-  itensEl.addEventListener('click', (ev) => { const b = ev.target.closest('[data-id]'); if (b) abrir(b.dataset.id); });
+  // 01/12 (Ricardo: "quando eu clico na tela Conversas estou preferindo que abra direto na tela da ficha completa, com opção de
+  // retornar pra tela conversa ao fechar"): no computador o clique abre a ficha completa (que já tem a conversa); ao fechar a
+  // ficha, a conversa desse cliente fica aberta aqui. A conversa só é montada no fechar, para não carregar tudo duas vezes.
+  // No celular segue abrindo a conversa em tela cheia.
+  let depoisDaFicha = null;
+  NGFicha.aoFechar(() => {
+    const id = depoisDaFicha;
+    depoisDaFicha = null;
+    if (id) setTimeout(() => abrir(id), 120);   // depois do "voltar" que o fechar da ficha faz no histórico
+  });
+  itensEl.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-id]');
+    if (!b) return;
+    const id = b.dataset.id;
+    if (movel()) { abrir(id); return; }
+    const c = lista.find((x) => x.id === id);
+    depoisDaFicha = id;
+    NGFicha.abrir(c && c.venda_id ? c.venda_id : `c:${id}`);
+  });
   document.getElementById('filtros').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-filtro]');
     if (!b) return;
