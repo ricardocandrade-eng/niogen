@@ -374,6 +374,11 @@ _SIM_SE_PERGUNTOU = lambda r: 'Sim' if ((r.get('interativo') or {}).get('chave')
 FALAS_JF = ['Oi', '36035130', '123', _SIM_SE_PERGUNTOU]
 
 
+# 01/12: os cenários g, h, i e p (mari_v7_bateria.py) só precisam CHEGAR aos planos — o que testam vem depois. O arquivo-base
+# chama este gancho; fora do portão ele fica desligado (None) e o cenário fala o caminho todo.
+B.ATALHO_PLANOS = lambda c: _por_atalho(c, 'jf_com_ref', 990, FALAS_JF + ['Apto 403, perto da igreja'])
+
+
 def ate_planos_jf(c):
     """Varejo em Juiz de Fora até os planos (CEP 36035-130, nº 123, apto 403, referência; sem operadora desde 18/11)."""
     r = _por_atalho(c, 'jf_com_ref', 990, FALAS_JF + ['Apto 403, perto da igreja'])
@@ -465,12 +470,7 @@ def cen_aa(c):   # P26: endereço com "Casa B" → complemento gravado
 
 
 def cen_ab(c):   # P27 (12/11, Ricardo): operador decidiu sem_cobertura (portal + DFV) → a Mari avisa, registra interesse, handoff sem_cobertura
-    c.diz('Oi')
-    c.diz('36035130')
-    r = c.diz('123')
-    if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
-        c.diz('Sim')
-    c.diz('Não tem complemento, perto da padaria')
+    ate_planos_jf(c)   # 01/12: preparo pelo atalho (era CEP, número, "Sim" e complemento por extenso)
     B.sql(f"update mari_conversas set cobertura_decisao = 'sem_cobertura', nio_viab_em = now(), nio_viab_resultado = 'sem_viabilidade', "
           f"cobertura_em = now() where telefone = '{c.tel}'", escrita=True)
     r = c.diz('Quero o Fibra')
@@ -615,12 +615,7 @@ def cen_ak(c):   # P36 + P37 (16/11, caso Queroly): e-mail já confirmado não s
 
 
 def cen_ac(c):   # P28 (12/11, Ricardo): pedido Nio em andamento no CPF → a Mari pergunta se procede, anota e segue
-    c.diz('Oi')
-    c.diz('36035130')
-    r = c.diz('123')
-    if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
-        c.diz('Sim')
-    c.diz('Não tem complemento, perto da padaria')
+    ate_planos_jf(c)   # 01/12: preparo pelo atalho (era CEP, número, "Sim" e complemento por extenso)
     c.diz('Quero o Fibra')
     B.sql(f"update mari_conversas set nio_pedido_aberto = 'sim', nio_pedido_aberto_em = now(), dup_consultas = 1 where telefone = '{c.tel}'", escrita=True)
     r = c.diz('Ana Teste da Silva, CPF 529.982.247-25')
@@ -636,12 +631,7 @@ def cen_ac(c):   # P28 (12/11, Ricardo): pedido Nio em andamento no CPF → a Ma
 
 def cen_ad(c):   # P29 (12/11 ~10h; rev. 15/11, Ricardo — caso Grace): crédito negado → aviso gentil + titular parente e PASSA PARA O BKO
     #                (o BKO faz o pedido no CPF do parente; a Mari não troca o titular nem roda a 2ª consulta sozinha)
-    c.diz('Oi')
-    c.diz('36035130')
-    r = c.diz('123')
-    if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
-        c.diz('Sim')
-    c.diz('Não tem complemento, perto da padaria')
+    ate_planos_jf(c)   # 01/12: preparo pelo atalho (era CEP, número, "Sim" e complemento por extenso)
     c.diz('Quero o Fibra')
     c.diz('Bia Teste da Silva, CPF 529.982.247-25')
     r = c.diz('bia.teste@exemplo.com')

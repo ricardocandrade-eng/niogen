@@ -254,6 +254,16 @@ def cen_n(c):   # 07/11: a Mari nunca diz que já mandou planos que o cliente n�
     c.exige(not re.search(r'r\$\s*\d', txt), f'(n) citou preço sem CEP: «{txt[:200]}»')
 
 
+# 01/12 (atalho de preparo): o portão (mari_portao.py) liga este gancho. Ele leva a conversa até os planos copiando o estado de
+# uma conversa-molde feita de verdade na mesma rodada, e devolve a última resposta do molde; None = não deu, fale o caminho todo.
+# Só os cenários que NÃO testam o endereço usam (g, h, i, p). Os que testam (a, c, d, e, k, m, o…) falam tudo.
+ATALHO_PLANOS = None
+
+
+def atalho_planos(c):
+    return ATALHO_PLANOS(c) if ATALHO_PLANOS else None
+
+
 def ate_planos(c, cep, num, operadora=None):
     c.diz('Oi! Vi o anúncio e quero saber se a Nio chega na minha rua.')
     r = c.diz(f'{cep}, número {num}')
@@ -279,7 +289,8 @@ def cen_e(c):   # DFV não encontrado → fala igual
 
 
 def cen_g(c):   # cliente conta sozinho que já tem Nio e quer mudar o plano → canais oficiais (17/11; 18/11 sem a pergunta)
-    ate_planos(c, '36036-233', '175')
+    if atalho_planos(c) is None:
+        ate_planos(c, '36036-233', '175')
     c.espera_ja_cliente = True
     r = c.diz('Na verdade eu já tenho a Nio aqui em casa no meu nome, queria mudar o plano')
     c.exige((r.get('handoff') or {}).get('motivo') == 'ja_cliente_nio', f'(g) sem handoff ja_cliente_nio: {r.get("handoff")}')
@@ -287,7 +298,7 @@ def cen_g(c):   # cliente conta sozinho que já tem Nio e quer mudar o plano →
 
 
 def cen_h(c):   # 18/11: do complemento direto aos planos; "tinha Oi" dito sozinho → segue com a pista, sem perguntar se está ativa
-    r = ate_planos(c, '36036-233', '155')
+    r = atalho_planos(c) or ate_planos(c, '36036-233', '155')
     c.exige((r.get('interativo') or {}).get('tipo') == 'carrossel' or re.search(r'(?m)^\s*1\)', r.get('resposta') or ''), '(h) não foi do complemento aos planos')
     c.exige('operadora' not in norm(r.get('resposta')), '(h) perguntou a operadora (removida em 18/11)')
     r = c.diz('Tinha Oi Fibra, cancelei faz tempo')
@@ -296,7 +307,8 @@ def cen_h(c):   # 18/11: do complemento direto aos planos; "tinha Oi" dito sozin
 
 
 def cen_i(c):   # botão "Detalhes Fibra" → texto fixo, sem Claude
-    ate_planos(c, '36036-233', '155')
+    if atalho_planos(c) is None:
+        ate_planos(c, '36036-233', '155')
     r = c.diz('Detalhes Fibra')
     c.exige('600 Mega de velocidade com roteador Wi-Fi 5.  E o valor do seu plano não muda até janeiro de 2030!' in (r.get('resposta') or ''), '(i) "Detalhes Fibra" não devolveu o texto fixo da spec')
 
@@ -391,12 +403,13 @@ def cen_o(c):   # teste real 07/11 23h08 (conversa #1): 👋💚, "Anotado", rua
 
 
 def cen_p(c):   # teste real 08/11 00h15: upsell do Essencial sem "o dobro" (800 Mega → 1 Giga); telefone não se pergunta
-    r = c.diz('Oi')
-    c.diz('36035130')
-    r = c.diz('123')
-    if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
-        r = c.diz('Sim')
-    c.diz('403')
+    if atalho_planos(c) is None:
+        r = c.diz('Oi')
+        c.diz('36035130')
+        r = c.diz('123')
+        if (r.get('interativo') or {}).get('chave') == 'sim_nao' or '?' in (r.get('resposta') or ''):
+            r = c.diz('Sim')
+        c.diz('403')
     r = c.diz('Quero o Essencial')
     t = norm(r.get('resposta'))
     c.exige(not re.search(r'\bdobro\b|duas vezes|\btriplo\b|\bmetade\b', t), f'(p) upsell com comparação: «{(r.get("resposta") or "")[:200]}»')
