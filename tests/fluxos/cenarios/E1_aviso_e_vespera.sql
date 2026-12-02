@@ -9,7 +9,11 @@ select sim.como('servico');
 select count(*) from sim.cadencia(sim.meio_dia());
 select count(*) from sim.cadencia(sim.meio_dia());
 select sim.fila_rodar();   -- 0366: o alerta de golpe sai logo depois da confirmação da instalação (a fila roda a cada minuto)
-select sim.confere('o aviso da instalação saiu uma vez', sim.envios_de(:'c', 'cadencia:INSTALACAO') = 1, 'INSTALACAO: ' || sim.envios_de(:'c', 'cadencia:INSTALACAO'));
+-- 0463 (L-644, 01/12): com a biometria já aprovada, a confirmação sai no clique da OS (bo_instalacao_confirmada); a cadência não repete
+select sim.confere('o aviso da instalação saiu uma vez (no clique da OS; a cadência não repete)',
+  (select count(*) from public.chatwoot_acoes where conversa_id = :'c' and tipo = 'mensagem' and payload ->> 'texto_chave' = 'bo_instalacao_confirmada' and status = 'feita') = 1
+  and sim.envios_de(:'c', 'cadencia:INSTALACAO') = 0,
+  'pela cadência: ' || sim.envios_de(:'c', 'cadencia:INSTALACAO') || ' · no clique: ' || (select count(*) from public.chatwoot_acoes where conversa_id = :'c' and payload ->> 'texto_chave' = 'bo_instalacao_confirmada'));
 select sim.passa(:'c', '2 days');
 select sim.tique();
 select count(*) from sim.cadencia(sim.meio_dia());
