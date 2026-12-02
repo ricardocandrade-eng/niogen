@@ -514,6 +514,33 @@ function violacoesDe(t) {
     }
   }
   if (V7 && tags.carrossel && carrosselRepetido()) v.push('mandou o carrossel de novo sem o cliente pedir — ele já recebeu os planos: responda só ao que ele perguntou, sem [CARROSSEL_PLANOS] e sem "olha as opções", e termine com uma pergunta leve sobre qual plano ele prefere');
+  // 01/12 (bateria completa, cenário av — P49): "Uberlândia no Santa Mônica" → "Perfeito, Uberlândia a gente atende! Agora me
+  // passa o CEP…". Uberlândia não está na área; o estado levava a lista (cidades_atendidas, 24/11) e o modelo afirmou assim
+  // mesmo. Sem cidade resolvida pelo CEP, frase que AFIRMA "a gente atende" / "atendemos" tem de citar uma cidade da lista.
+  if (V7 && Array.isArray(ctx.cidadesAtendidas) && ctx.cidadesAtendidas.length && !((ctx.conversa || {}).cidade)) {
+    const listaCid = ctx.cidadesAtendidas.map((x) => norm(x)).filter((x) => x.length >= 3);
+    const afirmaAtende = n.split(/(?<=[.?!\n])/).filter((f) => !f.includes('?')
+      // "Uberlândia atende certinho" (rodada do ensaio, 01/12 23h): a afirmação vem sem "a gente". Qualquer "atende"/"atendemos"
+      // afirmativo conta, menos o de atender a PESSOA ("quem te atende", "o consultor atende você").
+      && /\batende(mos)?\b/.test(f)
+      && !/\b(te|lhe|voce|voces|os|as) atende|\batende(mos)? (voce|voces|o senhor|a senhora|por aqui|aqui mesmo|pelo whatsapp|no whatsapp|de segunda|das \d)|quem (te )?atende/.test(f)
+      && !/\b(varias|algumas|outras|so algumas|muitas) cidades\b|\bvarios estados\b|\bnao atende(mos)?\b|\bainda nao\b/.test(f));
+    if (afirmaAtende.some((f) => !listaCid.some((cid) => f.includes(cid)))) {
+      v.push('afirmou que a gente atende uma cidade que NÃO está em cidades_atendidas (a lista do estado é a única fonte): se a cidade que o cliente disse não está na lista, NÃO peça CEP — despedida fora_de_area (Bloco 6b) com o nome da cidade + [HANDOFF: fora_de_area] + [ELEGIBILIDADE: fora_area] + [CIDADE_DETECTADA: cidade]; se você não tem certeza de qual é a cidade, pergunte a cidade, sem afirmar que atende');
+    }
+  }
+  // 01/12 (cenário av, 2ª rodada do ensaio): sem afirmar que atende, a Mari seguiu pedindo o CEP de Uberlândia ("Perfeito, então!
+  // Me manda o CEP…"). Depois da pergunta da cidade, se a resposta do cliente não traz NENHUMA cidade atendida (o 5b já
+  // conferiu contra a lista), pedir CEP ou número é erro: ou a cidade está fora (encerra), ou falta saber qual é (pergunta a cidade).
+  if (V7 && Array.isArray(ctx.cidadesAtendidas) && ctx.cidadesAtendidas.length && !((ctx.conversa || {}).cidade)) {
+    const dAbV = (ctx.conversa || {}).dados || {};
+    const msgCid = ` ${norm(String((prep.consolidado || {}).mensagem || ''))} `;
+    if (dAbV.abertura_pediu_cidade && !dAbV.planos_cidade && msgCid.trim().length <= 60 && !/\d{5}/.test(msgCid)
+      && !ctx.cidadesAtendidas.some((x) => msgCid.includes(` ${norm(x)} `))
+      && /\bcep\b|numero da casa/.test(n) && !/\bcidade\b/.test(n)) {
+      v.push('pediu CEP ou número sem a cidade do cliente estar entre as atendidas: a resposta dele à pergunta da cidade não traz nenhuma cidade de cidades_atendidas. Se o que ele disse é uma cidade fora da lista → despedida fora_de_area (Bloco 6b) com o nome da cidade + [HANDOFF: fora_de_area] + [ELEGIBILIDADE: fora_area] + [CIDADE_DETECTADA: cidade], sem pedir CEP. Se não deu para saber a cidade (bairro, rua, resposta solta) → pergunte só qual é a cidade, sem pedir CEP agora');
+    }
+  }
   if (V7 && prometeCobertura(n)) v.push('prometeu cobertura no endereço ("a Nio atende aí", "tem cobertura", "chega na sua rua"): proibido antes do portal — diga "A Nio atende [cidade] 🎯 A disponibilidade exata na sua rua o nosso time confirma no sistema da Nio antes de abrir o pedido."');
   // Teste real 07/11 00h11 (conversa #1): sem CEP/cidade o estado não tinha planos ("NÃO apresente planos nem preços") e,
   // pressionado por "Não recebi nada", o modelo INVENTOU três planos ("Nio Turbo, 500 Mega — R$99,90"). Trava geral (vale
@@ -1544,6 +1571,23 @@ if (V7 && !m.dados.email) {
   const em = String((prep.consolidado || {}).mensagem || '').match(/[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/i);
   if (em) { dados.email = em[0].toLowerCase(); upd.dados = { ...(upd.dados || {}), email: dados.email }; m.dados.email = dados.email; }
 }
+// 01/12 (bateria completa, cenários a, o, am, an): o cliente dá o ponto de referência fora de hora ("Apto 403, perto da
+// igreja"; "Perto da Avenida Rio Branco, atrás da farmácia" no meio da pergunta da data). A Mari responde "anotei a
+// referência!", mas o modelo não emite a marca: o campo fica vazio e, no fim, ela pergunta de novo — resumo e handoff
+// atrasam um turno. Sem referência gravada, a frase de lugar da mensagem do cliente ("perto de…", "em frente a…",
+// "atrás de…", "ao lado de…", "na esquina…", "Referência: …") é a referência.
+if (V7 && !dados.referencia && !(m.dados || {}).referencia) {
+  const msgR = String((prep.consolidado || {}).mensagem || '');
+  const mr = msgR.match(/(?:^|[\s,.;:(\-–])((?:ponto de refer[êe]ncia|refer[êe]ncia)\s*(?:[:\-–]|é|e)?\s*[^\n.!?;]{4,90}|(?:perto|pr[óo]xim[oa]|em frente|na frente|de frente|atr[áa]s|ao lado|do lado|na esquina|esquina|logo depois|depois|logo ap[óo]s|em cima|embaixo|vizinh[oa])\s+(?:d[aeo]s?|a[o]?s?|[àá]s?|com|pr[ao]s?)\s+[^\n.!?;]{3,90})/i);
+  if (mr) {
+    const refR = mr[1].replace(/^(?:ponto de refer[êe]ncia|refer[êe]ncia)\s*(?:[:\-–]|é|e)?\s*/i, '').replace(/\s+/g, ' ').trim();
+    if (refR.length >= 8 && !/^(n[ãa]o tem|nenhum|sem refer)/i.test(refR)) {
+      dados.referencia = refR; m.dados.referencia = refR;
+      upd.dados = { ...(upd.dados || {}), referencia: refR };
+      tags.referencia_resgatada = true;
+    }
+  }
+}
 // 07/11 (bateria (a), 2 de 2): "Edson Teste da Silva, CPF 529.982.247-25" e o modelo não emitiu [DADOS_COLETADOS] —
 // nome e CPF só apareciam no handoff, e a trava do pagamento (que exige os dois) nunca disparava. CPF com dígito
 // verificador válido na mensagem do cliente = o CPF; o texto antes dele ("Nome, CPF …"), com 2+ palavras, = o nome.
@@ -1770,8 +1814,18 @@ if (V7 && !posHandoff && !erro && !handoff && m.forma_pagamento && !m.instalacao
   const paras = baloesFinais.join('\n\n').split('\n\n');
   const iPerg = paras.findIndex((p) => PERG_TURNO.test(norm(p)));
   const semTurno = (iPerg >= 0 ? paras.slice(0, iPerg) : paras).filter((p) => p.trim());
-  const ult = norm(semTurno[semTurno.length - 1] || '');
-  if (!ult.includes('?')) {            // outra pergunta pendente (ex.: um dado que faltou) vem antes
+  // 01/12 (bateria completa, cenário ba; produção: L-677, 01/12 15h12): a pergunta da data saía colada em outra —
+  // "Boleto então. Me manda seu nome completo e CPF que eu já adianto aqui." + "Qual destas datas…?" (o pedido não tem
+  // "?"), ou "Débito automático pelo Banco do Brasil ou Nubank? Se for um desses, você vai precisar autorizar…" + a data
+  // (o "?" estava no meio, não no último parágrafo) — e voltava a cada turno até o cliente responder (3× no ba).
+  // A data só entra quando nome, CPF e e-mail já estão na ficha e NENHUM parágrafo da fala traz outra pergunta ou pedido de dado.
+  const faltaDadoAntes = !cpfOk(m.dados.cpf) || !pareceNome(m.dados.nome, 1) || !String(m.dados.email || '').includes('@');
+  const pedeDado = semTurno.some((p) => p.includes('?') || /\b(me manda|me passa|me fala|me diz|me informa|preciso d[eo]|falta|faltou|so falta)\b[^.!\n]{0,60}\b(nome|cpf|e-?mail|cep|numero|complemento)\b/.test(norm(p)));
+  if (faltaDadoAntes || pedeDado) {
+    // a pergunta da data que o modelo escreveu junto sai (fica para o turno em que não houver outra coisa pendente)
+    if (iPerg >= 0 && semTurno.length) { baloesFinais = semTurno; texto = baloesFinais.join('\n\n'); }
+    tags.data_adiada = faltaDadoAntes ? 'faltam nome, CPF ou e-mail' : 'outra pergunta na mesma fala';
+  } else {            // nada pendente: o sistema manda os botões
     baloesFinais = semTurno;
     texto = baloesFinais.join('\n\n');
     tags.botoes = m.dados.instalacao_data ? 'turno' : 'data';

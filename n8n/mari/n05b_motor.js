@@ -871,6 +871,9 @@ return [{ json: {
     inter,
     conversaId: conv.id, t0: Date.now(), promptVersao: conteudo.promptVersao,
     cluster, btu, dentroArea: conv.dentro_area, dentroHorario, segmento: seg,
+    // 01/12 (bateria, cenário av): a lista das cidades atendidas vai também ao 7 · Extrair, que barra "X a gente atende"
+    // para cidade fora dela. Só quando a cidade ainda não foi resolvida pelo CEP (mesma condição da linha do estado).
+    cidadesAtendidas: (V7 && !cluster && conv.dentro_area !== false) ? cidadesAtendidas : null,
     planos: planos.map((p) => ({ codigo: p.codigo, nome: p.nome, portfolio: p.portfolio, variante: p.variante, preco: p.preco, preco_cartao: p.preco_cartao,
       taxa_habilitacao: p.taxa_habilitacao, isencao_meses: p.isencao_meses,
       velocidade_mb: p.velocidade_mb, wifi: p.wifi })),   // 10/11: o roteador das condições vem do plano (Wi-Fi 5 / Wi-Fi 6)   // 0030/prompt 18: bloco [CONDICOES]; 07/11: trava de valor/plano fora da tabela (7 · Extrair)
