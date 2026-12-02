@@ -32,13 +32,16 @@ GRAPH = 'https://graph.facebook.com/v21.0'
 
 MONTAR = r"""
 // Um item por envio. Template: nome + lugar no corpo, código da linha no botão URL. Texto: auto-resposta com o link da Mari.
+// 02/12/2026 (0466): o nio_fv_a3 só tem botões de resposta rápida (sem link) — não leva o parâmetro do botão URL.
+const SEM_LINK = new Set(['nio_fv_a3']);
 const r = $input.first().json || {};
 return (r.itens || []).map((i) => {
+  const comps = [ { type: 'body', parameters: (i.params || []).map((t) => ({ type: 'text', text: String(t) })) } ];
+  if (!SEM_LINK.has(i.template)) comps.push({ type: 'button', sub_type: 'url', index: '0', parameters: [ { type: 'text', text: i.codigo } ] });
   const corpo = i.tipo === 'texto'
     ? { messaging_product: 'whatsapp', to: i.telefone, type: 'text', text: { body: i.texto, preview_url: false } }
     : { messaging_product: 'whatsapp', to: i.telefone, type: 'template', template: { name: i.template, language: { code: 'pt_BR' },
-        components: [ { type: 'body', parameters: i.params.map((t) => ({ type: 'text', text: String(t) })) },
-                      { type: 'button', sub_type: 'url', index: '0', parameters: [ { type: 'text', text: i.codigo } ] } ] } };
+        components: comps } };
   return { json: { id: i.id, tipo: i.tipo, template: i.template || null, corpo } };
 });
 """
