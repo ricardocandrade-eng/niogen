@@ -518,7 +518,11 @@ const dinamico = (corte > 0 ? conteudo.promptBase.slice(corte) : '')
   .replace('{{HORARIO_COMERCIAL}}', horarioTxt)
   .replace('{{ESTADO_ATUAL}}', estadoTxt)
   .replace('{{INTERNAL_DATA}}', internalData);
-const system = [{ type: 'text', text: fixo, cache_control: { type: 'ephemeral' } }];
+// 02/12 (estudo do cache — Ricardo: "Sim, prepara as duas"): validade de 1 HORA no cache do roteiro. Medido em 14 dias de
+// produção: 16 % das chamadas vinham mais de 5 min depois da anterior e regravavam o roteiro inteiro (~32 mil tokens a
+// 1,25× o preço) — a maior linha da conta. Com 1 h, só ~5 % caem fora. A gravação custa 2× em vez de 1,25×; a leitura
+// renova o prazo sem custo. O texto que o modelo lê não muda em nada.
+const system = [{ type: 'text', text: fixo, cache_control: { type: 'ephemeral', ttl: '1h' } }];
 if (dinamico) system.push({ type: 'text', text: dinamico });
 
 // ── mensagens: histórico do banco + mensagem nova; alternância user/assistant ──

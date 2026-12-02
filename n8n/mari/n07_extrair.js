@@ -65,6 +65,10 @@ if (Array.isArray(resp.content)) {
 const usage = resp.usage || {};
 const tokensIn = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0) || null;
 const tokensOut = usage.output_tokens || null;
+// 02/12 (estudo do cache): a produção só guardava o total de entrada — a taxa de acerto do cache era estimada pelo intervalo
+// entre chamadas. Os dois números que a API devolve vão para as marcas do turno (mais abaixo, em tags.cache_*).
+const cacheLido = usage.cache_read_input_tokens || 0;
+const cacheGravado = usage.cache_creation_input_tokens || 0;
 // @ensaio-inicio — medição por chamada (07/11): usage separado; no 7r soma a 1ª chamada (6 · Claude). Só a rota de teste devolve.
 const usoDe = (u) => ({ input_tokens: u.input_tokens || 0, cache_creation_input_tokens: u.cache_creation_input_tokens || 0,
   cache_read_input_tokens: u.cache_read_input_tokens || 0, output_tokens: u.output_tokens || 0 });
@@ -138,6 +142,7 @@ const tags = {
   objecao: tag('OBJECAO'),   // 10/11 (rodada única, Bloco 4b): objeção contornada neste turno
   handoff: handoffYaml,
 };
+if (resp.usage) { tags.cache_lido = cacheLido; tags.cache_gravado = cacheGravado; }   // 02/12: medir o cache do roteiro
 Object.keys(tags).forEach((k) => { if (tags[k] === null) delete tags[k]; });
 
 // ── 3. limpeza ──
