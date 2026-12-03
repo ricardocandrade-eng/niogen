@@ -17,6 +17,7 @@
  * Uso: <nav class="nav" id="sidebar" data-pagina="vendas"></nav> e NGSidebar.montar() depois do login.
  * 23/11 (0361, perfil agencia): a agência da Meta Ads vê só Meta Ads, Placar e Tabela — sem Guia, Consulta, balanço, selos e
  * contadores (nada disso é dela, e o banco não devolve).
+ * 03/12 (0477): pílula "venda pronta para ativar" no canto de cima de todas as telas (ativarMontar) — Ficha · Portal · Adiar.
  * 15/11 (NIOGEN no celular): item "Pulso" (pulso.html, a aba do Pulso) no Backoffice, e carga de assets/movel.js (barra inferior,
  * instalar, avisos Web Push e sessão do app) — um lugar só, sem tocar no <head> de cada tela.
  */
@@ -156,6 +157,7 @@
     // 11/11: aba oculta não consulta · 14/11 (0190): só refaz se o banco foi gravado (ou a cada 2 min) — os mesmos 2 min da
     // Live, para as duas cargas caírem juntas na resposta dividida entre abas (NG compartilhado, 45 s).
     setInterval(async () => { if (document.visibilityState === 'visible' && await NG.mudou('avisos', 2 * 60000)) avisos(nav); }, 60000);
+    ativarMontar(pagina);   // 03/12 (0477): pílula "venda pronta para ativar", em todas as telas do time
   }
 
   // ---------- Selos de operação no rodapé do menu (0129, Ricardo 12/11 ~01h) ----------
@@ -560,6 +562,192 @@
       if (salvo && ['aberto', 'minimizado'].includes(salvo.modo)) consultaCarregar().catch(() => {});
     } catch (e) { /* o botão nunca derruba o menu */ }
   }
+
+  // ---------- 03/12 (0477): pílula "venda pronta para ativar" ----------
+  // Ricardo: "notifique que há venda para ativar e que fique sobre todas as telas" · "Tente reduzir o tamanho dessa faixa" · "tem
+  // vendas que realmente precisam esperar um pouco para ativar (...) uma forma de silenciar ou adiar". Lingueta de 22 px presa
+  // à borda de cima, no centro da área de trabalho (cabe na margem de cima das telas; não cobre os botões do cabeçalho); some com a fila zerada. Cor pelo tempo da mais antiga desde que ficou pronta (verde ·
+  // amarelo · vermelho — minutos em config_regras.ativar_aviso). Um clique abre a lista: Ficha · Portal · Adiar (motivo
+  // obrigatório; é o Adiar da Live 2.0). Regra 19: uma chamada (ativar_aviso) só quando o carimbo do banco mudou ou a cada 5 min;
+  // os minutos andam no navegador. Bipe curto uma vez por venda nova (ids vistos no navegador).
+  const AT = { dados: null, aberta: false, adiando: null, el: null };
+  const AT_VISTAS = 'niogen.ativar.vistas';
+  function ativarMontar(pagina) {
+    if (AT.el || !document.body) return;
+    if (!document.getElementById('ativar-css')) {
+      const st = document.createElement('style');
+      st.id = 'ativar-css';
+      st.textContent = `
+.ativar { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 38; display: flex; flex-direction: column; align-items: center; gap: 6px; font-family: var(--sans); }
+.ativar[hidden] { display: none; }
+.at-pilula { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 12px; border-radius: 0 0 11px 11px; border-top: 0 !important; font: 600 12px/1 var(--sans); cursor: pointer; white-space: nowrap; background: var(--ok-bg); color: var(--ok-fg); border: 1px solid #2E5A36; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.at-pilula.amarelo { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+.at-pilula.vermelho { background: var(--bad-bg); color: var(--bad-fg); border-color: var(--bad-border); animation: at-pulso 2s ease-in-out infinite; }
+@keyframes at-pulso { 50% { box-shadow: 0 0 0 4px rgba(255,122,122,.18), 0 4px 14px rgba(0,0,0,.45); } }
+.at-painel { width: min(380px, calc(100vw - 28px)); max-height: 62vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.55); font-size: 13px; color: var(--text); }
+.at-it { padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.at-it:last-child { border-bottom: 0; }
+.at-lin { display: flex; align-items: center; gap: 8px; }
+.at-q { flex: 1; min-width: 0; }
+.at-q b { font-weight: 600; }
+.at-q span { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.at-q .t-amarelo { color: var(--warn-fg); } .at-q .t-vermelho { color: var(--bad-fg); }
+.at-bts { display: flex; gap: 4px; flex: none; }
+.at-bts .btn { height: 26px; padding: 0 8px; font-size: 12px; }
+.at-adiar { margin-top: 8px; padding: 8px; border-radius: 8px; background: var(--surface-2); display: flex; flex-direction: column; gap: 6px; }
+.at-adiar .at-chips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.at-adiar .btn { height: 24px; padding: 0 8px; font-size: 12px; }
+.at-adiar .btn.sel { border-color: var(--accent); color: var(--accent); }
+.at-adiar input { height: 28px; font-size: 12px; }
+.at-adiar input[type=date] { width: 140px; }
+.at-adiar .at-erro { color: var(--bad-fg); font-size: 12px; }
+.at-pe { padding: 7px 12px; color: var(--muted); font-size: 12px; background: var(--surface-dim); }
+@media (min-width: 761px) { .ativar { left: calc(50% + 115px); } }   /* centro da área de trabalho (menu de 230 px) */
+@media (max-width: 760px) { .ativar { top: 52px; } .at-pilula { border-radius: 11px; border-top: 1px solid !important; } }`;
+      document.head.appendChild(st);
+    }
+    const el = document.createElement('div');
+    el.className = 'ativar';
+    el.hidden = true;
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', 'Vendas prontas para ativar');
+    document.body.appendChild(el);
+    AT.el = el;
+    el.addEventListener('click', ativarClique);
+    el.addEventListener('change', (ev) => {   // a data escolhida no calendário
+      const ad = AT.adiando;
+      if (!ad || !ev.target.matches('[data-at-data]')) return;
+      const m = el.querySelector('[data-at-motivo]'); if (m) ad.motivo = m.value;
+      ad.data = ev.target.value; ad.op = ad.data ? 'data' : '3'; ad.erro = ''; ativarDesenha(); focoMotivo();
+    });
+    el.addEventListener('keydown', (ev) => {   // Enter no motivo = Adiar
+      if (ev.key === 'Enter' && ev.target.matches('[data-at-motivo]')) { ev.preventDefault(); const b = el.querySelector('[data-at-ok]'); if (b) b.click(); }
+    });
+    const fechar = () => { if (AT.aberta) { AT.aberta = false; AT.adiando = null; ativarDesenha(); } };
+    document.addEventListener('click', (ev) => { if (!ev.composedPath().includes(el)) fechar(); });   // o caminho do clique: o botão clicado pode ter sido redesenhado
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') fechar(); });
+    const carregar = async () => {
+      if (document.visibilityState !== 'visible') return;
+      if (await NG.mudou('ativar', 5 * 60000)) await ativarCarrega();
+    };
+    setTimeout(carregar, pagina === 'live2' ? 3000 : 0);   // regra 19: na Live 2.0 espera a fila aparecer
+    setInterval(carregar, 60000);
+    setInterval(() => { if (AT.dados && !AT.adiando) ativarDesenha(); }, 30000);   // os minutos andam sem consultar o banco
+  }
+  async function ativarCarrega() {
+    const r = await Promise.resolve(NG.sb.rpc('ativar_aviso')).catch(() => null);
+    if (!r || r.error || !r.data) return;   // sem a função (migration fora) ou falhou: a pílula fica como estava
+    const d = r.data;
+    d._delta = Date.now() - new Date(d.agora || Date.now()).getTime();   // relógio do navegador × do banco
+    let vistas = [];
+    try { vistas = JSON.parse(localStorage.getItem(AT_VISTAS) || '[]'); } catch (e) { /* sem armazenamento */ }
+    const ids = (d.prontas || []).map((x) => x.venda_id);
+    if (ids.some((id) => !vistas.includes(id))) ativarBipe();
+    try { localStorage.setItem(AT_VISTAS, JSON.stringify([...new Set([...ids, ...vistas])].slice(0, 200))); } catch (e) { /* ok */ }
+    AT.dados = d;
+    if (!AT.adiando) ativarDesenha();
+  }
+  function ativarBipe() {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return;
+      const ctx = new C();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + 0.4);
+      setTimeout(() => ctx.close().catch(() => {}), 800);
+    } catch (e) { /* navegador sem som liberado: fica só a pílula */ }
+  }
+  const atMin = (x) => Math.max(0, Math.floor((Date.now() - (AT.dados._delta || 0) - new Date(x.desde).getTime()) / 60000));
+  const atTempo = (m) => (m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}` : `${Math.floor(m / 1440)} ${Math.floor(m / 1440) === 1 ? 'dia' : 'dias'}`);
+  const atNivel = (m) => (m >= (AT.dados.vermelho_min || 30) ? 'vermelho' : m >= (AT.dados.amarelo_min || 15) ? 'amarelo' : 'verde');
+  function ativarDesenha() {
+    const el = AT.el, d = AT.dados;
+    if (!el || !d) return;
+    const pr = d.prontas || [];
+    if (!pr.length) { el.hidden = true; el.innerHTML = ''; AT.aberta = false; return; }
+    el.hidden = false;
+    const esc = NG.esc;
+    const maior = Math.max(...pr.map(atMin));
+    const nv = atNivel(maior);
+    const ico = nv === 'vermelho' ? '⚠' : nv === 'amarelo' ? '⏱' : '⚡';
+    const txt = `${pr.length} para ativar${nv === 'verde' ? '' : ` · ${atTempo(maior)}`}`;
+    const titulo = nv === 'vermelho' ? `Venda pronta esperando o pedido no portal há ${atTempo(maior)} — passou do prazo de ${d.vermelho_min} min.`
+      : `${pr.length === 1 ? 'Venda pronta' : 'Vendas prontas'} para fazer o pedido no portal da Nio (todos os dados do cliente na ficha).`;
+    let h = `<button type="button" class="at-pilula ${nv}" data-at-pilula aria-expanded="${AT.aberta}" title="${esc(titulo)}"><span aria-hidden="true">${ico}</span>${esc(txt)}</button>`;
+    if (AT.aberta) {
+      const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);   // Brasília (UTC−3, sem horário de verão)
+      const teto = new Date(Date.now() - 3 * 3600000 + 30 * 86400000).toISOString().slice(0, 10);
+      const itens = pr.map((x) => {
+        const m = atMin(x), n = atNivel(m);
+        const ad = AT.adiando && AT.adiando.id === x.venda_id ? AT.adiando : null;
+        return `<div class="at-it">
+          <div class="at-lin">
+            <div class="at-q"><b>${esc(x.nome || 'Cliente')}</b>${x.lead ? ` · L-${esc(x.lead)}` : ''} · <em class="t-${n}" style="font-style:normal">há ${esc(atTempo(m))}</em>
+              <span>${esc([x.plano, x.cidade].filter(Boolean).join(' · '))}</span></div>
+            <div class="at-bts">
+              <button type="button" class="btn btn-ghost" data-at-ficha="${esc(x.venda_id)}" title="Abrir a ficha da venda">Ficha</button>
+              <a class="btn" href="${esc(NG.PORTAL_PAP_NOVO_PEDIDO)}" target="_blank" rel="noopener" title="Abrir o Novo Pedido no portal PAP (a extensão já mostra esta venda)">Portal ↗</a>
+              ${d.pode_adiar ? `<button type="button" class="btn btn-ghost" data-at-adiar="${esc(x.venda_id)}" aria-expanded="${!!ad}">Adiar</button>` : ''}
+            </div>
+          </div>
+          ${ad ? `<div class="at-adiar">
+            <div class="at-chips">Até
+              <button type="button" class="btn${ad.op === '1' ? ' sel' : ''}" data-at-op="1">1 h</button>
+              <button type="button" class="btn${ad.op === '3' ? ' sel' : ''}" data-at-op="3">3 h</button>
+              <button type="button" class="btn${ad.op === 'amanha' ? ' sel' : ''}" data-at-op="amanha">amanhã 9h</button>
+              <input type="date" min="${hoje}" max="${teto}" value="${esc(ad.data || '')}" data-at-data aria-label="ou escolha a data (volta às 9h)">
+            </div>
+            <input type="text" maxlength="200" placeholder="Motivo: o que a venda está esperando" value="${esc(ad.motivo || '')}" data-at-motivo aria-label="Motivo do adiamento">
+            ${ad.erro ? `<div class="at-erro">${esc(ad.erro)}</div>` : ''}
+            <div class="at-chips"><button type="button" class="btn btn-acc" data-at-ok>Adiar</button><button type="button" class="btn btn-ghost" data-at-cancela>Cancelar</button>
+              <span style="color:var(--muted);font-size:11px">volta antes se o cliente escrever</span></div>
+          </div>` : ''}
+        </div>`;
+      }).join('');
+      const ads = (d.adiadas || []).map((x) => `${esc(x.nome || 'Cliente')} até ${esc(NG.fmtDataHora ? NG.fmtDataHora(x.ate) : x.ate)}${x.nota ? ` — ${esc(x.nota)}` : ''}`);
+      h += `<div class="at-painel">${itens}${ads.length ? `<div class="at-pe">⏸ ${ads.length === 1 ? 'Adiada' : `${ads.length} adiadas`}: ${ads.join(' · ')}</div>` : ''}</div>`;
+    }
+    el.innerHTML = h;
+  }
+  // a volta: 1 h / 3 h em horas; "amanhã 9h" e a data escolhida vão com a hora exata (9h de Brasília, UTC−3)
+  function atVolta(ad) {
+    if (ad.op === '1' || ad.op === '3') return { p_horas: Number(ad.op), p_ate: null };
+    let dia = null;
+    if (ad.op === 'amanha') dia = new Date(Date.now() - 3 * 3600000 + 86400000).toISOString().slice(0, 10);
+    else if (ad.data) dia = ad.data;
+    return dia ? { p_horas: 1, p_ate: `${dia}T09:00:00-03:00` } : null;
+  }
+  async function ativarClique(ev) {
+    const t = ev.target.closest('button, input, a');
+    if (!t) return;
+    const ad = AT.adiando;
+    if (ad) {   // guarda o que já foi digitado antes de redesenhar
+      const m = AT.el.querySelector('[data-at-motivo]'); if (m) ad.motivo = m.value;
+      const dt = AT.el.querySelector('[data-at-data]'); if (dt) ad.data = dt.value;
+    }
+    if (t.hasAttribute('data-at-pilula')) { AT.aberta = !AT.aberta; AT.adiando = null; if (AT.aberta) ativarCarrega(); ativarDesenha(); return; }
+    if (t.hasAttribute('data-at-ficha')) { AT.aberta = false; ativarDesenha(); NG.abrirVenda(t.getAttribute('data-at-ficha')); return; }
+    if (t.hasAttribute('data-at-adiar')) { const id = t.getAttribute('data-at-adiar'); AT.adiando = ad && ad.id === id ? null : { id, op: '3' }; ativarDesenha(); focoMotivo(); return; }
+    if (t.hasAttribute('data-at-op') && ad) { ad.op = t.getAttribute('data-at-op'); ad.data = ''; ad.erro = ''; ativarDesenha(); focoMotivo(); return; }
+    if (t.hasAttribute('data-at-cancela')) { AT.adiando = null; ativarDesenha(); return; }
+    if (t.hasAttribute('data-at-ok') && ad) {
+      const volta = atVolta(ad);
+      if (!volta) { ad.erro = 'Escolha até quando.'; ativarDesenha(); return; }
+      if ((ad.motivo || '').trim().length < 3) { ad.erro = 'Diga o motivo: o que a venda está esperando.'; ativarDesenha(); focoMotivo(); return; }
+      t.disabled = true;
+      const r = await Promise.resolve(NG.sb.rpc('ativar_adiar', { p_venda: ad.id, ...volta, p_motivo: ad.motivo.trim() })).catch((e) => ({ error: e }));
+      if (r.error) { ad.erro = NG.msgErro(r.error); t.disabled = false; ativarDesenha(); return; }
+      AT.adiando = null;
+      NG.toast((r.data && r.data.resumo) || 'Adiada', 'ok');
+      await ativarCarrega();
+    }
+  }
+  function focoMotivo() { const m = AT.el && AT.el.querySelector('[data-at-motivo]'); if (m) { m.focus(); m.setSelectionRange(m.value.length, m.value.length); } }
 
   // 15/11: assets/movel.js (barra inferior do celular, instalar, avisos, sessão do app). Carrega uma vez, com o ?v= do CACHE.
   function appMovel(pagina) {
