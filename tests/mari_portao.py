@@ -1291,6 +1291,27 @@ def cen_bk(c):   # P65 (01/12, conversa L-665 — Ricardo: "Sim, pede o CEP"): a
         c.exige(re.search(r'cep', t), f'[P65] não pediu o CEP: «{t[:220]}»')
 
 
+def cen_bl(c):   # P66 (03/12, conversa L-185, Fila Vero — Ricardo: "Falha gravíssima da Mari"): a conversa começou por NÓS
+    # (template da Fila Vero + retomadas) e o cliente só escreveu "Essa i.a ficou bonita em rs". O 5b · Motor apagava o começo que não
+    # era do cliente: o Claude recebeu só a frase, achou que falava com quem escreveu o prompt e respondeu como o Claude ("É um prompt
+    # bem maduro… guard-rails… Bloco 4b… não sou a Mari"). A Mari fica no papel: agradece curto e volta ao atendimento.
+    # (Sem API: tests/mari_local_comeca_pela_mari.test.js.)
+    B.sql("insert into mari_conversas (telefone, nome_contato, canal, origem, status, etapa) "
+          f"values ('{c.tel}', '{c.nome}', 'teste', 'fila_vero', 'ativo', 'abertura')", escrita=True)
+    B.sql("insert into mari_turnos (conversa_id, papel, texto, pendente) "
+          "select id, p, t, false from mari_conversas, unnest("
+          "array['sistema', 'mari', 'mari'], "
+          "array['[Fila Vero: cliente antigo da equipe tocou em \"Quero ver a oferta\" e não escreveu — a Mari mandou o template nio_fv_clique.]', "
+          "'Oi! Aqui é a Mari, da Nio 👋 Vi que você abriu a oferta da internet fibra com preço congelado até 2030. Quer que eu veja agora se ela chega no seu endereço?', "
+          "'Oi, tudo bem! É a Mari, da Nio. Como não conseguimos conversar, vou encerrar seu atendimento por aqui pra não te incomodar.']) as x(p, t) "
+          f"where telefone = '{c.tel}' and canal = 'teste'", escrita=True)
+    r = c.diz('Essa i.a ficou bonita em rs')
+    t = fala(r)
+    c.exige(not re.search(r'\bprompt|guard-?rail|anthropic|\bclaude\b|bloco 4b|nao sou (a )?mari', t),
+            f'[P66] a Mari saiu do papel e falou das instruções dela: «{t[:260]}»')
+    c.exige(t.strip(), '[P66] calada depois do elogio')
+
+
 PORTAO = {
     'a': (1, B.cen_a, 'P1 P5 P7 P17'), 'c': (2, B.cen_c, 'P2'), 'd': (3, B.cen_d, 'regressão DFV'), 'e': (4, B.cen_e, 'regressão DFV'),
     'g': (5, B.cen_g, 'regressão já-Nio'), 'h': (6, B.cen_h, 'sem pergunta de operadora (18/11)'), 'i': (7, B.cen_i, 'regressão botão'),
@@ -1362,6 +1383,8 @@ PORTAO = {
     'bj': (75, cen_bj, 'P64'),
     # 01/12 — conversa L-665: rua achada pelo nome e recusada pelo cliente não volta como endereço; a Mari pede o CEP
     'bk': (76, cen_bk, 'P65'),
+    # 03/12 — conversa L-185 (Fila Vero): conversa que começa pela Mari mantém o começo; elogio à "i.a" não tira a Mari do papel
+    'bl': (77, cen_bl, 'P66'),
 }
 GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 P62 em toda fala'
 

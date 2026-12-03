@@ -542,7 +542,14 @@ for (const h of historico) {
   else push('assistant', h.texto);
 }
 push('user', cons.mensagem);
-while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+// 03/12 (caso L-185, Fila Vero — Ricardo: "Falha gravíssima da Mari"): a API exige começar pelo cliente, e aqui se
+// APAGAVA tudo o que vinha antes da 1ª fala dele. Na conversa que começa por nós (template da Fila Vero, retomada, cadência) o
+// Claude recebia só "Essa i.a ficou bonita em rs", sem saber que tinha escrito ao cliente, e respondeu como o Claude falando do
+// prompt. Agora o começo fica, aberto por uma linha do sistema (tests/mari_local_comeca_pela_mari.test.js).
+if (msgs.length && msgs[0].role !== 'user') {
+  msgs.unshift({ role: 'user', content: '[Sistema: conversa de WhatsApp com um cliente. Quem escreveu primeiro foi você, a Mari — '
+    + 'as suas mensagens e as notas do sistema vêm a seguir; depois, o que o cliente respondeu.]' });
+}
 // @ensaio-inicio — corte de histórico (07/11). Config por alvo no deploy_mari.py (--historico N); fora do código da produção.
 // Mantém as últimas N mensagens (começando por uma do cliente); endereço, dados e plano seguem no ESTADO_ATUAL do system.
 // Sem corte (N = 0) só MEDE quanto um corte em HIST_MEDIR tiraria — a bateria converte em tokens de input novo.
