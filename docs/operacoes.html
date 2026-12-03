@@ -54,6 +54,7 @@
   @media (prefers-reduced-motion: reduce) { .op-gira { animation: none; } }
   .lista-densa .tab tr.op-mudou td { background: rgba(50, 224, 0, .06); }
   .lista-densa .tab tr.op-mudou td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  .nio-txt.op-erro { color: var(--bad-fg); font-weight: 600; }
   .op-mudou-chip { display: block; margin-top: 4px; padding: 4px 8px; border-radius: 8px; background: var(--ok-bg); color: var(--ok-fg); font-size: 11.5px; line-height: 1.4; max-width: 300px; white-space: normal; }
   .op-barra { display: inline-block; height: 8px; border-radius: 4px; background: var(--accent); vertical-align: middle; margin-right: 6px; min-width: 2px; }
 </style>
@@ -178,8 +179,11 @@
     const nio = V.textoNio(o);
     const extra = s === 'pendencia' ? V.pendenciaTxt(v, o) : s === 'cancelada' ? ((o && o.motivo_cancelamento) || v.cancelada_apos_instalar_motivo || v.motivo_saida || '') : '';
     const bio = aberta(v) && ['pendente', 'com_risco'].includes(v.biometria_status) ? 'biometria pendente' : '';
-    return `${V.chip(s)}${bio ? ` <span class="chip warn" title="O cliente ainda não fez a biometria da Nio.">${bio}</span>` : ''}
-      <small class="nio-txt" title="O texto que a Nio mostra na OS (status da ordem · situação do agendamento)">${nio ? `Nio: ${esc(nio)}` : 'OS ainda não lida na Nio'}</small>${extra ? `<small class="nio-txt">${esc(extra)}</small>` : ''}${(aviso[v.id] || {}).tipo === 'mudou' ? `<span class="op-mudou-chip" role="status"><b>● Mudou na Nio às ${esc(aviso[v.id].em)}</b><br>${esc(aviso[v.id].txt)}</span>` : ''}`;
+    // 03/12 (Ricardo: "Sinaliza com emoji ⚠️ essas com erro"): status da ordem com "Erro" (ex.: Pedido Enviado com Erros, 0475)
+    const erro = !!(o && /erro/i.test(o.status_ordem || ''));
+    const tErro = 'A Nio mostra erro nesta OS. Em geral ela corrige sozinha em até 2 h; passou disso, a OS vai para a Live: clique ⟳ Atualizar e, se continuar, abra chamado no TI da Nio com o nº da OS.';
+    return `${V.chip(s)}${erro ? ` <span class="chip bad" title="${esc(tErro)}">⚠️ erro na Nio</span>` : ''}${bio ? ` <span class="chip warn" title="O cliente ainda não fez a biometria da Nio.">${bio}</span>` : ''}
+      <small class="nio-txt${erro ? ' op-erro' : ''}" title="${erro ? esc(tErro) : 'O texto que a Nio mostra na OS (status da ordem · situação do agendamento)'}">${nio ? `${erro ? '⚠️ ' : ''}Nio: ${esc(nio)}` : 'OS ainda não lida na Nio'}</small>${extra ? `<small class="nio-txt">${esc(extra)}</small>` : ''}${(aviso[v.id] || {}).tipo === 'mudou' ? `<span class="op-mudou-chip" role="status"><b>● Mudou na Nio às ${esc(aviso[v.id].em)}</b><br>${esc(aviso[v.id].txt)}</span>` : ''}`;
   }
   function colReag(v) {
     const r = reag[v.id] || [];
