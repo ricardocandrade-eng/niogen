@@ -139,7 +139,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.corpo) }}"
+        "jsonBody": "={{ JSON.stringify($('3 · Montar pedido').first().json.corpo) }}"
       },
       "name": "4 · Pedir rodada",
       "type": "n8n-nodes-base.httpRequest",
@@ -158,7 +158,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Cabeça do laço: chega do \"4 · Pedir rodada\" (1ª vez) ou do \"7 · Status\". Decide: fim ou esperar mais (até ~10 min).\nconst r = $input.first().json || {};\nconst sc = r.statusCode || 0;\nconst b = (r.body && typeof r.body === 'object') ? r.body : (r.statusCode ? {} : r);\nconst job = b.job_id || null;\nlet volta = 0;\ntry { const e = $('6 · Espera 20 s').last().json; if (e && job && e.job_id === job) volta = (e.volta || 0) + 1; } catch (e) { volta = 0; }\nlet fim = false, erro = null;\nif (sc && sc !== 200 && sc !== 202) { fim = true; erro = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 160); }\nelse if (b.estado === 'pronto' || b.estado === 'erro') { fim = true; if (b.estado === 'erro') erro = String(b.motivo || 'erro').slice(0, 300); }\nelse if (volta >= 30) { fim = true; erro = 'o operador demorou mais que 10 min'; }\nreturn [{ json: { fim, job_id: job, volta, erro, trava: !!b.trava, sessao_expirada: !!b.sessao_expirada,\n                  osab: b.osab || null, faturas: b.faturas || null, mapa: b.mapa || [], abas: b.abas || {},\n                  atualizado_painel: b.atualizado_painel || null, ms: b.ms || null } }];"
+        "jsCode": "// Cabeça do laço: chega do \"4 · Pedir rodada\" (1ª vez) ou do \"7 · Status\". Decide: fim ou esperar mais (até ~10 min).\nconst r = $input.first().json || {};\nconst sc = r.statusCode || 0;\nconst b = (r.body && typeof r.body === 'object') ? r.body : (r.statusCode ? {} : r);\nconst job = b.job_id || null;\nlet volta = 0;\ntry { const e = $('6 · Espera 20 s').last().json; if (e && job && e.job_id === job) volta = (e.volta || 0) + 1; } catch (e) { volta = 0; }\n// 03/12: \"operador ocupado\" (429, crédito/viabilidade/OS na fila) não é falha — espera 2 min e pede de novo, até 10 vezes.\n// Antes, a rodada morria na hora e o dia ficava sem OSAB (29/11 e 01/12, colisão com a leitura de OS das 15h00).\nlet tentativa = 0;\ntry { const w = $('6r · Espera 2 min').last().json; if (w && w.repetir) tentativa = (w.tentativa || 0); } catch (e) { tentativa = 0; }\nconst ocupado = sc === 429 && !job && /ocupado/i.test(String(b.erro || ''));\nif (ocupado && tentativa < 10) {\n  return [{ json: { fim: false, repetir: true, tentativa: tentativa + 1, job_id: null, volta: 0, erro: null } }];\n}\nlet fim = false, erro = null;\nif (sc && sc !== 200 && sc !== 202) { fim = true; erro = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 160) + (ocupado ? ' (depois de 10 tentativas em 20 min)' : ''); }\nelse if (b.estado === 'pronto' || b.estado === 'erro') { fim = true; if (b.estado === 'erro') erro = String(b.motivo || 'erro').slice(0, 300); }\nelse if (volta >= 30) { fim = true; erro = 'o operador demorou mais que 10 min'; }\nreturn [{ json: { fim, job_id: job, volta, erro, trava: !!b.trava, sessao_expirada: !!b.sessao_expirada,\n                  osab: b.osab || null, faturas: b.faturas || null, mapa: b.mapa || [], abas: b.abas || {},\n                  atualizado_painel: b.atualizado_painel || null, ms: b.ms || null } }];"
       },
       "name": "5 · Estado",
       "type": "n8n-nodes-base.code",
@@ -201,6 +201,54 @@
         100
       ],
       "id": "3d912705-8b04-5b21-9995-904c662f60eb"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "dca7711f-376b-5571-bc86-0d99efaa0de6",
+              "leftValue": "={{ $json.repetir === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "5c · Ocupado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        540
+      ],
+      "id": "82cb55f9-83d0-5a8d-beb7-fb67072fa435"
+    },
+    {
+      "parameters": {
+        "amount": 2,
+        "unit": "minutes"
+      },
+      "name": "6r · Espera 2 min",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        540
+      ],
+      "id": "87da8641-80c0-5535-a76f-e630246216b5",
+      "webhookId": "9ced1403-3404-55a2-9724-c43f6df5cd9c"
     },
     {
       "parameters": {
@@ -533,7 +581,36 @@
         ],
         [
           {
+            "node": "5c · Ocupado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5c · Ocupado?": {
+      "main": [
+        [
+          {
+            "node": "6r · Espera 2 min",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "6 · Espera 20 s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6r · Espera 2 min": {
+      "main": [
+        [
+          {
+            "node": "4 · Pedir rodada",
             "type": "main",
             "index": 0
           }

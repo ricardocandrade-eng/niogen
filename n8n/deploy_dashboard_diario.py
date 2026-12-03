@@ -6,6 +6,9 @@
 # Sessão do Dashboard = sessão guardada do login de gestão na VPS (exceção da regra 5, Ricardo 25/11). Sessão expirada → a execução
 # FALHA de propósito (pulso) e a conferência das 7h10 mostra "refazer o login" (python portal/dashboard_sessao.py no PC).
 # Não fala com cliente. Não guarda execução com sucesso. Sem dado de cliente: o painel não traz nome, CPF nem telefone.
+# 03/12/2026: operador ocupado (429 "ocupado": crédito, viabilidade ou OS na fila) → espera 2 min e pede de novo, até 10 vezes
+# (nós 5c/6r). Antes a rodada morria na hora: 29/11 e 01/12 ficaram sem OSAB (colisão com a leitura de OS das 15h00).
+# As 15h ficam: a Nio atualiza o OSAB por volta das 14h25 — de madrugada viria sempre o retrato da véspera.
 #
 # Uso:
 #   python n8n/deploy_dashboard_diario.py build | criar | estrutura | ativar | desativar | exportar
@@ -46,8 +49,16 @@ const b = (r.body && typeof r.body === 'object') ? r.body : (r.statusCode ? {} :
 const job = b.job_id || null;
 let volta = 0;
 try { const e = $('6 · Espera 20 s').last().json; if (e && job && e.job_id === job) volta = (e.volta || 0) + 1; } catch (e) { volta = 0; }
+// 03/12: "operador ocupado" (429, crédito/viabilidade/OS na fila) não é falha — espera 2 min e pede de novo, até 10 vezes.
+// Antes, a rodada morria na hora e o dia ficava sem OSAB (29/11 e 01/12, colisão com a leitura de OS das 15h00).
+let tentativa = 0;
+try { const w = $('6r · Espera 2 min').last().json; if (w && w.repetir) tentativa = (w.tentativa || 0); } catch (e) { tentativa = 0; }
+const ocupado = sc === 429 && !job && /ocupado/i.test(String(b.erro || ''));
+if (ocupado && tentativa < 10) {
+  return [{ json: { fim: false, repetir: true, tentativa: tentativa + 1, job_id: null, volta: 0, erro: null } }];
+}
 let fim = false, erro = null;
-if (sc && sc !== 200 && sc !== 202) { fim = true; erro = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 160); }
+if (sc && sc !== 200 && sc !== 202) { fim = true; erro = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 160) + (ocupado ? ' (depois de 10 tentativas em 20 min)' : ''); }
 else if (b.estado === 'pronto' || b.estado === 'erro') { fim = true; if (b.estado === 'erro') erro = String(b.motivo || 'erro').slice(0, 300); }
 else if (volta >= 30) { fim = true; erro = 'o operador demorou mais que 10 min'; }
 return [{ json: { fim, job_id: job, volta, erro, trava: !!b.trava, sessao_expirada: !!b.sessao_expirada,
@@ -131,9 +142,13 @@ def build(ids):
         220, 100, credentials=sb_cred, retryOnFail=True, maxTries=2, waitBetweenTries=3000)
     add('3 · Montar pedido', 'n8n-nodes-base.code', 2, {'jsCode': JS_PEDIDO.strip()}, 440, 100)
     se('3b · Rodar?', '$json.parar !== true', 660, 100)
-    op('4 · Pedir rodada', 'POST', f'{OPERADOR}/dashboard', 880, 100, '={{ JSON.stringify($json.corpo) }}')
+    op('4 · Pedir rodada', 'POST', f'{OPERADOR}/dashboard', 880, 100,
+       "={{ JSON.stringify($('3 · Montar pedido').first().json.corpo) }}")
     add('5 · Estado', 'n8n-nodes-base.code', 2, {'jsCode': JS_ESTADO.strip()}, 1100, 100)
     se('5b · Terminou?', '$json.fim === true', 1320, 100)
+    se('5c · Ocupado?', '$json.repetir === true', 1100, 540)
+    add('6r · Espera 2 min', 'n8n-nodes-base.wait', 1.1, {'amount': 2, 'unit': 'minutes'}, 880, 540,
+        webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'niogen/dashboard_diario/espera_ocupado')))
     add('6 · Espera 20 s', 'n8n-nodes-base.wait', 1.1, {'amount': 20, 'unit': 'seconds'}, 1320, 320,
         webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'niogen/dashboard_diario/espera')))
     op('7 · Status', 'GET', "={{ '" + OPERADOR + "/dashboard/' + $json.job_id }}", 1100, 320)
@@ -160,7 +175,9 @@ def build(ids):
         '3b · Rodar?': liga('4 · Pedir rodada', None),
         '4 · Pedir rodada': liga('5 · Estado'),
         '5 · Estado': liga('5b · Terminou?'),
-        '5b · Terminou?': liga('7b · Tem OSAB?', '6 · Espera 20 s'),
+        '5b · Terminou?': liga('7b · Tem OSAB?', '5c · Ocupado?'),
+        '5c · Ocupado?': liga('6r · Espera 2 min', '6 · Espera 20 s'),
+        '6r · Espera 2 min': liga('4 · Pedir rodada'),
         '6 · Espera 20 s': liga('7 · Status'),
         '7 · Status': liga('5 · Estado'),
         '7b · Tem OSAB?': liga('8 · Gravar OSAB', '8b · Tem faturas?'),
