@@ -4,6 +4,9 @@
 -- Ricardo, 02/12: "Sim, mantém pausado e me avisa quando voltar a verde".
 select sim.como('servico');
 select public._fv_cfg_set('fila_vero_ativo', 'true'::jsonb);
+-- ponto de partida GREEN: a cópia traz a última leitura real do número (em 03/12 era YELLOW, e o 1º GREEN virava "voltou a GREEN")
+select public.fila_vero_guarda(jsonb_build_object('quality_rating', 'GREEN', 'status', 'CONNECTED', 'messaging_limit_tier', 'TIER_2K'));
+select public._fv_cfg_set('fila_vero_ativo', 'true'::jsonb);
 select coalesce(public.fila_vero_guarda(jsonb_build_object('quality_rating', 'GREEN', 'status', 'CONNECTED', 'messaging_limit_tier', 'TIER_2K')) ->> 'alerta', '') as x187_g0 \gset
 select sim.confere('GREEN seguido de GREEN não avisa nada', nullif(:'x187_g0', '') is null, :'x187_g0');
 

@@ -72,8 +72,9 @@ select sim.confere('OS e data gravadas → sai da fila (esperando a Nio)',
 select sim.confere('um lead, uma linha',
   (select count(*) from jsonb_array_elements((:'f')::jsonb -> 'fila')) = (select count(distinct x ->> 'k') from jsonb_array_elements((:'f')::jsonb -> 'fila') x),
   (select count(*)::text from jsonb_array_elements((:'f')::jsonb -> 'fila')));
-select sim.confere('só os seis tipos',
-  not exists (select 1 from jsonb_array_elements((:'f')::jsonb -> 'fila') x where x ->> 'tipo' not in ('responder', 'venda', 'agenda', 'ligar', 'nio', 'decidir')),
+-- 0464 (01/12, Ricardo): o 7º tipo, "estrela" — lead marcado com ⭐ entra na Live 2.0 fora dos critérios
+select sim.confere('só os seis tipos (e a estrela, 0464)',
+  not exists (select 1 from jsonb_array_elements((:'f')::jsonb -> 'fila') x where x ->> 'tipo' not in ('responder', 'venda', 'agenda', 'ligar', 'nio', 'decidir', 'estrela')),
   (select string_agg(distinct x ->> 'tipo', ', ') from jsonb_array_elements((:'f')::jsonb -> 'fila') x));
 select sim.confere('na ordem dos pontos (o de mais pontos em cima)',
   not exists (select 1 from jsonb_array_elements((:'f')::jsonb -> 'fila') with ordinality a(x, n)
