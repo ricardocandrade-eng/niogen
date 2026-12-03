@@ -11,6 +11,31 @@ a biometria e o pagamento são da pessoa. Prompt 28 · regra 5 do `CLAUDE.md` (r
 4. Abra `https://pap.niointernet.com.br/administrativo/…` logado no portal e clique no ícone **N** da extensão (painel lateral).
 5. Atualizar = `git pull` + recarregar a extensão em `chrome://extensions` + F5 no portal.
 
+## 0.13.0 (03/12/2026) — fechamento do pedido numa tela só e etapas mais enxutas
+
+Ricardo: "a extensão, no final do pedido, abrir todos os campos numa aba única para concluir o pedido e gravar (…) Assim não preciso
+voltar ao Niogen" · "deixá-la mais simples e com menos informação (…) os dados e alertas necessários apenas para inputar a venda".
+
+- **Etapa 7 = Fechar o pedido.** Cinco campos juntos: plano, forma de pagamento, nº da OS, data da instalação e período. Cada um
+  mostra de onde veio (**do portal** ou **da ficha**); o que faltar se preenche ali. Um botão grava tudo (`os_agendar`; o plano
+  entra antes por `venda_dados_do_portal` quando a venda ainda não tem). **Só a OS** grava o número e deixa a agenda para depois.
+- **A leitura do portal não grava mais pela metade.** Quando o portal mostra o nº da OS, a extensão preenche o fechamento. Com os
+  cinco campos lidos, grava sozinha (como antes). Faltando algum, diz qual e espera o clique — antes gravava só a OS e o resto
+  ficava para a ficha.
+- **Plano da venda já gravado não se troca aqui** (o banco só grava o plano vazio): o campo aparece travado e, se o portal estiver
+  com outro plano, um alerta pede a conferência.
+- **Etapas 1 a 6 enxutas:** saíram as linhas "não coletamos" (nascimento, nome da mãe, aceite), a fidelidade fixa, os opcionais
+  vazios e as dicas "À mão: …"; rua, bairro e cidade viraram uma linha "Conferir". O checklist do que o cliente precisa ter ouvido
+  fica recolhido na etapa 6. O bloco Conduzir some na etapa 7.
+- Nenhuma leitura nem clique novo no portal: o `content.js` não mudou.
+- **Teste fora do portal:** `.claude/painel_teste/index.html` (fora do git), servido pelo `niogen-raiz` — `chrome.*` e `fetch` de
+  mentira, dados fictícios. `?semplano=1` abre a venda sem plano.
+
+## 0.12.3 (01/12/2026) — "Biometria pendente" no portal pede a leitura do GED360
+
+Ao ver "Análise de biometria · Biometria pendente", o painel pede ao NIOGEN a leitura do GED360 da venda aberta (a mesma do botão
+"Consultar no GED360 agora" da ficha). Só lê o texto da tela; até 3 tentativas, a cada 45 s.
+
 ## 0.11.2 (23/11/2026) — "on" não é complemento (caso L-259)
 No L-259 a ficha ficou com o complemento **"on"**: a leitura dos campos do portal casava com a caixa de marcar "Sem complemento"
 (checkbox, cujo valor é "on") e gravava esse valor como se fosse o complemento digitado.

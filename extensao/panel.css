@@ -179,3 +179,14 @@ main.venda .toast { bottom: 104px; z-index: 6; }
 .conduzir .aviso { padding: 6px 8px; }
 /* 0.8.0 (passo 6, 0269): o "vai acontecer" que vem da porta do banco, antes do clique */
 .sub.efeito { color: #8FE39A; }
+
+/* 0.13.0 — fechamento do pedido (etapa 7): um campo por linha, rótulo com a origem do dado */
+.fech { display: grid; gap: 8px; }
+.fech-campo { display: grid; gap: 3px; font-size: 12px; }
+.fech-rot { display: flex; align-items: center; gap: 6px; opacity: .85; }
+.fech-campo input, .fech-campo select { width: 100%; box-sizing: border-box; }
+.fech-campo input[type="date"] { background: var(--bg); color: var(--tx); border: 1px solid var(--linha); border-radius: 8px; padding: 7px 10px; font: inherit; color-scheme: dark; }
+.fech-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fech .acoes { align-items: center; justify-content: flex-end; }
+.fech .acoes .grow { flex: 1 1 100%; }
+.registro > a.btn { align-self: flex-start; }

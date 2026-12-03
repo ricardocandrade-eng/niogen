@@ -1,4 +1,6 @@
 /* NIOGEN | extensao/panel.js | 06/11/2026 — Claude Code (prompt 28) · rev. 08/11/2026 (rolagem + conversas da Mari)
+ * rev. 03/12 (0.13.0): Etapa 7 = fechamento do pedido numa tela só (plano, forma, OS, data, período — do portal ou da ficha;
+ *   um botão grava tudo; a leitura do portal não grava mais pela metade); etapas 1–6 só com o que se digita ou confere.
  * rev. 30/11 (0.12.2 — caso L-82): venda aberta mostra o titular gravado no banco (antes ficava o nome de quem conversa); na lista
  *   de conversas, titular diferente de quem fala aparece em "titular da venda: …" e entra na busca.
  * rev. 22/11 (0356, 0.11.0): o que está no portal completa também a VENDA aberta no painel (venda_dados_do_portal: só o que está
@@ -31,7 +33,7 @@
 'use strict';
 (() => {
   const CFG = window.NIOGEN_CONFIG || {};
-  const ETAPAS = ['Identificação PDV', 'Consulta de viabilidade', 'Cadastro do cliente', 'Contato', 'Pagamento e ofertas', 'Resumo', 'Abrir OS'];
+  const ETAPAS = ['Identificação PDV', 'Consulta de viabilidade', 'Cadastro do cliente', 'Contato', 'Pagamento e ofertas', 'Resumo', 'Fechar o pedido'];
   const PREENCHE = [1, 2, 3, 4];     // etapas que a extensão preenche; 5 só destaca; 6 e 7 só checklist
   // Matrícula do vendedor da Etapa 1: uma só para todo pedido (não há escolha no painel). 26/11 (Ricardo): o pedido sai no login de
   // VENDEDOR — "login de vendedor precisa ter venda, se não é excluído" —, não no do backoffice (decisão de 06/11 revista). A matrícula
@@ -54,7 +56,7 @@
   const PDV = { uf: 'MG', codigo: '1069521', nome: 'DHARMA TELECOM LTDA' };
   const ETAPA_MARI = { abertura: 'abertura', endereco: 'endereço', elegibilidade: 'elegibilidade', planos: 'planos', coleta: 'coletando dados',
     resumo: 'resumo', handoff: 'handoff', retomada: 'retomada' };
-  const COLS_CONV = 'id,telefone,nome_contato,status,etapa,cep,numero,complemento,endereco_cep,cidade,uf,plano_escolhido,forma_pagamento,'
+  const COLS_CONV = 'id,telefone,nome_contato,status,etapa,cep,numero,complemento,endereco_cep,cidade,uf,cluster,plano_escolhido,forma_pagamento,'
     + 'visita_preferencia,instalacao_preferencia,dados,venda_id,chatwoot_conversation_id,chatwoot_status,handoff_motivo,updated_at,ultima_msg_lead_at,'
     + 'venda:vendas(status,nio_pedido,cliente_nome)';
 
@@ -74,6 +76,7 @@
     atualizando: false,        // botão "Atualizar" do topo (rev. 08/11 tarde)
     // 0.4.0 (10/11) — Histórico de Pedidos: status do portal → NIOGEN
     naHistorico: false, hist: null,   // hist = { rodando, progresso: [], resumo, detalhes, erro, parou_em }
+    fech: null,                // 0.13.0 — fechamento do pedido (etapa 7): planos da faixa da cidade, plano da venda, plano lido do portal
   };
 
   // ------------------------------------------------------------------ DOM
@@ -306,12 +309,19 @@
     const os = String(msg.os || '').replace(/\D/g, '');
     if (os.length < 6) return;
     if (!['admin', 'backoffice'].includes(S.perfil)) return;
-    if (ehLeadSemVenda()) {   // 0.10.0: lead sem venda — a leitura só preenche o formulário da Etapa 7; quem grava é o clique
-      const a = S.osForm || {};
-      S.osForm = { os, dia: /^\d{4}-\d{2}-\d{2}$/.test(msg.dia || '') ? msg.dia : (a.dia || ''), periodo: ['08:00', '13:00'].includes(msg.periodo) ? msg.periodo : (a.periodo || '08:00'),
-        forma: msg.forma || a.forma || S.conversa.forma_pagamento || '', semAviso: !!a.semAviso };
-      S.etapaManual = 7;
-      aviso(`O portal mostrou a OS ${os}. Confira o dia, o período e a forma na Etapa 7 e clique em "Virar venda e gravar OS e agenda".`, 'ok'); desenha(); return;
+    // 0.13.0: o que o portal mostrou entra no fechamento (etapa 7), com a origem marcada em cada campo.
+    const doPortal = () => {
+      const f = formFech();
+      f.os = os; f.de.os = 'portal';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(msg.dia || '')) { f.dia = msg.dia; f.de.dia = 'portal'; }
+      if (['08:00', '13:00'].includes(msg.periodo)) { f.periodo = msg.periodo; f.de.periodo = 'portal'; }
+      if (msg.forma && FORMAS[msg.forma]) { f.forma = msg.forma; f.de.forma = 'portal'; }
+      S.etapaManual = 7; salvaJornada();
+      return f;
+    };
+    if (ehLeadSemVenda()) {   // 0.10.0: lead sem venda — a leitura só preenche o fechamento; quem grava é o clique
+      doPortal();
+      aviso(`O portal mostrou a OS ${os}. Confira os campos e clique em "Virar venda e gravar".`, 'bad'); desenha(); return;
     }
     if (!S.dados || !S.dados.venda_id) { aviso(`O portal mostrou a OS ${os}. Abra a venda no painel para ela ser gravada sozinha (ou grave na ficha).`, 'bad'); desenha(); return; }
     const chave = `os_lida:${S.dados.venda_id}:${os}`;
@@ -325,22 +335,20 @@
       if (osAtual === os) { try { await chrome.storage.session.set({ [chave]: Date.now() }); } catch (e) { /* ok */ } return; }
       if (osAtual) { aviso(`O portal mostrou a OS ${os}, mas esta venda já tem a OS ${osAtual}. Confira se a venda aberta é a do portal; reemitir pedido é na ficha (admin).`, 'bad'); desenha(); return; }
     } catch (e) { aviso(`O portal mostrou a OS ${os}, mas não consegui conferir a venda: grave na ficha.`, 'bad'); desenha(); return; }
-    const forma = msg.forma || (S.dados.oferta || {}).forma_pagamento || '';
-    const comAgenda = /^\d{4}-\d{2}-\d{2}$/.test(msg.dia || '') && ['08:00', '13:00'].includes(msg.periodo) && forma;
-    S.ocupado = true; desenha();
-    try {
-      const r = comAgenda
-        ? await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'os_agendar', p_dados: { os, dia: msg.dia, periodo: msg.periodo, forma, origem: 'extensao' } })
-        : await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'os', p_dados: forma ? { os, forma, origem: 'extensao' } : { os, origem: 'extensao' } });
-      try { await chrome.storage.session.set({ [chave]: Date.now() }); } catch (e) { /* ok */ }
-      S.registro = { ...(S.registro || {}), os_agendar: `OS ${os} gravada sozinha${comAgenda ? ` · ${msg.dia.split('-').reverse().slice(0, 2).join('/')} ${msg.periodo === '08:00' ? 'manhã' : 'tarde'}` : ' (a agenda chega pela Consulta OS)'}` };
-      S.feitas[7] = true; salvaJornada();
-      await carregaPorta();
-      aviso(`OS ${os} lida do portal e gravada no NIOGEN${r && r.resumo ? ` · ${r.resumo}` : ''}${r && r.aviso ? ` · ${r.aviso}` : ''}`, r && r.aviso ? 'bad' : 'ok');
-    } catch (e) {
-      aviso(`O portal mostrou a OS ${os}, mas o NIOGEN não gravou: ${e.message}. Grave na ficha.`, 'bad');
-    }
-    S.ocupado = false; desenha();
+    // 0.13.0 (03/12 — Ricardo: "abrir todos os campos numa aba única para concluir o pedido e gravar (...) Assim não preciso
+    // voltar ao Niogen"): antes, sem o dia ou o período lidos, a extensão gravava SÓ a OS e o resto ficava para a ficha. Agora a
+    // leitura preenche o fechamento; com os cinco campos lidos grava sozinho (como já fazia), senão mostra o que falta e espera o clique.
+    const f = doPortal();
+    await carregaFechamento();
+    if (!S.dados || S.dados.venda_id !== vendaId) return;
+    const fe = S.fech || {};
+    const falta = [];
+    if (!(fe.vendaPlano || f.plano)) falta.push('o plano');
+    if (!f.forma) falta.push('a forma de pagamento');
+    if (f.de.dia !== 'portal') falta.push('a data');
+    if (f.de.periodo !== 'portal') falta.push('o período');
+    if (falta.length) { aviso(`O portal mostrou a OS ${os}. Falta ${falta.join(', ')}: confira e clique em Gravar.`, 'bad'); desenha(); return; }
+    if (await gravaFechamento({ auto: true })) { try { await chrome.storage.session.set({ [chave]: Date.now() }); } catch (e) { /* ok */ } }
   }
   // 0.12.3 (01/12, L-641 — Ricardo: "o sistema poderia enviar a mensagem da biometria automaticamente pra ela quando chega a essa
   // tela"): o portal mostrou "Biometria pendente" (a Nio já mandou o link) → o painel pede ao NIOGEN a leitura do GED360 da venda
@@ -414,17 +422,19 @@
     const d = S.dados; if (!d) return [];
     const v = d.viabilidade, c = d.cliente, k = d.contato, o = d.oferta;
     switch (n) {
-      case 1: return [['UF', d.pdv.uf, true], ['PDV', `${d.pdv.codigo} - ${d.pdv.nome}`, true], (MATRICULA_PAP ? ['Matrícula do vendedor', `${MATRICULA_PAP} · ${MATRICULA_NOME}`, true, true] : ['Matrícula do vendedor', 'falta MATRICULA_PAP no config.js da extensão — escolha o vendedor à mão', false, true])];
-      case 2: return [['CEP', fmtCep(v.cep), true], ['Número', v.numero || '', true], ['Complemento', v.complemento || '', false],
-        ['Referência', v.referencia || '', true], ['Rua (conferir)', v.logradouro || '', false, true], ['Bairro (conferir)', v.bairro || '', false, true],
-        ['Cidade (conferir)', [v.cidade, v.uf].filter(Boolean).join('/'), false, true]];
-      case 3: return [[c.tipo, c.documento ? fmtDoc(c.documento) : '', true], ['Nome (o portal traz da Receita)', c.nome || '', true, true],
-        ['Nascimento', '', false, true, 'não coletamos — se o portal pedir, pergunte ao cliente'], ['Nome da mãe', '', false, true, 'não coletamos — se o portal pedir, pergunte ao cliente']];
-      case 4: return [['Celular', k.celular ? fmtCel(k.celular) : '', true], ['E-mail', k.email || '', true],
-        ['Aceite WhatsApp', '', false, true, 'não registrado — marque você só se o cliente aceitou']];
-      case 5: return [['Plano', o.plano || '', true], ['Fidelidade', 'Com fidelidade', false, true], ['Adicionais', (o.adicionais || []).map((a) => `${a.nome} × ${a.qtd}`).join(', ') || 'nenhum', false],
-        ['Forma de pagamento', o.forma_pagamento ? FORMAS[o.forma_pagamento][0] : '', true]];
-      case 6: case 7: return [['Período preferido', d.agendamento.preferencia || '', true]];
+      // 0.13.0 (03/12 — Ricardo: "mais simples e com menos informação (...) os dados e alertas necessários apenas para inputar a
+      // venda"): saem as linhas que só diziam "não coletamos", a fidelidade fixa e os opcionais vazios; rua, bairro e cidade
+      // viram uma linha de conferência. A etapa 7 é a tela de fechamento (sem linhas).
+      case 1: return [['PDV', `${d.pdv.uf} · ${d.pdv.codigo}`, true], (MATRICULA_PAP ? ['Vendedor', `${MATRICULA_PAP} · ${MATRICULA_NOME}`, true, true] : ['Vendedor', 'falta MATRICULA_PAP no config.js — escolha à mão', false, true])];
+      case 2: { const end = [v.logradouro, v.bairro, [v.cidade, v.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ');
+        return [['CEP', fmtCep(v.cep), true], ['Número', v.numero || '', true], ...(v.complemento ? [['Complemento', v.complemento, false]] : []),
+          ['Referência', v.referencia || '', true], ...(end ? [['Conferir', end, false, true]] : [])]; }
+      case 3: return [[c.tipo, c.documento ? fmtDoc(c.documento) : '', true], ['Nome (Receita)', c.nome || '', true, true]];
+      case 4: return [['Celular', k.celular ? fmtCel(k.celular) : '', true], ['E-mail', k.email || '', true]];
+      case 5: case 6: { const ad = (o.adicionais || []).map((a) => `${a.nome} × ${a.qtd}`).join(', ');
+        return [['Plano', o.plano || '', true], ...(ad ? [['Adicionais', ad, false]] : []),
+          ['Forma de pagamento', o.forma_pagamento ? FORMAS[o.forma_pagamento][0] : '', true],
+          ...(n === 6 && d.agendamento.preferencia ? [['Período preferido', d.agendamento.preferencia, false, true]] : [])]; }
       default: return [];
     }
   }
@@ -601,7 +611,7 @@
       c.venda_id = vid;
       S.ocupado = false;
       await abreVenda({ venda_id: vid, cliente_nome: nomeConversa(c) });
-      aviso(r.repetido ? 'Este lead já tinha venda: abri a venda.' : 'Venda aberta no NIOGEN. Grave a OS e a agenda na etapa 7.', 'ok');
+      aviso(r.repetido ? 'Este lead já tinha venda: abri a venda.' : 'Venda aberta no NIOGEN. Feche o pedido na etapa 7.', 'ok');
     } catch (e) { aviso(e.message, 'bad'); }
     S.ocupado = false; desenha();
   }
@@ -651,7 +661,7 @@
     try { await chrome.storage.session.set({ [k]: { feitas: S.feitas, resultados: S.resultados, registro: S.registro || null, manual: S.etapaManual || null } }); } catch (e) { /* ok */ }
   }
   async function carregaJornada() {
-    S.feitas = {}; S.resultados = {}; S.registro = null; S.osForm = null; S.etapaManual = null; S.todos = false;
+    S.feitas = {}; S.resultados = {}; S.registro = null; S.osForm = null; S.etapaManual = null; S.todos = false; S.fech = null;
     const k = chaveJornada(); if (!k) return;
     try {
       const g = (await chrome.storage.session.get(k))[k];
@@ -937,7 +947,7 @@
         h('div', { class: 'linha' }, h('span', { class: 'rot' }, 'Plano'), h('span', { class: 'val' }, o.plano || '—'), h('span')),
         h('div', { class: 'linha' }, h('span', { class: 'rot' }, 'Pagamento'), h('span', { class: 'val' }, o.forma_pagamento ? FORMAS[o.forma_pagamento][0] : '—'), h('span')),
         h('div', { class: 'linha' }, h('span', { class: 'rot' }, 'Endereço'), h('span', { class: 'val' }, [v.logradouro, v.numero, v.complemento].filter(Boolean).join(', ')), h('span')),
-        h('pre', { class: 'cond-pre' }, resumo.texto)) : null);
+        h('details', { class: 'sub cond-det' }, h('summary', {}, 'Texto do Resumo do portal'), h('pre', { class: 'cond-pre' }, resumo.texto))) : null);
   }
 
   async function concluiVenda() {
@@ -1148,18 +1158,16 @@
     });
     const acao = null;   // 0.6.2: "Preencher esta etapa" / "Destacar" foram para o rodapé fixo (acoesRodape)
     // 0.6.2: dicas curtas (a condução faz esses cliques; a dica serve para quem preenche à mão)
-    const extraTxt = n === 2 ? 'À mão: Buscar → "Endereço de instalação" → preencher de novo.'
-      : n === 3 ? 'À mão: Buscar (nome da Receita).'
-      : n === 5 ? 'Banco, agência e conta: só você digita.'
-      : n === 6 || n === 7 ? 'O cliente precisa ter ouvido:' : '';
+    const extraTxt = n === 5 ? 'Banco, agência e conta: só você digita.' : '';
     const idVenda = S.dados && S.dados.venda_id;
     return h('section', { class: 'foco' },
       h('div', { class: `etapa-tit${atual ? ' atual' : ''}` }, `Etapa ${n} · ${ETAPAS[n - 1]}${atual ? ' — aberta no portal' : ''}`),
       corpo, extraTxt ? h('span', { class: 'sub' }, extraTxt) : null,
-      n === 6 || n === 7 ? h('ul', { class: 'lista sub' }, CHECKLIST.map((x) => h('li', {}, x))) : null,
-      // 0.7.0 (Ricardo, 14/11): depois do Resumo o portal abre a agenda e logo o modal com o nº da OS — o humano grava aqui
-      // (à mão) a OS, o dia/período agendados e a forma de pagamento escolhida. Nada é lido nem clicado no portal por este bloco.
-      n === 7 ? registroOS(idVenda) : null,
+      n === 6 ? h('details', { class: 'sub cond-det' }, h('summary', {}, 'O que o cliente precisa ter ouvido'),
+        h('ul', { class: 'lista' }, CHECKLIST.map((x) => h('li', {}, x)))) : null,
+      // 0.13.0: a etapa 7 é a tela única de fechamento — plano, forma, OS, data e período, já preenchidos com o que a ficha e o
+      // portal têm. Nada é clicado no portal por este bloco.
+      n === 7 ? fechamento(idVenda) : null,
       acao, resultados, registroNiogen(n));
   }
   // 0092: botões "registrar no NIOGEN" das etapas 2 (viabilidade) e 3 (crédito). Só com venda aberta no painel.
@@ -1179,7 +1187,6 @@
     return h('div', { class: 'registro' },
       h('span', { class: 'sub' }, n === 2 ? 'Viabilidade no NIOGEN:' : 'Crédito no NIOGEN:'),
       bts.some(Boolean) ? h('div', { class: 'acoes' }, ...bts.filter(Boolean)) : null,
-      efeito ? h('span', { class: 'sub efeito' }, `Vai acontecer · ${efeito}`) : null,
       fora.length ? h('span', { class: 'sub' }, `Não vale agora: ${fora.join(' · ')}`) : null,
       n === 3 && (S.selos || []).length ? h('div', { class: 'aviso bad' },
         h('span', {}, `${S.selos.map((x) => ({ duplicado: '⚠️', saida: '↩️', dfv: '🏠', telefone: '📱' })[x.tipo] || '⚠️').join(' ')} ${S.selos.map((x) => x.texto).join(' · ')}`),
@@ -1188,46 +1195,107 @@
       feito ? h('span', { class: 'sub ok' }, `✓ registrado: ${ROT_REG[feito] || feito}`) : null);
   }
 
-  // 0.7.0 (0194): Etapa 7 · Abrir OS — OS + agenda + forma de pagamento num registro só (momento os_agendar). A venda conta e a
-  // Nio manda o link da biometria; o NIOGEN avisa o cliente. Os valores ficam só em memória até gravar.
-  function registroOS(idVenda) {
+  // 0.13.0 (03/12 — Ricardo: "a extensão, no final do pedido, abrir todos os campos numa aba única para concluir o pedido e gravar:
+  // Plano do cliente, Forma de Pagamento, OS, Data da Instalação, Período. Os dados podem vir pré-preenchidos de acordo com o que
+  // foi pedido pelo portal ou manualmente. Assim não preciso voltar ao Niogen"). Etapa 7 = fechamento. Cada campo mostra de onde
+  // veio ("do portal" / "da ficha"); o que faltar, o atendente preenche ali. Um clique grava tudo (momento os_agendar; o plano,
+  // quando a venda ainda não tem, vai antes por venda_dados_do_portal). Nada é lido nem clicado no portal por este bloco.
+  const PERIODOS = [['08:00', 'Manhã · 8–12h'], ['13:00', 'Tarde · 13–17h']];
+  const brl = (x) => (x == null ? '' : Number(x).toFixed(2).replace('.', ',').replace(',00', ''));
+  function formFech() {
+    if (!S.osForm) {
+      const o = (S.dados && S.dados.oferta) || {};
+      const pref = semAcento((S.dados && S.dados.agendamento && S.dados.agendamento.preferencia) || '');
+      S.osForm = { os: '', dia: '', periodo: /tarde/.test(pref) ? '13:00' : '08:00', forma: o.forma_pagamento || '', plano: '', semAviso: false,
+        de: { forma: o.forma_pagamento ? 'ficha' : '', periodo: /manha|tarde/.test(pref) ? 'ficha' : '' } };
+    }
+    if (!S.osForm.de) S.osForm.de = {};
+    return S.osForm;
+  }
+  // Planos da faixa de preço da cidade, o plano que a venda já tem e o plano que está escolhido no portal (uma vez por venda/lead).
+  function carregaFechamento() {
+    const chave = (S.dados && (S.dados.venda_id || S.dados.conversa_id)) || '';
+    if (!chave) return Promise.resolve();
+    if (S.fech && S.fech.chave === chave) return S.fech.p;
+    const fe = S.fech = { chave, planos: [], vendaPlano: null, lido: null, pronto: false, p: null };
+    fe.p = (async () => {
+      try {
+        const planos = (await api('/rest/v1/config_planos?select=id,codigo,nome,preco,preco_cartao,cluster&ativo=eq.true&order=preco.asc').catch(() => null)) || [];
+        let vendaPlano = null;
+        if (S.dados && S.dados.venda_id) {
+          const v = await api(`/rest/v1/vendas?id=eq.${encodeURIComponent(S.dados.venda_id)}&select=plano_id`).catch(() => null);
+          const pid = v && v[0] && v[0].plano_id;
+          vendaPlano = (planos.find((p) => p.id === pid) || {}).codigo || null;
+        }
+        let lido = null;
+        try { const r = await mandar({ tipo: 'lidos?' }); lido = await planoDoPortal(((r && r.lidos) || {}).oferta); } catch (e) { /* sem portal aberto */ }
+        if (S.fech !== fe) return;
+        const daConversa = (S.conversa && S.conversa.plano_escolhido) || null;
+        const atual = vendaPlano || daConversa;
+        const cluster = (S.conversa && S.conversa.cluster) || (planos.find((p) => p.codigo === (atual || lido)) || {}).cluster || null;
+        fe.planos = cluster ? planos.filter((p) => p.cluster === cluster) : planos;
+        fe.todos = planos; fe.vendaPlano = vendaPlano; fe.lido = lido;
+        const f = formFech();
+        if (!f.plano) { f.plano = atual || lido || ''; f.de.plano = atual ? 'ficha' : lido ? 'portal' : ''; }
+      } catch (e) { /* a tela abre mesmo sem a lista: o plano fica para escolher */ }
+      if (S.fech === fe) { fe.pronto = true; desenha(); }
+    })();
+    return fe.p;
+  }
+  const nomePlano = (cod) => { const p = ((S.fech && S.fech.todos) || []).find((x) => x.codigo === cod); return p ? p.nome : (cod || ''); };
+  function fechamento(idVenda) {
     const linkFicha = idVenda ? h('a', { class: 'btn btn-sm', target: '_blank', rel: 'noopener', href: `${NIOGEN_URL}/vendas.html#venda=${encodeURIComponent(idVenda)}` }, 'Abrir a ficha') : null;
-    const lead = ehLeadSemVenda();   // 0.10.0: lead sem venda — o botão vira a venda e grava a OS e a agenda de uma vez
-    if ((!S.venda || !idVenda) && !lead) return h('div', { class: 'dica' }, h('div', {}, 'Abra a venda no painel para gravar a OS e a agenda aqui.'), linkFicha);
-    const f = S.osForm = S.osForm || { os: '', dia: '', periodo: '08:00', forma: (S.dados.oferta || {}).forma_pagamento || '', semAviso: false };
+    const lead = ehLeadSemVenda();   // 0.10.0: lead sem venda — o botão vira a venda e grava tudo de uma vez
+    if ((!S.venda || !idVenda) && !lead) return h('div', { class: 'dica' }, h('div', {}, 'Abra a venda no painel para fechar o pedido aqui.'), linkFicha);
     const feito = (S.registro || {}).os_agendar;
     if (feito) return h('div', { class: 'registro' }, h('span', { class: 'sub ok' }, `✓ ${feito}`), linkFicha);
     const pOs = lead ? null : porta('momento:os_agendar');   // lead: a situação muda ao virar venda — quem responde é o banco, no clique
-    if (pOs && !pOs.ok) return h('div', { class: 'registro' }, h('span', { class: 'sub' }, `Gravar a OS não vale agora: ${pOs.frase || 'não vale nesta situação'}`), linkFicha);
-    const inp = (k, attrs) => h('input', { ...attrs, value: f[k] || '', oninput: (ev) => { f[k] = ev.target.value; } });
-    const sel = (k, opts) => h('select', { onchange: (ev) => { f[k] = ev.target.value; } },
-      opts.map(([v, t]) => h('option', { value: v, selected: f[k] === v }, t)));
-    return h('div', { class: 'registro' },
-      h('span', { class: 'sub' }, 'Gravar no NIOGEN (o portal mostrou a agenda e o nº da OS):'),
-      h('label', { class: 'sub' }, 'Nº da OS', inp('os', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '8 dígitos' })),
-      h('label', { class: 'sub' }, 'Dia agendado', inp('dia', { type: 'date' })),
-      h('label', { class: 'sub' }, 'Período', sel('periodo', [['08:00', 'Manhã · 8–12h'], ['13:00', 'Tarde · 13–17h']])),
-      h('label', { class: 'sub' }, 'Forma de pagamento escolhida', sel('forma', [['', 'Escolher…'], ...Object.entries(FORMAS).map(([k, x]) => [k, x[0]])])),
+    if (pOs && !pOs.ok) return h('div', { class: 'registro' }, h('div', { class: 'aviso bad' }, `Ainda não dá para fechar: ${pOs.frase || 'não vale nesta situação'}`), linkFicha);
+    carregaFechamento();
+    const f = formFech(), fe = S.fech || {};
+    const de = (k) => (f.de[k] === 'portal' ? h('span', { class: 'chip ok' }, 'do portal') : f.de[k] === 'ficha' ? h('span', { class: 'chip' }, 'da ficha') : null);
+    const mudou = (k) => (ev) => { f[k] = ev.target.value; f.de[k] = ''; };
+    const campo = (rot, k, el) => h('label', { class: 'fech-campo' }, h('span', { class: 'fech-rot' }, rot, ' ', de(k)), el);
+    const sel = (k, opts, id) => h('select', { id, onchange: mudou(k) }, opts.map(([v, t]) => h('option', { value: v, selected: f[k] === v }, t)));
+    const travado = !!fe.vendaPlano;   // a venda já tem plano: trocar é correção, feita na ficha
+    const planoEl = travado ? h('input', { type: 'text', value: nomePlano(fe.vendaPlano), disabled: true })
+      : sel('plano', [['', fe.pronto ? 'Escolher…' : 'Carregando…'], ...(fe.planos || []).map((p) => [p.codigo, `${p.nome} — R$ ${brl(p.preco)}`])], 'fe-plano');
+    return h('div', { class: 'registro fech' },
+      campo('Plano', travado ? '_' : 'plano', planoEl),
+      travado && fe.lido && fe.lido !== fe.vendaPlano ? h('div', { class: 'aviso bad' }, `O portal está com ${nomePlano(fe.lido)}; a venda está com ${nomePlano(fe.vendaPlano)}. Confira antes de gravar — trocar o plano da venda é na ficha.`) : null,
+      campo('Forma de pagamento', 'forma', sel('forma', [['', 'Escolher…'], ...Object.entries(FORMAS).map(([k, x]) => [k, x[0]])], 'fe-forma')),
+      campo('Nº da OS', 'os', h('input', { id: 'fe-os', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '8 dígitos', value: f.os || '', oninput: mudou('os') })),
+      h('div', { class: 'fech-2' },
+        campo('Data da instalação', 'dia', h('input', { id: 'fe-dia', type: 'date', value: f.dia || '', oninput: mudou('dia') })),
+        campo('Período', 'periodo', sel('periodo', PERIODOS, 'fe-periodo'))),
+      f.forma === 'cartao' ? h('span', { class: 'sub' }, 'Cartão: a instalação depende do cadastro do cartão (a Nio manda o link).') : null,
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!f.semAviso, onchange: (ev) => { f.semAviso = ev.target.checked; } }),
-        ' Já avisei o cliente da biometria (o NIOGEN não manda o aviso)'),
-      h('div', { class: 'acoes' }, h('button', { class: 'btn btn-sm btn-acc', type: 'button', disabled: S.ocupado, title: pOs && pOs.efeito ? `Vai acontecer: ${pOs.efeito}` : null, onclick: gravaOS }, lead ? 'Virar venda e gravar OS e agenda' : 'Gravar OS e agenda → vira Venda'), linkFicha),
-      lead ? h('span', { class: 'sub' }, 'Este lead ainda não é venda no NIOGEN: o botão abre a venda (com o que a ficha tem) e grava a OS e a agenda de uma vez. Precisa da biometria aprovada.') : null,
-      pOs && pOs.efeito ? h('span', { class: 'sub efeito' }, `Vai acontecer · ${pOs.efeito}`) : null,
-      h('span', { class: 'sub' }, f.forma === 'cartao' ? 'Cartão: depois da biometria a Nio manda o link do cadastro do cartão; a Mari avisa o cliente.' : 'A Nio manda o link da biometria; o NIOGEN avisa o cliente e lembra no D+1.'));
+        ' Já avisei o cliente (o NIOGEN não manda aviso)'),
+      h('div', { class: 'acoes' },
+        h('button', { class: 'btn btn-acc grow', type: 'button', disabled: S.ocupado, title: pOs && pOs.efeito ? `Vai acontecer: ${pOs.efeito}` : null, onclick: () => gravaFechamento() }, lead ? 'Virar venda e gravar' : 'Gravar no NIOGEN'),
+        lead ? null : h('button', { class: 'btn btn-sm', type: 'button', disabled: S.ocupado, title: 'Grava só o nº da OS; a data e o período entram depois', onclick: () => gravaFechamento({ soOS: true }) }, 'Só a OS'),
+        linkFicha));
   }
-  async function gravaOS() {
-    const f = S.osForm || {};
+  // Devolve true quando gravou. opts.soOS: só o nº da OS (a agenda entra depois) · opts.auto: chamado pela leitura do portal.
+  async function gravaFechamento(opts = {}) {
+    const f = formFech(), fe = S.fech || {};
     const os = String(f.os || '').replace(/\D/g, '');
-    if (os.length < 3) { aviso('Informe o nº da OS que o portal mostrou.', 'bad'); desenha(); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.dia || '')) { aviso('Informe o dia agendado no portal.', 'bad'); desenha(); return; }
-    if (!f.forma) { aviso('Escolha a forma de pagamento escolhida no portal.', 'bad'); desenha(); return; }
+    const lead = ehLeadSemVenda();
+    const comAgenda = !opts.soOS;
+    const para = (t) => { aviso(t, 'bad'); desenha(); return false; };
+    if (os.length < 3) return para('Informe o nº da OS que o portal mostrou.');
+    if (!f.forma) return para('Escolha a forma de pagamento do pedido.');
+    if (comAgenda && !/^\d{4}-\d{2}-\d{2}$/.test(f.dia || '')) return para(lead ? 'Informe a data da instalação agendada no portal.' : 'Informe a data da instalação (ou use "Só a OS" e grave a agenda depois).');
+    if (lead && !comAgenda) return para('Para virar venda, informe também a data e o período.');
+    if (!fe.vendaPlano && !f.plano) return para('Escolha o plano do pedido.');
     S.ocupado = true; aviso(''); desenha();
-    let virou = false;
+    let virou = false, ok = false;
     try {
       let vendaId = S.dados.venda_id;
-      if (!vendaId && ehLeadSemVenda()) {   // 0.10.0: lead sem venda → completa a ficha com o que está no portal, vira venda e segue
+      if (!vendaId && lead) {   // 0.10.0: lead sem venda → completa a ficha com o que está no portal, vira venda e segue
         await sincronizaLidos();
         const c = S.conversa;
+        if (f.plano && f.plano !== c.plano_escolhido) await rpc('lead_corrigir', { p_conversa: c.id, p_campos: { plano: f.plano } });
         const v = await rpc('lead_virar_venda', { p_conversa: c.id });
         vendaId = v && v.venda_id;
         if (!vendaId) throw new Error('A venda não foi criada.');
@@ -1235,16 +1303,27 @@
         await abreVenda({ venda_id: vendaId, cliente_nome: nomeConversa(c) });
         S.osForm = f; S.etapaManual = 7; S.ocupado = true; desenha();
       }
-      if (!vendaId) throw new Error('Abra a venda no painel para gravar a OS e a agenda.');
-      if (!virou) await sincronizaLidos();   // 0.11.0: venda nascida sem plano — o que está no portal entra antes da OS
-      const r = await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'os_agendar',
-        p_dados: { os, dia: f.dia, periodo: f.periodo || '08:00', forma: f.forma, origem: 'extensao', sem_aviso: !!f.semAviso } });
-      S.registro = { ...(S.registro || {}), os_agendar: (r && r.resumo) || 'OS gravada' };
+      if (!vendaId) throw new Error('Abra a venda no painel para fechar o pedido.');
+      if (!virou) {
+        await sincronizaLidos();   // 0.11.0: venda nascida sem dados — o que está no portal entra antes da OS
+        // o plano escolhido aqui entra na venda que ainda não tem plano (o banco só grava o vazio)
+        if (!fe.vendaPlano && f.plano) await rpc('venda_dados_do_portal', { p_venda: vendaId, p_campos: { plano: f.plano } });
+      }
+      const r = comAgenda
+        ? await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'os_agendar',
+          p_dados: { os, dia: f.dia, periodo: f.periodo || '08:00', forma: f.forma, origem: 'extensao', sem_aviso: !!f.semAviso } })
+        : await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'os', p_dados: { os, forma: f.forma, origem: 'extensao' } });
+      const quando = comAgenda ? `${f.dia.split('-').reverse().slice(0, 2).join('/')} ${f.periodo === '13:00' ? 'tarde' : 'manhã'}` : 'agenda pendente';
+      S.registro = { ...(S.registro || {}), os_agendar: `Pedido gravado · OS ${os} · ${nomePlano(fe.vendaPlano || f.plano)} · ${FORMAS[f.forma][0]} · ${quando}` };
       S.feitas[7] = true; salvaJornada();
       await carregaPorta();
-      aviso(`${virou ? 'Venda aberta · ' : ''}${(r && r.resumo) || 'OS gravada no NIOGEN'}${r && r.aviso ? ` · ${r.aviso}` : ''}`, r && r.aviso ? 'bad' : 'ok');
-    } catch (e) { aviso(virou ? `A venda foi aberta, mas a OS não gravou: ${e.message}` : e.message, 'bad'); }
+      // o que acabou de ser gravado volta do banco: as outras etapas deixam de acusar "falta"
+      try { const nd = await rpc('dados_portal', { p_venda_id: vendaId }); if (nd && S.dados && S.dados.venda_id === vendaId) S.dados = nd; } catch (e) { /* fica como está */ }
+      aviso(`${virou ? 'Venda aberta · ' : ''}${opts.auto ? 'Lido do portal e gravado' : 'Gravado'} no NIOGEN${r && r.resumo ? ` · ${r.resumo}` : ''}${r && r.aviso ? ` · ${r.aviso}` : ''}`, r && r.aviso ? 'bad' : 'ok');
+      ok = true;
+    } catch (e) { aviso(virou ? `A venda foi aberta, mas o pedido não gravou: ${e.message}` : `O NIOGEN não gravou: ${e.message}`, 'bad'); }
     S.ocupado = false; desenha();
+    return ok;
   }
 
   // Jornada fixa: uma linha por etapa. atual (aberta no portal) · feita (✓ acesa até Concluir) · pendente (○) · "N faltam".
@@ -1312,7 +1391,7 @@
   }
 
   // 0.6.2 — todos os botões de ação da tela da venda ficam no rodapé fixo (nada de ação perdida na área que rola).
-  const ETAPA_CURTA = ['PDV', 'Viab.', 'Cadastro', 'Contato', 'Pgto', 'Resumo', 'OS'];
+  const ETAPA_CURTA = ['PDV', 'Viab.', 'Cadastro', 'Contato', 'Pgto', 'Resumo', 'Fechar'];
   function acoesRodape() {
     if (S.orelha === 'conversa') return [];
     const c = S.cond, n = etapaFoco();
@@ -1324,7 +1403,7 @@
     }
     const out = [];
     const conduz = podeConduzir();
-    if (conduz) out.push(Bt(c && c.fim ? '▶ Conduzir de novo' : '▶ Conduzir até o Resumo', conduzir, 'btn-acc grow', faltasConduzir().length || S.ocupado));
+    if (conduz && n !== 7) out.push(Bt(c && c.fim ? '▶ Conduzir de novo' : '▶ Conduzir até o Resumo', conduzir, 'btn-acc grow', faltasConduzir().length || S.ocupado));
     if (PREENCHE.includes(n) || n === 5) {
       out.push(Bt(n === 5 ? 'Destacar' : `Preencher ${n}`, () => preencherEtapa(n), conduz ? '' : `btn-acc grow`, S.ocupado));
     }
@@ -1337,7 +1416,7 @@
     let linha, fim;
     if (S.venda) {
       const ok = ['aprovado', 'so_cartao'].includes((S.registro || {}).credito);
-      linha = ok ? 'Crédito ok → biometria. OS e agenda: na ficha.' : 'Falta registrar o crédito (etapa 3).';
+      linha = (S.registro || {}).os_agendar ? 'Pedido gravado no NIOGEN.' : ok ? 'Crédito ok. Feche o pedido na etapa 7.' : 'Falta registrar o crédito (etapa 3).';
       fim = h('button', { class: 'btn', type: 'button', disabled: S.ocupado, onclick: concluiVenda }, 'Concluir');
     } else {
       const pV = porta('virar_venda');
@@ -1377,7 +1456,9 @@
       cab,
       portal ? jornada(n) : null,
       h('div', { class: 'area' },
-        portal ? [avisosPortal, !S.etapaAuto ? h('div', { class: 'dica' }, 'Abra o Novo Pedido no portal (menu Novo Pedido) para eu identificar a etapa.') : null, blocoConduzir(), blocoFoco(n)] : telaConversa()),
+        // 0.13.0: na etapa 7 (fechamento) o bloco de condução sai da tela — só volta se ela estiver rodando
+        portal ? [avisosPortal, !S.etapaAuto ? h('div', { class: 'dica' }, 'Abra o Novo Pedido no portal (menu Novo Pedido) para eu identificar a etapa.') : null,
+          n === 7 && !(S.cond && S.cond.rodando) ? null : blocoConduzir(), blocoFoco(n)] : telaConversa()),
       S.todos ? camadaTodos() : null,
       rodape());
   }
