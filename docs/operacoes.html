@@ -121,7 +121,7 @@
   NG.preencherSelect(fReag, [['sim', 'Com reagendamento'], ['nao', 'Sem reagendamento']], 'Reagendamento: todos');
   NG.preencherSelect(fConf, [['confirmou', 'Confirmou'], ['remarcar', 'Pediu para remarcar'], ['nada', 'Não respondeu']], 'Cliente: todos');
   const per = NG.filtroPeriodo(document.getElementById('f-periodo'), { padrao: 'mes', aoMudar: render });
-  let d = { vendas: [], os: {}, leituras: {}, nomeCurto: {} }, conf = {}, regras = {}, ritmo = null, osabEm = null, varr = null, radar = null, lendo = {}, reag = {}, aba = 'todas';
+  let d = { vendas: [], os: {}, leituras: {}, nomeCurto: {} }, conf = {}, regras = {}, ritmo = null, osabEm = null, varr = null, radar = null, lendo = {}, reag = {}, pend = {}, aba = 'todas';
   // 22/11 (Ricardo): o que a consulta ao Portal fez em cada linha, enquanto a tela está aberta. Só exibição, nada é gravado aqui.
   //   aviso[id] = { tipo: 'lendo' | 'fila' | 'igual' | 'mudou' | 'erro', txt, em }
   //   foto[id]  = como a OS estava antes da consulta (para dizer O QUE mudou)
@@ -182,8 +182,14 @@
     // 03/12 (Ricardo: "Sinaliza com emoji ⚠️ essas com erro"): status da ordem com "Erro" (ex.: Pedido Enviado com Erros, 0475)
     const erro = !!(o && /erro/i.test(o.status_ordem || ''));
     const tErro = 'A Nio mostra erro nesta OS. Em geral ela corrige sozinha em até 2 h; passou disso, a OS vai para a Live: clique ⟳ Atualizar e, se continuar, abra chamado no TI da Nio com o nº da OS.';
-    return `${V.chip(s)}${erro ? ` <span class="chip bad" title="${esc(tErro)}">⚠️ erro na Nio</span>` : ''}${bio ? ` <span class="chip warn" title="O cliente ainda não fez a biometria da Nio.">${bio}</span>` : ''}
-      <small class="nio-txt${erro ? ' op-erro' : ''}" title="${erro ? esc(tErro) : 'O texto que a Nio mostra na OS (status da ordem · situação do agendamento)'}">${nio ? `${erro ? '⚠️ ' : ''}Nio: ${esc(nio)}` : 'OS ainda não lida na Nio'}</small>${extra ? `<small class="nio-txt">${esc(extra)}</small>` : ''}${(aviso[v.id] || {}).tipo === 'mudou' ? `<span class="op-mudou-chip" role="status"><b>● Mudou na Nio às ${esc(aviso[v.id].em)}</b><br>${esc(aviso[v.id].txt)}</span>` : ''}`;
+    // 03/12 (0478, Ricardo: "Cliente, pelo Whatsapp da Nio, mas precisamos monitorar de perto para não perder a venda"):
+    // OS em Pendência Cliente → quem remarca é o cliente, pela Nio; a Mari orienta nos códigos conhecidos; o time confirma.
+    const pc = !!(o && o.estado === 'pendencia_cliente');
+    const cfgP = pc ? pend[((o.pendencia || '').match(/^\s*(\d+)/) || [])[1]] : null;
+    const tPend = cfgP ? cfgP.orientacao_time : 'Pendência do cliente na Nio. Quem remarca ou cancela é o cliente, pelo WhatsApp da Nio (21) 3605-1000. Ligue hoje e confirme que ele remarcou.';
+    const chipPend = pc ? ` <span class="chip bad" title="${esc(tPend)}">📞 cliente remarca na Nio</span>` : '';
+    return `${V.chip(s)}${chipPend}${erro ? ` <span class="chip bad" title="${esc(tErro)}">⚠️ erro na Nio</span>` : ''}${bio ? ` <span class="chip warn" title="O cliente ainda não fez a biometria da Nio.">${bio}</span>` : ''}
+      <small class="nio-txt${erro ? ' op-erro' : ''}" title="${erro ? esc(tErro) : 'O texto que a Nio mostra na OS (status da ordem · situação do agendamento)'}">${nio ? `${erro ? '⚠️ ' : ''}Nio: ${esc(nio)}` : 'OS ainda não lida na Nio'}</small>${extra ? `<small class="nio-txt">${esc(extra)}</small>` : ''}${pc ? `<small class="nio-txt op-erro" title="${esc(tPend)}">${esc(cfgP ? 'Mari orientou o cliente: WhatsApp da Nio (21) 3605-1000 · confirme hoje que ele remarcou' : 'Oriente o cliente: WhatsApp da Nio (21) 3605-1000 · confirme hoje que ele remarcou')}</small>` : ''}${(aviso[v.id] || {}).tipo === 'mudou' ? `<span class="op-mudou-chip" role="status"><b>● Mudou na Nio às ${esc(aviso[v.id].em)}</b><br>${esc(aviso[v.id].txt)}</span>` : ''}`;
   }
   function colReag(v) {
     const r = reag[v.id] || [];
@@ -297,7 +303,7 @@
   }
 
   async function carregar() {
-    const [dados, rk, ri, rg, rr, rs, rb] = await Promise.all([
+    const [dados, rk, ri, rg, rr, rs, rb, rp] = await Promise.all([
       V.carregar({ leituras: true }),
       NG.sb.from('v_instalacao_confirmacao').select('venda_id, resposta, resposta_em, resposta_texto, lembrete_em'),
       NG.sb.from('importacoes').select('aplicado_em').eq('tipo', 'osab').not('aplicado_em', 'is', null).order('aplicado_em', { ascending: false }).limit(1),
@@ -305,6 +311,7 @@
       NG.sb.rpc('painel_meta_ritmo', { p_hoje: NG.diaSP() }),
       BO ? NG.sb.rpc('os_varredura_estado') : null,
       BO ? NG.sb.rpc('biometria_radar') : null,
+      NG.sb.from('config_os_pendencias').select('codigo, descricao, quem_resolve, orientacao_time').eq('ligado', true),   // 0478
     ]);
     if (dados.erro) { tbody.innerHTML = `<tr><td colspan="6" class="vazio">${esc(NG.msgErro(dados.erro))}</td></tr>`; NG.toast(NG.msgErro(dados.erro), 'bad'); return; }
     d = dados;
@@ -315,6 +322,7 @@
     ritmo = rr && !rr.error ? rr.data : null;
     varr = rs && !rs.error ? rs.data : null;
     radar = rb && !rb.error ? rb.data : null;
+    pend = Object.fromEntries(((rp && !rp.error && rp.data) || []).map((x) => [x.codigo, x]));
     vigiarVarredura();
     conferirVarredura();
     renderOsab();
