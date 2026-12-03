@@ -11,7 +11,10 @@
 # 19/11 (0323, Ricardo: "15 min no dia"): a Situação do agendamento (Atribuído → Em deslocamento → Em execução) muda em
 # menos de 30 min; a volta passou de 30 para 15 min (o 'hoje' só lê as OS do dia).
 #
-# 13/11 (0173) — VARREDURA PEDIDA PELA TELA: um segundo gatilho, de 1 em 1 min (7h–21h), pergunta os_varredura_proxima(). Sem
+# 03/12 (Ricardo: "Atualizar Todas ... fica travado em Na fila"): o gatilho da varredura pedida passou de 7h–21h para 24 h. Pedido
+# feito depois das 22h ficava "pedida" sem ninguém pegar até cair por 20 min (varreduras 3, 9 e 10); a leitura de UMA OS já
+# funcionava de madrugada. A volta agendada (15 min) segue 7h–20h45.
+# 13/11 (0173) — VARREDURA PEDIDA PELA TELA: um segundo gatilho, de 1 em 1 min (24 h desde 03/12), pergunta os_varredura_proxima(). Sem
 # pedido, a execução acaba ali (uma leitura no banco, nenhuma gravação). Com pedido, roda a volta 'abertas' com teto de 40 OS
 # e fecha com os_varredura_fechar(). A trava (uma por vez + intervalo) fica no banco, em os_varredura_pedir().
 #
@@ -167,7 +170,7 @@ def build(ids):
         {'httpMethod': 'POST', 'path': ROTA_TESTE, 'authentication': 'headerAuth', 'responseMode': 'lastNode', 'options': {}},
         0, 200, credentials=te_cred, webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'niogen/os_leitura/webhook')))
     add('1v · a cada 1 min', 'n8n-nodes-base.scheduleTrigger', 1.2,
-        {'rule': {'interval': [{'field': 'cronExpression', 'expression': '* 7-21 * * *'}]}}, -440, 400)
+        {'rule': {'interval': [{'field': 'cronExpression', 'expression': '* * * * *'}]}}, -440, 400)
     sb('2v · Supabase varredura', 'os_varredura_proxima', '={{ JSON.stringify({}) }}', -220, 400)
     add('2w · Tem varredura?', 'n8n-nodes-base.if', 2, {
         'conditions': {'options': {'caseSensitive': True, 'leftValue': '', 'typeValidation': 'loose'},
