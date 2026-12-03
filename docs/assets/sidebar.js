@@ -39,14 +39,15 @@
       { id: 'cobertura', ico: '⌖', nome: 'Cobertura', href: 'cobertura.html' },   // 11/11: + crédito (antiga credito.html)
     ]],
     ['Vendas', [
+      // 03/12 (Ricardo: "As páginas Painel e Placar ... podem se fundir numa única e passar a se chamar Dashboard e pode ficar na
+      // primeira posição de Vendas do menu lateral"): painel.html e placar.html redirecionam para dashboard.html.
+      { id: 'dashboard', ico: '◉', nome: 'Dashboard', href: 'dashboard.html' },
       { id: 'leads', ico: '☰', nome: 'Leads', href: 'leads.html', badge: 'vendas' },   // 0156: todos os leads, com ou sem venda (escada única) · 22/11: o selo das novas veio para cá
       { id: 'vendas', ico: '≡', nome: 'Vendas', href: 'vendas.html' },   // 22/11: só venda com OS gerada, em ordem cronológica
       { id: 'operacoes', ico: '⊞', nome: 'Instalações', href: 'operacoes.html', badge: 'agendar' },   // 22/11: as mesmas vendas de Vendas, com foco na instalação
       { id: 'filavero', ico: '☷', nome: 'Fila Vero', href: 'filavero.html', perfis: ['admin', 'backoffice'], esconder: true },   // 16/11 (0242): tela da Fila Vero
     ]],
     ['Acompanhamento', [
-      { id: 'painel', ico: '◉', nome: 'Painel', href: 'painel.html' },
-      { id: 'placar', ico: '▥', nome: 'Placar', href: 'placar.html', perfis: ['admin', 'backoffice'], esconder: true },   // 22/11 (novo layout, passo 6): como está o dia e como vai o mês
       { id: 'radar', ico: '◬', nome: 'Radar Nio', href: 'radar.html', perfis: ['admin', 'backoffice'], esconder: true },   // 26/11 (0413): os indicadores do Dashboard da Nio, qualidade no topo
       { id: 'pulso', ico: '∿', nome: 'Pulso', href: 'pulso.html', perfis: ['admin', 'backoffice'], esconder: true },   // 15/11: o Pulso como aba
       { id: 'mari', ico: '◎', nome: 'Mari · IA', href: 'mari.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'mari' },

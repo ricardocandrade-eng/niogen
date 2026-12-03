@@ -1,0 +1,896 @@
+<!doctype html>
+<!-- NIOGEN | docs/dashboard.html | 03/12/2026 — Claude Code (Opus 5.5)
+     Dashboard = Painel + Placar numa tela só (Ricardo, 03/12/2026: "As páginas Painel e Placar são muito parecidas e podem se fundir
+     numa única e passar a se chamar Dashboard e pode ficar na primeira posição de Vendas do menu lateral" · "Na Vero eu usava esse
+     dash e acho que você pode extrair algumas coisas para agregar ao nosso"). painel.html e placar.html redirecionam para cá.
+     Só leitura (nenhuma gravação nova; o botão "Conferir de novo" do Painel continua chamando conferencia_rodar, como antes).
+     Do dash da Vero vieram: a faixa fina "dias úteis × instaladas" no topo (com a marca de onde deveria estar hoje) e os quatro
+     cartões do mês — Instalações · meta (rosca, backlog, projeção) · Receita (ticket médio, projeção, receita na meta) · Venda bruta
+     (tendência e por canal) · Tendências (instalação, receita, aproveitamento, cancelamento, dias úteis).
+     CONTAS (regra 23, 01/12/2026): venda conta no dia de vendido_em, de qualquer origem; dinheiro no bolso = instalada (instalado_em,
+     sem Saída). O Placar contava venda pela data da OS — aqui passa a vendido_em, como o Painel já fazia. Receita = comissão das
+     instaladas no mês (paga quando veio no extrato; senão a prevista; cancelada depois de instalar = zero).
+     Perfis: todos veem meta, cartões, caminho da venda e "para fazer agora" (o que o Painel mostrava). Hoje, curva do mês, números
+     do mês e "de onde vêm" são de admin e backoffice (o que o Placar mostrava). A agência vai para Canais (25/11: "ela não precisa
+     ter acesso ao Placar").
+     Um seletor só: o mês (este, o passado e o retrasado). Ele vale para os cartões, a escada, as saídas, a curva e as quebras.
+     Dados numa rodada (regra 19): v_vendas (uma leitura só, servindo as duas metades) + v_os_andamento + config_planos,
+     config_metas, importacoes, painel_meta_ritmo, config_regras, v_leads, jornada, config_lead, biometria_radar; depois
+     placar_conversas_dia, meta_ads_dia e os extras do Painel (DFV JF, Mari, portal, resumo de ontem, alarmes, oportunidades,
+     canais). Saiu a leitura de contatos_cliente (5 000 linhas que o Painel lia e não usava). -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Dashboard · NIOGEN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css?v=021226-1">
+<link rel="stylesheet" href="assets/listas.css?v=231126-1">
+<script src="config.js?v=111126-12"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/sidebar.js?v=031226-1"></script>
+<script src="assets/vendasos.js?v=221126-2"></script>
+<script src="assets/conversa.js?v=021226-1"></script>
+<script src="assets/ficha.js?v=021226-f1"></script>
+<style>
+  :root { --db-inst: #32E000; --db-venda: #4C97EA; --db-rec: #22D3EE; --db-rosa: #FF4D6D; --db-laranja: #F2B84B; --db-roxo: #A78BFA; }
+  .db-bloco { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .db-h2 { margin: 0; font-family: var(--dm); font-size: 11px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+  .db-h2::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+  .db-h2 em { font-family: var(--sans); font-style: normal; letter-spacing: 0; text-transform: none; }
+  .db-painel { border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; min-width: 0; }
+  .db-rot { font-family: var(--dm); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+  /* faixa fina do topo (do dash da Vero): dias úteis × instaladas, em segmentos */
+  .db-faixa { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px; }
+  .db-fx { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; }
+  .db-faixa .db-rot { font-size: 10.5px; }
+  .db-seg { position: relative; display: flex; gap: 2px; height: 8px; }
+  .db-seg i { flex: 1; border-radius: 1px; background: var(--surface-2); }
+  .db-seg i.on { background: var(--c, var(--db-inst)); }
+  .db-seg u { position: absolute; top: -4px; bottom: -4px; width: 3px; border-radius: 2px; background: var(--db-laranja); }
+  .db-faixa b { font-family: var(--mono); font-size: 13px; font-weight: 600; white-space: nowrap; text-align: right; }
+  @media (max-width: 640px) { .db-fx { grid-template-columns: minmax(0, 1fr) auto; } .db-fx .db-seg { grid-column: 1 / -1; order: 3; } }
+
+  /* os quatro cartões do mês */
+  .db-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 1250px) { .db-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 680px) { .db-cards { grid-template-columns: minmax(0, 1fr); } }
+  .db-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); min-width: 0; }
+  .db-card-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .db-tag { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border-strong); color: var(--muted); }
+  .db-big { font-family: var(--mono); font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -.03em; }
+  .db-big small { font-size: 16px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+  .db-sub { font-size: 13px; color: var(--muted); }
+  .db-sub b { font-family: var(--mono); color: var(--text); font-weight: 600; }
+  .db-inst { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: center; }
+  .db-rosca { width: 112px; height: 112px; }
+  .db-rosca text { font-family: var(--mono); font-size: 17px; font-weight: 600; fill: var(--text); }
+  .db-linhas { display: flex; flex-direction: column; gap: 10px; }
+  .db-lin { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; align-items: baseline; }
+  .db-lin > span { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .db-lin > b { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+  .db-lin .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--surface-2); }
+  .db-lin .bar i { display: block; height: 100%; border-radius: 3px; background: var(--c, var(--db-venda)); min-width: 3px; }
+  .db-lin.ok > b { color: var(--ok-fg); } .db-lin.bad > b { color: var(--bad-fg); } .db-lin.warn > b { color: var(--warn-fg); }
+  .db-caixa { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: auto; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+  .db-caixa b { font-family: var(--mono); font-size: 16px; font-weight: 600; }
+  .db-sep { height: 1px; background: var(--border); }
+
+  /* Hoje e os números do mês: células por fio (vindas do Placar) */
+  .pc-cels { display: flex; flex-wrap: wrap; }
+  .pc-cel { flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+  .pc-cel > span { font-size: 12px; color: var(--muted); }
+  .pc-cel > b { font-family: var(--mono); font-size: 26px; font-weight: 600; line-height: 1.1; letter-spacing: -.01em; }
+  .pc-cel > small { font-size: 12px; color: var(--muted); }
+  .pc-cel.menor > b { font-size: 20px; }
+  @media (max-width: 640px) { .pc-cel { flex-basis: 140px; padding: 12px 14px; } .pc-cel > b { font-size: 21px; } .pc-cel.menor > b { font-size: 18px; } .pc-q { flex-basis: 100%; } }
+  .pc-curva { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 12px; min-width: 0; }
+  .pc-curva-cab { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+  .pc-curva-cab h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .pc-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 12px; color: var(--muted); }
+  .pc-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .pc-leg i.linha { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--muted); vertical-align: 3px; }
+  #pc-svg { display: block; width: 100%; height: 220px; }
+  #pc-svg text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+  #pc-svg text.forte { fill: var(--text); font-weight: 600; }
+  .pc-dica { position: absolute; z-index: 2; pointer-events: none; min-width: 170px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border-strong); font-size: 12px; line-height: 1.5; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .pc-dica b { font-family: var(--mono); }
+  .pc-dica strong { display: block; margin-bottom: 2px; }
+  .pc-dica i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .pc-mes { border-top: 1px solid var(--border); }
+  .pc-quebras { display: flex; flex-wrap: wrap; }
+  .pc-q { flex: 1 1 210px; min-width: 0; padding: 14px 18px 16px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+  .pc-q h3 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .pc-q ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .pc-q li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; }
+  .pc-q .nome { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pc-q a.nome { color: inherit; text-decoration: none; }
+  .pc-q a.nome:hover { color: var(--link); text-decoration: underline; }
+  .pc-q .n { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+  .pc-q .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--surface-2); }
+  .pc-q .bar i { display: block; height: 100%; border-radius: 2px; background: var(--db-venda); min-width: 4px; }
+  .pc-q small { grid-column: 1 / -1; font-size: 11.5px; color: var(--muted); }
+  .pc-q .vazio { color: var(--muted); font-size: 12.5px; }
+  .pc-pe { color: var(--muted); font-size: 12px; }
+
+  /* o caminho da venda e para fazer agora (vindos do Painel) */
+  .pn-faixa { padding: 12px 18px 14px; }
+  .pn-faixa + .pn-faixa { border-top: 1px solid var(--border); }
+  .pn-faixa:empty { display: none; }
+  .pn-faixa .fu-cab, .pn-rot { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 12.5px; color: var(--muted); margin: 0 0 8px; }
+  .pn-rot b, .pn-faixa .fu-cab > b { color: var(--text); font-size: 13px; font-weight: 600; }
+  .pn-faixa .funil-mes { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+  .pn-faixa .fm-seta, .pn-faixa .fu-seta { display: none; }
+  .pn-faixa .fm-etapas, .pn-faixa .fu-etapas { gap: 0; }
+  .pn-faixa .fm-etapa, .pn-faixa .fu-etapa { padding: 4px 14px 4px 14px; gap: 2px; border: 0; border-left: 1px solid var(--border); border-radius: 0; background: none; text-decoration: none; color: inherit; }
+  .pn-faixa .fm-etapa:first-child, .pn-faixa .fu-etapa:first-child { border-left: 0; padding-left: 0; }
+  .pn-faixa .fm-etapa .fm-n, .pn-faixa .fu-n { font-size: 24px; }
+  .pn-faixa .fm-etapa:hover .fm-nome, .pn-faixa .fu-etapa:hover .fu-nome { color: var(--link); }
+  .pn-faixa .fm-etapa.bad { background: none; } .pn-faixa .fm-etapa.bad .fm-nome { color: var(--bad-fg); }
+  .pn-faixa .fu-etapa.venda { border-left: 2px solid var(--accent); }
+  .pn-faixa .fu-etapa.venda .fu-nome { color: var(--text); font-weight: 600; }
+  @media (max-width: 700px) { .pn-faixa .fm-etapa, .pn-faixa .fu-etapa { border-left: 0; padding-left: 0; } }
+  .pn-duas { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 1000px) { .pn-duas { grid-template-columns: minmax(0, 1fr); } }
+  .pn-duas > .painel { border-radius: 14px; padding: 16px 18px; }
+  .pn-pilha > .painel, .pn-cels > .painel { border: 0; border-radius: 0; background: none; padding: 16px 18px; }
+  .pn-pilha > .painel + .painel { border-top: 1px solid var(--border); }
+  .pn-pilha:empty, .pn-cels:empty { display: none; }
+  .pn-cels { display: flex; flex-wrap: wrap; }
+  .pn-cels > .painel { flex: 1 1 250px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+  .db .painel-op:not([hidden]) { margin: 0; border-radius: 12px; }
+  .db #canais-7d, .db #pn-resumo > .painel { border-radius: 14px; padding: 16px 18px; }
+  .db .rolagem { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="sidebar" data-pagina="dashboard"></nav>
+  <main class="main com-fab db">
+    <header class="cab">
+      <div>
+        <h1>Dashboard</h1>
+        <div class="sub" id="sub">Carregando…</div>
+      </div>
+      <div class="cab-acoes">
+        <select class="sel" id="f-mes" aria-label="Mês"></select>
+        <a class="btn btn-acc acao-principal" href="leads.html#nova">＋ Nova venda</a>
+      </div>
+    </header>
+
+    <!-- 0102: alarmes da operação (só admin/backoffice) -->
+    <section class="alarmes-op" id="alarmes-op" aria-label="Alarmes da operação" hidden></section>
+
+    <div class="db-painel db-faixa" id="db-faixa" aria-label="Dias úteis e instaladas do mês"><span class="db-rot">Carregando…</span></div>
+
+    <section class="db-bloco" aria-labelledby="t-mes">
+      <h2 class="db-h2" id="t-mes">O mês</h2>
+      <div class="db-cards" id="db-cards"></div>
+    </section>
+
+    <section class="db-bloco so-time" aria-labelledby="t-hoje" hidden>
+      <h2 class="db-h2" id="t-hoje">Hoje</h2>
+      <div class="db-painel pc-cels" id="pc-hoje"><div class="pc-cel"><span>Carregando…</span><b>—</b></div></div>
+    </section>
+
+    <section class="db-bloco so-time" aria-labelledby="t-graf" hidden>
+      <h2 class="db-h2">A curva do mês</h2>
+      <div class="db-painel">
+        <div class="pc-curva" id="pc-curva">
+          <div class="pc-curva-cab"><h3 id="t-graf">O mês até aqui</h3>
+            <div class="pc-leg"><span><i style="background:var(--db-venda)"></i>Vendas</span><span><i style="background:var(--db-inst)"></i>Instaladas</span><span id="pc-leg-meta"><i class="linha"></i>Caminho da meta</span></div></div>
+          <svg id="pc-svg" role="img"></svg>
+          <div class="pc-dica" id="pc-dica" hidden></div>
+        </div>
+        <div class="pc-cels pc-mes" id="pc-mes"></div>
+      </div>
+    </section>
+
+    <section class="db-bloco" aria-labelledby="t-caminho">
+      <h2 class="db-h2" id="t-caminho">O caminho da venda</h2>
+      <div class="db-painel">
+        <div class="pn-faixa"><div class="funil-mes" id="funil-mes" aria-label="Funil do período"></div></div>
+        <div class="pn-faixa"><div class="pn-rot"><b>Paradas agora</b><span>vendas abertas esperando em cada etapa, e há quanto tempo a mais antiga espera</span></div>
+          <div class="fm-etapas" id="pn-paradas" aria-label="Vendas paradas por etapa"></div></div>
+      </div>
+    </section>
+
+    <section class="db-bloco" aria-labelledby="t-fazer">
+      <h2 class="db-h2" id="t-fazer">Para fazer agora</h2>
+      <div class="pn-duas">
+        <section class="painel" aria-labelledby="t-acao">
+          <div class="q-linha"><h2 id="t-acao">Precisam de ação agora</h2><a class="muted" href="leads.html?aba=acao" id="ver-acao">ver todas →</a></div>
+          <div class="lista-acao" id="lista-acao"><div class="carregando">Carregando…</div></div>
+        </section>
+        <div class="db-painel pn-pilha" id="pn-lado"></div>
+      </div>
+    </section>
+
+    <!-- 0107: oportunidades · 0302: canais 7 dias (só admin/backoffice) -->
+    <a class="painel-op" id="op-linha" href="fila.html" hidden></a>
+    <section class="painel" id="canais-7d" aria-labelledby="t-canais" hidden></section>
+
+    <section class="db-bloco so-time" aria-labelledby="t-onde" hidden>
+      <h2 class="db-h2" id="t-onde">De onde vêm as vendas</h2>
+      <div class="db-painel pc-quebras" id="pc-quebras"></div>
+    </section>
+
+    <section class="db-bloco" aria-labelledby="t-acomp">
+      <h2 class="db-h2" id="t-acomp">Acompanhar</h2>
+      <div class="db-painel pn-cels" id="blocos"></div>
+    </section>
+    <div id="pn-resumo"></div>
+    <div class="pc-pe" id="pc-pe"></div>
+  </main>
+</div>
+<a class="fab" href="leads.html#nova" aria-label="Nova venda">＋</a>
+<script>
+(async function () {
+  const t0 = performance.now();
+  const { esc } = NG;
+  const V = NGVendasOS;
+  const eu = await NG.exigirLogin();
+  if (eu.perfil === 'agencia') { location.replace('metaads.html'); return; }   // 25/11: a agência não tem o Placar
+  NGSidebar.montar();
+  const time = ['admin', 'backoffice'].includes(eu.perfil);   // Hoje, curva, números do mês e quebras (o que era o Placar)
+  const veMari = time;
+  const ehAdmin = eu.perfil === 'admin';
+  document.querySelectorAll('.so-time').forEach((el) => { el.hidden = !time; });
+
+  // ---------- utilitários ----------
+  const R = (v) => NG.fmtMoeda(v).replace(/,00$/, '');
+  const N = (v) => NG.fmtNum(Number(v || 0));
+  const pl = (n, um, varios) => `${N(n)} ${Number(n) === 1 ? um : varios}`;
+  const dec = (x) => Number(x).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const pct = (a, b) => (b > 0 ? `${dec((a / b) * 100)} %` : '—');
+  const diaDe = (iso) => (iso ? NG.diaSP(iso) : '');
+  const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const nomeMes = (m) => MESES[Number(m.slice(5, 7)) - 1];
+  const mesAnterior = (m) => { const a = Number(m.slice(0, 4)), n = Number(m.slice(5, 7)); return n === 1 ? `${a - 1}-12` : `${a}-${String(n - 1).padStart(2, '0')}`; };
+  const diasNoMes = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
+  const hoje = NG.diaSP(), ontem = NG.somaDias(hoje, -1), amanha = NG.somaDias(hoje, 1);
+  const mesAtual = hoje.slice(0, 7);
+  const fMes = document.getElementById('f-mes');
+  let mes = mesAtual;
+  // o mês escolhido como "período" das partes que vieram do Painel (escada, saídas)
+  const per = () => {
+    const de = `${mes}-01`, ate = mes === mesAtual ? hoje : `${mes}-${String(diasNoMes(mes)).padStart(2, '0')}`;
+    return NG.periodo('custom', de, ate);
+  };
+  const rotuloMes = () => (mes === mesAtual ? 'este mês' : nomeMes(mes));
+
+  // ---------- estado ----------
+  let vendas = [], os = {}, nomeCurto = {}, metas = [], osab = null, ritmo = null, regras = {};
+  let leads = null, leadCfg = [], jor = { lista: [], porVenda: {} }, radarBio = null;
+  let conv = null, ads = [], completo = false;
+  let base, mari, portal = null, resumo, alarmes = null;   // undefined = carregando
+
+  const st = (v) => V.statusDe(v, os[v.id]);
+  const comissao = (v) => V.comissaoDe(v, st(v));
+  const vendaDoMes = (v, m) => v.vendido_em && diaDe(v.vendido_em).slice(0, 7) === m;   // regra 23: venda = vendido_em, qualquer origem
+  const instDoMes = (v, m) => v.instalado_em && v.status !== 'saida' && diaDe(v.instalado_em).slice(0, 7) === m;   // dinheiro no bolso
+  const metaDoMes = (m) => { const x = metas.find((y) => String(y.mes).slice(0, 7) === m); return x ? Number(x.meta_vendas) : 0; };
+
+  // ---------- carga ----------
+  let extrasPedidos = false;
+  async function carregar() {
+    const iniAnt = `${mesAnterior(mesAnterior(mesAtual))}-01`;
+    const pConv = time ? NG.sb.rpc('placar_conversas_dia', { p_desde: iniAnt }).then((r) => r, (e) => ({ error: e })) : Promise.resolve(null);
+    const pAds = time ? NG.sb.rpc('meta_ads_dia').then((r) => (r.error ? r : { data: (r.data || []).filter((x) => x.dia >= iniAnt) }), (e) => ({ error: e })) : Promise.resolve(null);
+    const [rv, ro, rpl, rm, ri, rr, rg, rf, rj, rlc, rbr] = await Promise.all([
+      NG.sb.from('v_vendas').select('*').order('criado_em', { ascending: false }).limit(2000),
+      NG.sb.from('v_os_andamento').select(V.COLS_OS).not('venda_id', 'is', null).limit(2000),
+      NG.sb.from('config_planos').select('id, nome_curto'),
+      NG.sb.from('config_metas').select('*'),
+      NG.sb.from('importacoes').select('aplicado_em, dt_ref').eq('tipo', 'osab').not('aplicado_em', 'is', null).order('aplicado_em', { ascending: false }).limit(1),
+      NG.sb.rpc('painel_meta_ritmo', { p_hoje: hoje }),
+      NG.sb.from('config_regras').select('chave, valor'),
+      NG.sb.from('v_leads').select('etapa, etapa_ordem, destino, saida_motivo, saida_nome, criado_em, vez, atrasado, em_espera').limit(5000),
+      NG.jornada(),
+      NG.sb.from('config_lead').select('tipo, codigo, nome, ordem, ajuda').order('ordem'),
+      veMari ? NG.sb.rpc('biometria_radar') : null,
+    ]);
+    if (rv.error) { NG.toast(NG.msgErro(rv.error), 'bad'); document.getElementById('lista-acao').innerHTML = `<div class="placeholder">${esc(NG.msgErro(rv.error))}</div>`; return; }
+    vendas = rv.data || [];
+    os = {}; ((ro && !ro.error && ro.data) || []).forEach((o) => { if (!os[o.venda_id]) os[o.venda_id] = o; });
+    nomeCurto = Object.fromEntries(((rpl && rpl.data) || []).map((p) => [p.id, p.nome_curto]));
+    metas = rm.data || [];
+    osab = (ri.data || [])[0] || null;
+    ritmo = rr && !rr.error ? rr.data : null;
+    regras = Object.fromEntries(((rg && rg.data) || []).map((x) => [x.chave, x.valor]));
+    leads = rf && !rf.error ? (rf.data || []) : null;
+    jor = rj && !rj.erro ? rj : jor;
+    leadCfg = rlc && !rlc.error ? (rlc.data || []) : [];
+    radarBio = rbr && !rbr.error ? rbr.data : null;
+    montarMeses();
+    render();
+    if (!window.NGdbTempo) window.NGdbTempo = Math.round(performance.now() - t0);   // regra 19
+    if (!extrasPedidos) { extrasPedidos = true; carregarExtras(); }
+    if (time) {
+      const [rc, ra] = await Promise.all([pConv, pAds]);
+      conv = rc && !rc.error ? rc.data || [] : null;
+      ads = ra && !ra.error ? ra.data || [] : [];
+    }
+    completo = true;
+    renderTime();
+    if (!window.NGdbCompleto) window.NGdbCompleto = Math.round(performance.now() - t0);
+  }
+  function montarMeses() {
+    const guarda = mes;
+    const lista = [mesAtual, mesAnterior(mesAtual), mesAnterior(mesAnterior(mesAtual))]
+      .filter((m, i) => i === 0 || vendas.some((v) => v.vendido_em && diaDe(v.vendido_em).slice(0, 7) <= m));
+    fMes.innerHTML = lista.map((m, i) => `<option value="${m}">${i === 0 ? 'Este mês' : 'Mês'}: ${nomeMes(m)}${m.slice(0, 4) !== mesAtual.slice(0, 4) ? ` de ${m.slice(0, 4)}` : ''}</option>`).join('');
+    mes = lista.includes(guarda) ? guarda : mesAtual;
+    fMes.value = mes;
+  }
+  async function carregarExtras() {
+    if (veMari) { carregarAlarmes(); carregarOportunidades(); carregarCanais(); }
+    const [rz, rmari, rp, rres] = await Promise.all([
+      NG.guardado('dfv_resumo_jf', 6 * 3600000, () => NG.sb.from('v_dfv_resumo').select('*').eq('uf', 'MG').eq('municipio', 'JUIZ DE FORA').maybeSingle()),
+      veMari ? carregarMari() : Promise.resolve(null),
+      veMari ? NG.sb.rpc('nio_portal_sessao_status') : Promise.resolve({ data: null }),
+      ehAdmin ? NG.sb.rpc('resumo_diario', { p_dia: ontem }) : Promise.resolve(null),
+    ]);
+    base = rz.error ? { erro: NG.msgErro(rz.error) } : (rz.data || false);
+    mari = rmari || { lista: [] };
+    portal = rp && !rp.error ? rp.data : null;
+    resumo = !rres ? null : rres.error ? { erro: NG.msgErro(rres.error) } : rres.data;
+    renderPainel();
+  }
+
+  // ---------- desenho ----------
+  function render() {
+    const fraseDia = new Intl.DateTimeFormat('pt-BR', { timeZone: NG.TZ, weekday: 'long', day: '2-digit', month: '2-digit' }).format(new Date());
+    document.getElementById('sub').textContent = `${fraseDia.charAt(0).toUpperCase() + fraseDia.slice(1)} · atualizado ${NG.fmtHora(new Date())} · `
+      + (osab ? `OSAB de ${osab.dt_ref ? NG.fmtDiaISO(osab.dt_ref).slice(0, 5) : '—'} aplicado ${NG.fmtDataHora(osab.aplicado_em)}` : 'OSAB ainda não importado');
+    renderMes();
+    renderPainel();
+    renderTime();
+  }
+
+  // ===== O MÊS: faixa do topo + quatro cartões (do dash da Vero) =====
+  function numerosMes(m) {
+    const atual = m === mesAtual;
+    const vb = vendas.filter((v) => vendaDoMes(v, m));
+    const canc = vb.filter((v) => st(v) === 'cancelada').length;
+    const jaInst = vb.filter((v) => V.instalada(v) && st(v) !== 'cancelada').length;
+    const instL = vendas.filter((v) => instDoMes(v, m));
+    const inst = atual && ritmo && ritmo.instaladas != null ? Number(ritmo.instaladas) : instL.length;
+    const meta = atual && ritmo && ritmo.meta ? Number(ritmo.meta) : metaDoMes(m);
+    const rec = instL.map(comissao);
+    const receita = rec.reduce((s, c) => s + (c.valor || 0), 0);
+    const paga = rec.filter((c) => c.id === 'paga').reduce((s, c) => s + (c.valor || 0), 0);
+    const prevVendas = vb.map(comissao).reduce((s, c) => s + (c.valor || 0), 0);
+    const ticket = instL.length ? receita / instL.length : 0;
+    const backlog = vendas.filter((v) => v.nio_os && !['instalada', 'cancelada'].includes(st(v))).length;
+    const nDias = diasNoMes(m), diaH = atual ? Number(hoje.slice(8, 10)) : nDias;
+    const projInst = atual && ritmo ? Number(ritmo.projecao) : inst;
+    const projVendas = atual ? Math.round((vb.length / Math.max(1, diaH)) * nDias) : vb.length;
+    return { atual, vb, canc, jaInst, inst, meta, receita, paga, prevVendas, ticket, backlog, projInst, projVendas, projReceita: ticket * projInst };
+  }
+  function rosca(p, cor) {
+    const r = 46, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, p));
+    return `<svg class="db-rosca" viewBox="0 0 112 112" role="img" aria-label="${Math.round(f * 100)} % da meta">
+      <circle cx="56" cy="56" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="16"/>
+      <circle cx="56" cy="56" r="${r}" fill="none" stroke="${cor}" stroke-width="16" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 56 56)"/>
+      <text x="56" y="62" text-anchor="middle">${Math.round(f * 100)}%</text></svg>`;
+  }
+  const lin = (rot, val, cls, barPct, cor, dica) => `<div class="db-lin ${cls || ''}"${dica ? ` title="${esc(dica)}"` : ''}><span>${esc(rot)}</span><b>${val}</b>${barPct != null ? `<div class="bar"><i style="width:${Math.max(0, Math.min(100, barPct))}%;${cor ? `--c:${cor}` : ''}"></i></div>` : ''}</div>`;
+
+  function renderMes() {
+    const x = numerosMes(mes);
+    document.getElementById('t-mes').innerHTML = `${esc(nomeMes(mes))} de ${mes.slice(0, 4)}${x.atual ? '' : ' <em>· mês fechado</em>'}`;
+
+    // -- faixa: dias úteis × instaladas (só no mês corrente, que é o que painel_meta_ritmo calcula)
+    const fx = document.getElementById('db-faixa');
+    if (x.atual && ritmo) {
+      const dm = Number(ritmo.dias_mes || 0), dp = Number(ritmo.dias_passados || 0);
+      const seg = (n, on) => Array.from({ length: n }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('');
+      const metaSeg = Math.max(1, x.meta || x.inst || 1);
+      const deveria = Number(ritmo.deveria_hoje || 0);
+      fx.innerHTML = `<div class="db-fx"><span class="db-rot" title="Dias de contato (sem domingo e feriado) já passados no mês, até ontem.">Dias úteis</span>
+        <div class="db-seg" style="--c:#C6F432">${seg(dm, dp)}</div><b style="color:#C6F432">${N(dp)} / ${N(dm)} (${dm ? Math.round((dp / dm) * 100) : 0}%)</b></div>
+        <div class="db-fx"><span class="db-rot" title="Instaladas no mês contra a meta. A marca laranja é onde deveríamos estar hoje.">Instaladas</span>
+        <div class="db-seg" style="--c:var(--db-rosa)">${metaSeg <= 120 ? seg(metaSeg, x.inst) : ''}${x.meta ? `<u style="left:calc(${Math.min(100, (deveria / x.meta) * 100)}% - 1px)" title="No caminho da meta: ${N(Math.round(deveria))} instaladas hoje"></u>` : ''}</div>
+        <b style="color:var(--db-rosa)">${N(x.inst)} inst · ${N(x.vb.length)} vendas</b></div>`;
+      fx.hidden = false;
+    } else fx.hidden = true;
+
+    const cards = [];
+    // 1 · Instalações · meta
+    const pM = x.meta ? x.inst / x.meta : 0;
+    const corM = !x.meta ? 'var(--muted)' : x.projInst >= x.meta ? 'var(--db-inst)' : pM >= 0.8 || (x.atual && ritmo && x.inst >= Number(ritmo.deveria_hoje || 0)) ? 'var(--db-laranja)' : 'var(--db-rosa)';
+    cards.push(`<section class="db-card" title="A meta do mês conta instaladas (data da instalação, sem Saída) — é o que paga comissão.">
+      <div class="db-card-cab"><span class="db-rot">Instalações · meta</span>${x.atual && ritmo ? `<span class="db-tag">${N(ritmo.dias_restantes)} dias úteis</span>` : ''}</div>
+      <div class="db-inst">${rosca(pM, corM)}<div class="db-linhas" style="gap:6px">
+        <div class="db-big">${N(x.inst)}${x.meta ? ` <small>/ ${N(x.meta)}</small>` : ''}</div>
+        <div class="db-sub" style="color:${corM}">${x.meta ? `${dec(pM * 100)}% da meta` : 'sem meta cadastrada'}</div>
+        <div class="db-sub" title="Vendas com OS esperando a instalação agora.">Backlog <b>${N(x.backlog)}</b></div></div></div>
+      <div class="db-sep"></div>
+      <div class="db-linhas">
+        ${lin(x.atual ? 'Projeção do mês' : 'Fechou em', N(x.projInst), x.meta ? (x.projInst >= x.meta ? 'ok' : 'bad') : '', null, null, 'Instaladas por dia útil até ontem, levadas até o fim do mês.')}
+        ${x.atual && ritmo && x.meta ? lin('Para bater a meta', ritmo.faltam ? `${dec(ritmo.por_dia)}/dia` : 'batida ✓', ritmo.faltam ? '' : 'ok', null, null, `Faltam ${N(ritmo.faltam)} em ${N(ritmo.dias_restantes)} dias úteis.`) : ''}
+      </div></section>`);
+    // 2 · Receita (dinheiro no bolso = instalada)
+    const recMeta = x.meta && x.ticket ? x.meta * x.ticket : 0;
+    cards.push(`<section class="db-card">
+      <div class="db-card-cab"><span class="db-rot">Ticket médio</span><span class="db-tag">instaladas</span></div>
+      <div class="db-big" style="color:var(--db-rec)" title="Receita das instaladas do mês ÷ instaladas.">${x.ticket ? esc(NG.fmtMoeda(x.ticket)) : '—'}</div>
+      <div class="db-sub">Receita atual <b>${esc(R(x.receita))}</b>${x.paga ? ` · ${esc(R(x.paga))} já paga` : ''}</div>
+      <div class="db-sep"></div>
+      <div class="db-linhas">
+        ${lin(x.atual ? 'Projeção da receita' : 'Receita do mês', esc(R(x.atual ? x.projReceita : x.receita)), '', recMeta ? ((x.atual ? x.projReceita : x.receita) / recMeta) * 100 : null, 'var(--db-rec)', 'Ticket médio × projeção de instaladas.')}
+        ${recMeta ? lin('Receita na meta', `${esc(R(recMeta))} · ${dec((x.receita / recMeta) * 100)}%`, x.receita >= recMeta ? 'ok' : '', (x.receita / recMeta) * 100, 'var(--db-inst)', 'Quanto entraria com a meta batida (meta × ticket médio) e quanto já entrou.') : ''}
+        ${lin('Prevista nas vendas do mês', esc(R(x.prevVendas)), '', null, null, 'Comissão das vendas do mês (vendido_em). Só vira receita quando instala.')}
+      </div></section>`);
+    // 3 · Venda bruta (vendido_em, qualquer origem) e por canal
+    const porCanal = new Map();
+    x.vb.forEach((v) => { const k = v.origem || ''; porCanal.set(k, (porCanal.get(k) || 0) + 1); });
+    const canais = [...porCanal.entries()].sort((a, b) => b[1] - a[1]);
+    const CORES = ['#C6F432', 'var(--db-rec)', 'var(--db-rosa)', 'var(--db-laranja)', 'var(--db-roxo)', 'var(--db-venda)', 'var(--muted)'];
+    const mxC = Math.max(1, ...canais.map((c) => c[1]));
+    cards.push(`<section class="db-card" title="Venda bruta (regra 23): ativada no portal da Nio (vendido_em) no mês, de qualquer origem.">
+      <div class="db-card-cab"><span class="db-rot">Venda bruta</span><span class="db-tag">${x.atual ? 'mês' : 'fechado'}</span></div>
+      <div class="db-big" style="color:var(--db-rosa)">${N(x.vb.length)}</div>
+      <div class="db-sub">${x.atual ? `Tendência <b>${N(x.projVendas)}</b> · ` : ''}${x.canc ? `${pl(x.canc, 'cancelada', 'canceladas')}` : 'nenhuma cancelada'}</div>
+      <div class="db-linhas">${canais.length ? canais.slice(0, 6).map(([k, n], i) => {
+        const href = time && k ? `leads.html?aba=todos&origem=${encodeURIComponent(k)}` : null;
+        const nome = NG.ORIGENS[k] || k || 'Sem origem';
+        return `<div class="db-lin"><span>${href ? `<a href="${esc(href)}" style="color:inherit">${esc(nome)}</a>` : esc(nome)}</span><b>${N(n)}</b><div class="bar"><i style="width:${(n / mxC) * 100}%;--c:${CORES[i % CORES.length]}"></i></div></div>`;
+      }).join('') : '<span class="db-sub">Nenhuma venda no mês.</span>'}</div></section>`);
+    // 4 · Tendências
+    const apr = x.vb.length ? (x.jaInst / x.vb.length) * 100 : null, cnc = x.vb.length ? (x.canc / x.vb.length) * 100 : null;
+    cards.push(`<section class="db-card">
+      <div class="db-card-cab"><span class="db-rot">Tendências</span></div>
+      <div class="db-linhas">
+        ${lin('Instalação', N(x.projInst), '', x.meta ? (x.projInst / x.meta) * 100 : 100, '#C6F432', x.atual ? 'Onde o mês fecha no ritmo de hoje.' : 'Instaladas no mês.')}
+        ${lin('Receita', esc(R(x.atual ? x.projReceita : x.receita)), '', recMeta ? ((x.atual ? x.projReceita : x.receita) / recMeta) * 100 : 100, 'var(--db-rec)', 'Receita das instaladas, no ritmo de hoje.')}
+        ${lin('Aproveitamento', apr == null ? '—' : `${dec(apr)}%`, '', apr, '#C6F432', 'Das vendas do mês, quantas já instalaram.')}
+        ${lin('Cancelamento', cnc == null ? '—' : `${dec(cnc)}%`, cnc > 15 ? 'bad' : cnc > 5 ? 'warn' : '', cnc, 'var(--db-rosa)', 'Das vendas do mês, quantas já foram canceladas (Saída, cancelada na Nio ou depois de instalar).')}
+      </div>
+      ${x.atual && ritmo ? `<div class="db-caixa"><span class="db-rot">Dias úteis</span><b>${N(ritmo.dias_passados)} / ${N(ritmo.dias_mes)}</b></div>` : ''}
+    </section>`);
+    document.getElementById('db-cards').innerHTML = cards.join('');
+  }
+
+  // ===== partes que vieram do Painel (escada, paradas, para fazer agora, acompanhar) =====
+  function renderPainel() {
+    const p = per();
+    renderParadas();
+    renderEscada(p);
+    const acao = jor.lista.filter((j) => j.precisa_acao).sort(NG.ordemJornada);
+    const verm = acao.filter((j) => j.nivel === 'agora').length;
+    document.getElementById('t-fazer').innerHTML = `Para fazer agora <em>· ${acao.length ? `${pl(acao.length, 'precisa', 'precisam')} de ação${verm ? `, ${N(verm)} para agora` : ''}` : 'nada pendente ✓'}</em>`;
+    const etJ = (j) => (NG.JORNADA.find((e) => e.n === j.etapa) || { id: '', nome: j.etapa_nome });
+    document.getElementById('lista-acao').innerHTML = acao.length ? acao.slice(0, 8).map((j) => `
+      <a class="la" href="${j.venda_id ? `#venda=${esc(j.venda_id)}` : `fila.html#conversa=${esc(j.conversa_id)}`}">
+        <span class="la-cli"><b>${esc(j.nome)}</b><small>${esc(j.cidade || '—')}</small></span>
+        <span class="pill ${etJ(j).id}">${esc(etJ(j).nome)}</span>
+        <span class="la-prox">${NG.proxPasso(NG.passoJornada(j))}</span>
+      </a>`).join('') : '<div class="vazio-curto">Nada pendente agora ✓</div>';
+    const va = document.getElementById('ver-acao');
+    va.textContent = acao.length > 8 ? `ver todas (${N(acao.length)}) →` : 'ver no Live →';
+    va.href = time ? 'fila.html' : 'leads.html?aba=acao';
+
+    const blocos = [], lado = [], pe = [];
+    if (ehAdmin) {
+      pe.push(`<section class="painel bloco-curto resumo-ontem">
+        <div class="q-linha"><h2 title="resumo_diario(ontem): vendas do dia, Meta Ads, conversas paradas, prazos do contrato e ritmo da meta. Sem CPF nem telefone.">Resumo de ontem</h2><button type="button" class="btn btn-sm" id="copiar-resumo"${resumo && resumo.texto ? '' : ' disabled'}>Copiar</button></div>
+        ${resumo === undefined ? '<span class="nota-campo">Carregando…</span>' : !resumo ? '' : resumo.erro ? `<span class="nota-campo">${esc(resumo.erro)}</span>`
+          : `<pre class="resumo-txt">${esc(resumo.texto)}</pre><span class="nota-campo">Às 8h (seg–sáb) este resumo chega no seu WhatsApp.</span>`}
+      </section>`);
+    }
+    if (leads) {
+      const Rl = leads.filter((l) => l.destino !== 'teste_duplicada');
+      const and = Rl.filter((l) => l.destino === 'em_andamento');
+      const VEZ = [['time', 'Nosso time'], ['mari', 'Mari'], ['cliente', 'Cliente'], ['nio', 'Nio']];
+      const atr = and.filter((l) => l.atrasado).length;
+      blocos.push(`<section class="painel bloco-curto">
+        <div class="q-linha"><h2>Leads em andamento ${NG.dicaTxt(NG.ajuda.painel_vez)}</h2><a class="muted" href="leads.html">Leads →</a></div>
+        <a class="bc-num" href="leads.html" style="text-decoration:none"><span class="mono">${N(and.length)}</span><span class="muted">em andamento · <span class="${atr ? 'bad-txt' : ''}">${N(atr)} com prazo estourado</span></span></a>
+        ${VEZ.map(([k, nome]) => { const n = and.filter((l) => l.vez === k).length; return n ? `<a class="bc-linha" href="leads.html?vez=${k}"><span>vez: ${esc(nome)}</span><span class="mono">${N(n)}</span></a>` : ''; }).join('')}
+        ${atr ? `<a class="prox bad" href="leads.html?aba=acao">${N(atr)} atrasado${atr === 1 ? '' : 's'} → Precisam de ação</a>` : ''}
+      </section>`);
+      const S = Rl.filter((l) => l.destino === 'saida' && NG.noPeriodo(l.criado_em, p));
+      const porMot = {};
+      S.forEach((l) => { const k = l.saida_motivo || ''; (porMot[k] = porMot[k] || { k, nome: l.saida_nome || 'Sem motivo', n: 0 }).n++; });
+      const mot = Object.values(porMot).sort((a, b) => b.n - a.n);
+      blocos.push(`<section class="painel bloco-curto">
+        <div class="q-linha"><h2>Saídas · por motivo ${NG.dicaTxt(NG.ajuda.painel_saidas)}</h2><a class="muted" href="leads.html?aba=saidas">Leads →</a></div>
+        <div class="bc-num"><span class="mono">${N(S.length)}</span><span class="muted">saíram · ${esc(rotuloMes())}</span></div>
+        ${mot.slice(0, 5).map((m) => `<a class="bc-linha" href="leads.html?aba=saidas${m.k ? `&amp;saida=${esc(m.k)}` : ''}"><span>⛔ ${esc(m.nome)}</span><span class="mono">${N(m.n)}</span></a>`).join('')}
+        ${S.length ? '' : '<span class="nota-campo">Ninguém saiu no período.</span>'}
+      </section>`);
+    }
+    // Instalações de hoje → Instalações
+    const instHoje = vendas.filter((v) => !v.instalado_em && v.status === '2_aguardando_instalacao' && v.instalacao_agendada_para && NG.diaSP(v.instalacao_agendada_para) === hoje)
+      .sort((a, b) => new Date(a.instalacao_agendada_para) - new Date(b.instalacao_agendada_para));
+    const feitasHoje = vendas.filter((v) => v.instalado_em && NG.diaSP(v.instalado_em) === hoje).length;
+    const osAg = vendas.filter((v) => ((v.status === '0_qualificado' && v.biometria_status === 'validada') || (['1_vendido', '2_aguardando_instalacao'].includes(v.status) && !v.instalacao_agendada_para)));
+    lado.push(`<section class="painel bloco-curto">
+      <div class="q-linha"><h2>Instalações de hoje</h2><a class="muted" href="operacoes.html">Instalações →</a></div>
+      <div class="bc-num"><span class="mono">${N(instHoje.length)}</span><span class="muted">agendada${instHoje.length === 1 ? '' : 's'} · ${N(feitasHoje)} instalada${feitasHoje === 1 ? '' : 's'} hoje</span></div>
+      ${instHoje.slice(0, 4).map((v) => `<a class="bc-linha" href="#venda=${v.id}"><span>${esc(NG.primeiroNome(v.cliente_nome))}</span><span class="muted">${esc(NG.janela(v.instalacao_agendada_para))} · ${esc(v.bairro || '')}</span></a>`).join('')}
+      ${osAg.length ? `<span class="prox ${osAg.some((v) => Number(v.horas_sem_agendamento) > 4) ? 'bad' : 'warn'}">${N(osAg.length)} esperando abrir a OS ou agendar (4 h da biometria)</span>` : ''}
+    </section>`);
+    // Biometria (era um KPI do Painel)
+    if (radarBio) {
+      lado.push(`<section class="painel bloco-curto" title="Vendas com OS gravada esperando a biometria agora, e o tempo mediano da OS até a biometria aprovada (30 dias). Vermelho = o sistema de biometria da Nio está (ou parece estar) fora do ar.">
+        <div class="q-linha"><h2>${radarBio.queda ? 'Biometria da Nio · fora do ar' : 'Biometria'}</h2><a class="muted" href="operacoes.html">Instalações →</a></div>
+        <div class="bc-num"><span class="mono ${radarBio.queda ? 'bad-txt' : radarBio.paradas_24h ? 'warn-txt' : ''}">${N(radarBio.paradas)}</span><span class="muted">esperando · OS → aprovada ${radarBio.mediana_os_bio_h != null ? `${esc(String(radarBio.mediana_os_bio_h).replace('.', ','))} h` : '—'}</span></div>
+        ${radarBio.queda ? `<span class="prox bad">fora desde ${esc(NG.fmtDataHora(radarBio.queda.inicio))}</span>` : ''}
+      </section>`);
+    }
+    // Em espera (0064)
+    const espera = vendas.map((v) => ({ v, pe: NG.pendencia(v) })).filter((y) => y.pe).sort((a, b) => a.pe.revisar_em.localeCompare(b.pe.revisar_em));
+    const vencidas = espera.filter((y) => y.pe.vencida).length;
+    lado.push(`<section class="painel bloco-curto">
+      <div class="q-linha"><h2 title="${esc(NG.ajuda.pendencia)}">Em espera</h2><a class="muted" href="leads.html?aba=espera">Leads →</a></div>
+      <a class="bc-num" href="leads.html?aba=espera" style="text-decoration:none"><span class="mono">${N(espera.length)}</span><span class="muted">em espera · <span class="${vencidas ? 'bad-txt' : ''}">${N(vencidas)} vencida${vencidas === 1 ? '' : 's'}</span></span></a>
+      ${espera.slice(0, 4).map(({ v, pe: q }) => `<a class="bc-linha" href="#venda=${v.id}"><span>${esc(NG.primeiroNome(v.cliente_nome))}</span><span class="${q.vencida ? 'bad-txt' : 'muted'}">${q.vencida ? '⏰ revisar hoje' : `revisar ${esc(q.diaTxt)}`} · ${esc(q.quemTxt)}${q.revisoes >= 2 ? ` · ⚠️ ${q.revisoes}×` : ''}</span></a>`).join('')}
+      ${espera.length ? '' : '<span class="nota-campo">Nenhuma venda esperando terceiro.</span>'}
+    </section>`);
+    if (veMari) {
+      const lista = jor.lista.filter((j) => j.conversa_id && j.precisa_acao).sort(NG.ordemJornada);
+      blocos.push(`<section class="painel bloco-curto">
+        <div class="q-linha"><h2>Conversas · precisam de ação</h2><a class="muted" href="fila.html">Live →</a></div>
+        <div class="bc-num"><span class="mono ${lista.length ? 'warn-txt' : ''}">${N(lista.length)}</span><span class="muted">conversa${lista.length === 1 ? '' : 's'} esperando o time</span></div>
+        ${lista.slice(0, 4).map((j) => `<a class="bc-linha" href="${j.venda_id ? `#venda=${esc(j.venda_id)}` : `fila.html#conversa=${esc(j.conversa_id)}`}"><span>${esc(NG.primeiroNome(j.nome))}</span><span class="muted">${esc(j.o_que_fazer)}</span></a>`).join('')}
+        ${mari && (mari.semVenda || []).length ? (mari.semVenda.slice(0, 3).map((c) => `<a class="prox bad" href="mari.html?conversa=${esc(c.id)}" title="Dados completos, mas a venda não foi criada (duplicidade ou outro erro) — o backoffice decide">⚠️ Venda não criada · ${esc(c.nome_contato || 'Contato')} · ${esc(NG.quando(c.handoff_em))} ${esc(NG.fmtHora(c.handoff_em))}</a>`).join('')) : ''}
+        ${portal && portal.ok === false && !portal.nunca ? `<span class="prox bad" title="${esc(portal.ultimo_erro || 'sessão vencida')}">Portal PAP sem sessão${portal.sem_sessao_desde ? ` desde ${esc(NG.quando(portal.sem_sessao_desde))} ${esc(NG.fmtHora(portal.sem_sessao_desde))}` : ''} · a Mari fala por cidade</span>` : ''}
+      </section>`);
+    }
+    blocos.push(`<section class="painel bloco-curto">
+      <div class="q-linha"><h2>Cobertura JF (DFV)</h2><a class="muted" href="cobertura.html">Consultar →</a></div>
+      ${base === undefined ? '<span class="nota-campo">Carregando…</span>' : base && base.erro ? `<span class="nota-campo">Resumo indisponível agora (${esc(base.erro)}).</span>` : base ? `<div class="bc-num"><span class="mono">${N(base.hp_livre)}</span><span class="muted">portas livres (HP) · ${NG.fmtNum(Number(base.pct_ocupacao) * 100)} % ocupado</span></div>
+        <span class="nota-campo">Base de ${esc(NG.fmtDiaISO(base.particao))} · consulta por CEP e número na tela Cobertura</span>`
+        : '<span class="nota-campo">Base DFV ainda não carregada.</span>'}
+    </section>`);
+    if (veMari) blocos.unshift('<section class="painel bloco-curto" id="and-card"><span class="nota-campo">Carregando o andamento na Nio…</span></section>');
+    document.getElementById('blocos').innerHTML = blocos.join('');
+    document.getElementById('pn-lado').innerHTML = lado.join('');
+    document.getElementById('pn-resumo').innerHTML = pe.join('');
+    if (alarmes) renderAlarmes();
+    const bc = document.getElementById('copiar-resumo');
+    if (bc) bc.onclick = async () => {
+      try { await navigator.clipboard.writeText(resumo.texto); NG.toast('Resumo copiado ✓', 'ok'); }
+      catch (e) { NG.toast('Não deu para copiar — selecione o texto e copie à mão', 'bad'); }
+    };
+  }
+
+  // Paradas por etapa (onda 2.1): sempre agora, não dependem do mês.
+  function renderParadas() {
+    const grupos = Object.fromEntries(NG.PARADAS.map((p) => [p.id, []]));
+    vendas.forEach((v) => { const p = NG.paradaDe(v, regras); if (p && grupos[p.id]) grupos[p.id].push(p); });
+    document.getElementById('pn-paradas').innerHTML = NG.PARADAS.map((p, i) => {
+      const g = grupos[p.id];
+      const velha = g.reduce((m, y) => (!m || new Date(y.desde) < new Date(m.desde) ? y : m), null);
+      const atras = g.filter((y) => y.atrasada).length;
+      const cls = atras ? 'bad' : g.length ? '' : 'vazia';
+      const prazo = g[0] && g[0].prazo ? ` · prazo ${g[0].prazo}` : '';
+      return `${i ? '<span class="fm-seta" aria-hidden="true">→</span>' : ''}<a class="fm-etapa ${cls}" href="${['qualificado', 'agendamento'].includes(p.id) ? 'leads.html?etapa=qualificado' : 'operacoes.html'}" title="${esc(p.dica)}">
+        <span class="fm-nome">${esc(p.nome)}</span>
+        <span class="fm-n mono">${N(g.length)}</span>
+        <span class="fm-velha">${velha ? `mais antiga há ${esc(NG.haQuanto(velha.desde))}` : '—'}</span>
+        ${atras ? `<span class="fm-atraso">${N(atras)} fora do prazo${esc(prazo)}</span>` : ''}
+      </a>`;
+    }).join('');
+  }
+  // Escada (etapa 4b): quantos leads do mês chegaram até cada degrau — a mesma conta da Leads e do Funil de vendas.
+  function renderEscada(p) {
+    const el = document.getElementById('funil-mes');
+    const et = leadCfg.filter((y) => y.tipo === 'etapa');
+    if (!leads || !et.length) { el.innerHTML = ''; return; }
+    const Rl = leads.filter((l) => l.destino !== 'teste_duplicada' && NG.noPeriodo(l.criado_em, p));
+    const topo = Rl.length || 1;
+    const ns = et.map((e) => Rl.filter((l) => l.etapa_ordem >= e.ordem).length);
+    const itens = et.map((e, i) => {
+      const n = ns[i];
+      const and = Rl.filter((l) => l.etapa === e.codigo && l.destino === 'em_andamento').length;
+      const venda = e.codigo === 'instalacao';
+      return `${i ? `<span class="fu-seta${venda ? ' corte' : ''}" aria-hidden="true">${venda ? '‖' : '→'}</span>` : ''}
+        <a class="fu-etapa${venda ? ' venda' : ''}${n ? '' : ' vazia'}" href="leads.html?aba=todos&amp;etapa=${esc(e.codigo)}" title="${esc(`${e.ajuda || ''} Clique: abre a lista na tela Leads.`)}" style="text-decoration:none;color:inherit">
+          <span class="fu-nome">${esc(e.nome)}</span><span class="fu-n mono">${N(n)}</span>
+          <span class="fu-pct">${i ? `${ns[i - 1] ? Math.round((n / ns[i - 1]) * 100) : 0}% da anterior` : `${Math.round((n / topo) * 100)}%`}${and ? ` · ${N(and)} em andamento` : ''}</span></a>`;
+    }).join('');
+    el.innerHTML = `<div class="fu-cab"><b>Escada · ${esc(rotuloMes())}</b> ${NG.dicaTxt(NG.ajuda.painel_escada)}<span>chegaram até cada degrau (leads que entraram no mês) · <b>venda = OS aberta</b> (a partir do degrau OS aberta)</span><a class="muted" href="leads.html?funil=1">Funil de vendas →</a></div>
+      <div class="fu-etapas">${itens}</div>`;
+  }
+
+  // ===== partes que vieram do Placar (só admin/backoffice) =====
+  function renderTime() {
+    if (!time) return;
+    pintarHoje();
+    pintarNumerosMes();
+    pintarQuebras();
+  }
+  function pintarHoje() {
+    const agora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', timeZone: NG.TZ }).replace(/\D/g, '');
+    const sem = new Date(`${hoje}T12:00:00-03:00`).toLocaleDateString('pt-BR', { weekday: 'long', timeZone: NG.TZ });
+    document.getElementById('t-hoje').innerHTML = `Hoje <em>· ${esc(sem)}, ${esc(NG.fmtDiaISO(hoje).slice(0, 5))} · até as ${Number(agora)}h</em>`;
+    const doDia = (dia) => (conv || []).find((c) => c.dia === dia) || {};
+    const nConv = (dia) => (conv ? doDia(dia).conversas || 0 : null);
+    const nQual = (dia) => (conv ? doDia(dia).qualificadas || 0 : null);
+    const nVen = (dia) => vendas.filter((v) => v.vendido_em && diaDe(v.vendido_em) === dia).length;
+    const aberta = (v) => v.nio_os && !['instalada', 'cancelada'].includes(st(v));
+    const nInst = (dia) => vendas.filter((v) => (aberta(v) && V.diaInstalacao(v, os[v.id]) === dia) || (v.instalado_em && diaDe(v.instalado_em) === dia)).length;
+    const ad = (dia) => ads.find((r) => r.dia === dia) || null;
+    const aH = ad(hoje), aO = ad(ontem);
+    const v = (y) => (y == null ? (completo ? '—' : '…') : N(y));
+    const cx = (rot, val, nota, dica) => `<div class="pc-cel"${dica ? ` title="${esc(dica)}"` : ''}><span>${esc(rot)}</span><b>${esc(val)}</b><small>${esc(nota)}</small></div>`;
+    document.getElementById('pc-hoje').innerHTML = [
+      cx('Conversas novas', v(nConv(hoje)), `ontem: ${v(nConv(ontem))} no dia todo`, 'Conversas que a Mari recebeu hoje, de qualquer origem.'),
+      cx('Qualificadas', v(nQual(hoje)), `ontem: ${v(nQual(ontem))}`, 'A Mari passou ao time com os dados completos.'),
+      cx('Vendas', N(nVen(hoje)), `ontem: ${N(nVen(ontem))}`, 'Vendas ativadas hoje no portal da Nio (vendido_em), de qualquer origem.'),
+      cx('Instalações de hoje', N(nInst(hoje)), `amanhã: ${pl(nInst(amanha), 'agendada', 'agendadas')}`, 'Instalações marcadas para hoje, feitas ou não.'),
+      cx('Gasto em anúncio', aH ? R(aH.gasto) : completo ? '—' : '…', aH && Number(aH.conversas_meta) > 0 ? `${R(Math.round((aH.gasto / aH.conversas_meta) * 100) / 100)} por conversa · ontem ${aO ? R(aO.gasto) : '—'}` : `ontem: ${aO ? R(aO.gasto) : '—'}`, 'Gasto de hoje no Meta Ads, lido a cada 15 min.'),
+    ].join('');
+  }
+  function pintarNumerosMes() {
+    const atual = mes === mesAtual;
+    const vm = vendas.filter((v) => vendaDoMes(v, mes));
+    const meta = atual && ritmo && ritmo.meta ? Number(ritmo.meta) : metaDoMes(mes);
+    const it = [];
+    const cel = (rot, val, nota, dica) => `<div class="pc-cel menor" title="${esc(dica)}"><span>${esc(rot)}</span><b>${val}</b><small>${nota}</small></div>`;
+    const gastoMes = ads.filter((r) => r.dia.slice(0, 7) === mes).reduce((s, r) => s + Number(r.gasto || 0), 0);
+    const vAds = vm.filter((v) => v.origem === 'meta_ads').length;
+    it.push(cel('Custo por venda de anúncio', !completo ? '…' : vAds ? esc(R(Math.round(gastoMes / vAds))) : '—', `${completo ? esc(R(gastoMes)) : '…'} gastos · ${pl(vAds, 'venda de anúncio', 'vendas de anúncio')}`, 'Gasto do mês em anúncio dividido pelas vendas do mês que vieram de anúncio.'));
+    if (conv) {
+      const doMesC = conv.filter((c) => String(c.dia).slice(0, 7) === mes);
+      const cM = doMesC.reduce((s, c) => s + (c.conversas || 0), 0);
+      const qM = doMesC.reduce((s, c) => s + (c.qualificadas || 0), 0);
+      it.push(cel('Conversas › qualificadas › vendas', `${N(cM)} › ${N(qM)} › ${N(vm.length)}`, `${pct(vm.length, cM)} das conversas viram venda`, 'Conversas novas no mês › qualificadas no mês › vendas do mês. O percentual é sobre as conversas.'));
+    } else it.push(cel('Conversas › qualificadas › vendas', completo ? '—' : '…', '&nbsp;', 'Conversas novas no mês › qualificadas no mês › vendas do mês.'));
+    const ant = mesAnterior(mes);
+    const corte = atual ? `${ant}-${String(Math.min(Number(hoje.slice(8, 10)), diasNoMes(ant))).padStart(2, '0')}` : `${ant}-31`;
+    const vAnt = vendas.filter((v) => vendaDoMes(v, ant) && diaDe(v.vendido_em) <= corte).length;
+    const iAnt = vendas.filter((v) => instDoMes(v, ant) && diaDe(v.instalado_em) <= corte).length;
+    it.push(cel(atual ? `${nomeMes(ant)}, até o dia ${Number(corte.slice(8))}` : `${nomeMes(ant)} inteiro`, esc(pl(vAnt, 'venda', 'vendas')), esc(pl(iAnt, 'instalada', 'instaladas')), atual ? `Até o dia ${Number(corte.slice(8))} de ${nomeMes(ant)}, para comparar com hoje.` : `${nomeMes(ant)} inteiro.`));
+    document.getElementById('pc-mes').innerHTML = it.join('');
+    curva = { vm, meta, atual };
+    desenharCurva();
+  }
+  function pintarQuebras() {
+    const atual = mes === mesAtual;
+    const vm = vendas.filter((v) => vendaDoMes(v, mes));
+    const quebra = (titulo, chave, link) => {
+      const g = new Map();
+      vm.forEach((v) => {
+        const [k, nome] = chave(v);
+        const y = g.get(k) || { k, nome, n: 0, inst: 0, com: 0 };
+        y.n += 1; if (V.instalada(v)) y.inst += 1; y.com += comissao(v).valor || 0;
+        g.set(k, y);
+      });
+      const linhas = [...g.values()].sort((a, b) => b.n - a.n || b.com - a.com || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+      const mx = Math.max(1, ...linhas.map((l) => l.n));
+      return `<section class="pc-q"><h3>${esc(titulo)}</h3>${linhas.length ? `<ul>${linhas.map((l) => {
+        const href = atual && link ? link(l) : null;
+        return `<li>${href ? `<a class="nome" href="${esc(href)}" title="Abrir a tela Vendas com este filtro">${esc(l.nome)}</a>` : `<span class="nome" title="${esc(l.nome)}">${esc(l.nome)}</span>`}<span class="n">${N(l.n)}</span>
+          <div class="bar"><i style="width:${Math.round((l.n / mx) * 100)}%"></i></div>
+          <small>${pl(l.inst, 'instalada', 'instaladas')} · ${esc(R(l.com))}</small></li>`;
+      }).join('')}</ul>` : '<div class="vazio">Nenhuma venda no mês.</div>'}</section>`;
+    };
+    document.getElementById('t-onde').innerHTML = `De onde vêm as vendas <em>· ${pl(vm.length, 'venda', 'vendas')} em ${esc(nomeMes(mes))} · instaladas e comissão embaixo de cada linha (a origem está no cartão Venda bruta)</em>`;
+    const FORMA = { cartao: 'Cartão', boleto: 'Boleto', dacc: 'Débito em conta' };
+    document.getElementById('pc-quebras').innerHTML = [
+      quebra('Por vendedor', (v) => [v.vendedor_id || '', v.vendedor_nome || 'Sem vendedor (Mari)'], (l) => (l.k ? `vendas.html?vendedor=${encodeURIComponent(l.k)}` : null)),
+      quebra('Por plano', (v) => [v.plano_id || '', nomeCurto[v.plano_id] || v.plano_nome || 'Sem plano']),
+      quebra('Por forma de pagamento', (v) => [v.forma_pagamento || '', FORMA[v.forma_pagamento] || v.forma_pagamento || 'Não informada']),
+      quebra('Por cidade', (v) => [v.cidade || '', v.cidade || 'Sem cidade'], (l) => (l.k ? `vendas.html?q=${encodeURIComponent(l.k)}` : null)),
+    ].join('');
+    document.getElementById('pc-pe').textContent = `Venda = ativada no portal da Nio (vendido_em), de qualquer origem; receita = instalada (regra 23).${atual ? ' Clicar num vendedor ou numa cidade abre a tela Vendas já filtrada.' : ''}`;
+  }
+
+  // a curva: vendas (vendido_em) e instaladas acumuladas, dia a dia, contra a reta da meta
+  let curva = null;
+  function desenharCurva() {
+    if (!curva) return;
+    const { vm, meta, atual } = curva;
+    const svg = document.getElementById('pc-svg'), dica = document.getElementById('pc-dica');
+    const W = Math.max(320, Math.round(svg.getBoundingClientRect().width || 600)), H = 220;
+    const m = { t: 16, r: 104, b: 24, l: 30 };
+    const n = diasNoMes(mes), ate = atual ? Number(hoje.slice(8, 10)) : n;
+    const vd = Array.from({ length: n }, () => 0), id = Array.from({ length: n }, () => 0);
+    vm.forEach((v) => { vd[Number(diaDe(v.vendido_em).slice(8, 10)) - 1] += 1; });
+    vendas.forEach((v) => { if (instDoMes(v, mes)) id[Number(diaDe(v.instalado_em).slice(8, 10)) - 1] += 1; });
+    const cv = [0], ci = [0];
+    for (let i = 0; i < ate; i += 1) { cv.push(cv[i] + vd[i]); ci.push(ci[i] + id[i]); }
+    const topo = Math.max(meta || 0, cv[ate], ci[ate], 4);
+    const passo = topo <= 8 ? 2 : topo <= 20 ? 5 : topo <= 50 ? 10 : topo <= 120 ? 25 : 50;
+    const ymax = Math.ceil(topo / passo) * passo;
+    const x = (dia) => m.l + (dia / n) * (W - m.l - m.r);
+    const y = (q) => m.t + (1 - q / ymax) * (H - m.t - m.b);
+    const pts = (arr) => arr.map((q, i) => `${x(i).toFixed(1)},${y(q).toFixed(1)}`).join(' ');
+    let g = '';
+    for (let q = 0; q <= ymax; q += passo) g += `<line x1="${m.l}" x2="${x(n)}" y1="${y(q)}" y2="${y(q)}" stroke="var(--border)" stroke-width="1"${q ? ' stroke-dasharray="2 4"' : ''}/><text x="${m.l - 8}" y="${y(q) + 4}" text-anchor="end">${q}</text>`;
+    for (let dia = 1; dia <= n; dia += 1) if ((dia === 1 || dia % 5 === 0) && !(atual && Math.abs(x(dia) - x(ate)) < 30)) g += `<text x="${x(dia)}" y="${H - 6}" text-anchor="middle">${dia}</text>`;
+    if (atual) g += `<line x1="${x(ate)}" x2="${x(ate)}" y1="${m.t}" y2="${y(0)}" stroke="var(--border-strong)" stroke-width="1"/><text class="forte" x="${x(ate)}" y="${H - 6}" text-anchor="middle">hoje</text>`;
+    if (meta) g += `<line x1="${x(0)}" y1="${y(0)}" x2="${x(n)}" y2="${y(meta)}" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round" opacity=".7"/><text x="${x(n) + 8}" y="${y(meta) + 4}">meta ${N(meta)}</text>`;
+    g += `<polygon points="${x(0)},${y(0)} ${pts(cv)} ${x(ate)},${y(0)}" fill="var(--db-venda)" opacity=".10"/>`;
+    g += `<polyline points="${pts(cv)}" fill="none" stroke="var(--db-venda)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    g += `<polyline points="${pts(ci)}" fill="none" stroke="var(--db-inst)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    let yv = y(cv[ate]), yi = y(ci[ate]);
+    if (Math.abs(yv - yi) < 15) { const meio = (yv + yi) / 2, cima = cv[ate] >= ci[ate]; yv = meio + (cima ? -8 : 8); yi = meio + (cima ? 8 : -8); }
+    const ponta = (q, yy, cor, txt) => `<circle cx="${x(ate)}" cy="${y(q)}" r="4.5" fill="${cor}" stroke="var(--surface)" stroke-width="2"/><text class="forte" x="${x(ate) + 10}" y="${yy + 4}">${txt}</text>`;
+    g += ponta(cv[ate], yv, 'var(--db-venda)', pl(cv[ate], 'venda', 'vendas'));
+    g += ponta(ci[ate], yi, 'var(--db-inst)', pl(ci[ate], 'instalada', 'instaladas'));
+    g += `<line id="pc-mira" y1="${m.t}" y2="${y(0)}" stroke="var(--text)" stroke-width="1" opacity=".5" visibility="hidden"/><rect id="pc-alvo" x="${m.l}" y="${m.t}" width="${x(n) - m.l}" height="${y(0) - m.t}" fill="transparent"/>`;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('aria-label', `${nomeMes(mes)}: ${pl(cv[ate], 'venda', 'vendas')} e ${pl(ci[ate], 'instalada', 'instaladas')}${atual ? ' até hoje' : ''}${meta ? `, contra a meta de ${N(meta)} instaladas` : ''}.`);
+    svg.innerHTML = g;
+    document.getElementById('pc-leg-meta').hidden = !meta;
+    document.getElementById('t-graf').textContent = atual ? 'O mês até aqui' : `Como foi ${nomeMes(mes)}`;
+    const mira = svg.querySelector('#pc-mira'), alvo = svg.querySelector('#pc-alvo');
+    const some = () => { dica.hidden = true; mira.setAttribute('visibility', 'hidden'); };
+    alvo.addEventListener('mousemove', (e) => {
+      const r = svg.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * W;
+      const dia = Math.max(1, Math.min(ate, Math.ceil(((px - m.l) / (x(n) - m.l)) * n)));
+      mira.setAttribute('x1', x(dia)); mira.setAttribute('x2', x(dia)); mira.setAttribute('visibility', 'visible');
+      dica.innerHTML = `<strong>${String(dia).padStart(2, '0')}/${mes.slice(5, 7)}${vd[dia - 1] || id[dia - 1] ? ` · no dia: ${[vd[dia - 1] ? pl(vd[dia - 1], 'venda', 'vendas') : '', id[dia - 1] ? pl(id[dia - 1], 'instalada', 'instaladas') : ''].filter(Boolean).join(' e ')}` : ''}</strong>
+        <div><i style="background:var(--db-venda)"></i>Vendas até o dia: <b>${N(cv[dia])}</b></div>
+        <div><i style="background:var(--db-inst)"></i>Instaladas até o dia: <b>${N(ci[dia])}</b></div>
+        ${meta ? `<div class="muted">No caminho da meta: <b>${N(Math.round((meta * dia) / n))}</b></div>` : ''}`;
+      dica.hidden = false;
+      const caixa = svg.parentElement.getBoundingClientRect();
+      const esq = r.left - caixa.left + (x(dia) / W) * r.width;
+      dica.style.top = `${r.top - caixa.top + 8}px`;
+      dica.style.left = esq + 190 > caixa.width ? `${esq - dica.offsetWidth - 12}px` : `${esq + 12}px`;
+    });
+    alvo.addEventListener('mouseleave', some);
+  }
+  let rz = null;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(desenharCurva, 120); });
+
+  // ===== extras do Painel (só admin/backoffice), sem mudança de regra =====
+  async function carregarOportunidades() {
+    const el = document.getElementById('op-linha');
+    if (NG.aCada('op_atualizar', 5 * 60000)) await NG.sb.rpc('oportunidades_atualizar');
+    const { data, error } = await NG.sb.rpc('oportunidades_resumo', { p_dias: 7 });
+    if (error || !data) { el.hidden = true; return; }
+    const h = data.hoje || {}, p = data.periodo || {}, k = data.controle || {};
+    el.innerHTML = `<b>🔥 Oportunidades hoje:</b> ${N(h.mostradas)} mostradas · ${N(h.enviadas)} enviadas · ${N(h.responderam)} responderam · ${N(h.qualificaram)} qualificaram · ${N(h.pedidos)} pedidos <span class="apagado">· ver no Live →</span>`;
+    el.title = `Últimos ${p.dias || 7} dias: ${N(p.mostradas)} mostradas · ${N(p.enviadas)} enviadas · ${N(p.dispensadas)} dispensadas · ${N(p.responderam)} responderam em 24 h · ${N(p.qualificaram)} qualificaram · ${N(p.pedidos)} pedidos.\nControle (mostradas sem mensagem do time): ${N(k.sem_mensagem)}, das quais ${N(k.responderam)} responderam em 24 h mesmo assim.`;
+    el.hidden = false;
+  }
+  async function carregarCanais() {
+    const el = document.getElementById('canais-7d');
+    const { data, error } = await NG.sb.from('v_canais_7d').select('*');
+    if (error || !data) { el.hidden = true; return; }
+    const linhas = data.filter((k) => k.ativo || k.conversas || k.vendas || k.gasto || k.status === 'fora_do_ar');
+    if (!linhas.length) { el.hidden = true; return; }
+    const Rm = (y) => (y == null ? '—' : NG.fmtMoeda(Number(y)));
+    const mexeu = (k) => k.aba || Number(k.conversas) || Number(k.qualificados) || Number(k.vendas) || Number(k.instaladas) || Number(k.gasto) || Number(k.comissao_prevista);
+    const comMov = linhas.filter(mexeu), semMov = linhas.filter((k) => !mexeu(k));
+    const tot = linhas.reduce((s, k) => ({ c: s.c + (k.conversas || 0), v: s.v + (k.vendas || 0), i: s.i + (k.instaladas || 0), g: s.g + Number(k.gasto || 0) }), { c: 0, v: 0, i: 0, g: 0 });
+    const desc = linhas.find((k) => k.canal === 'desconhecida');
+    const pc = tot.c && desc ? Math.round((desc.conversas / tot.c) * 100) : 0;
+    const custo = (k) => (k.custo_venda_instalada != null ? `${Rm(k.custo_venda_instalada)} <small>/instalada</small>`
+      : k.custo_venda != null ? `${Rm(k.custo_venda)} <small>/venda</small>`
+      : k.custo_conversa != null ? `${Rm(k.custo_conversa)} <small>/conversa</small>` : '—');
+    const ST = { no_ar: ['ok', 'no ar'], sem_entrega: ['warn', 'sem entrega'], fora_do_ar: ['bad', 'fora do ar'], nunca_subiu: ['dim', 'nunca subiu'] };
+    const status = (k) => { const [c, t] = ST[k.status] || ['dim', k.status || '—'];
+      const desde = k.subiu_em ? NG.fmtDiaISO(k.subiu_em).slice(0, 5) : '';
+      const d = k.status === 'sem_entrega' ? 'Ligado, mas sem gasto hoje nem ontem: a campanha pode ter parado sem ninguém perceber.' : k.subiu_em ? `Subiu em ${NG.fmtDiaISO(k.subiu_em)}.` : '';
+      return `<span class="chip ${c}" title="${esc(d)}">${esc(t)}</span>${desde && k.status !== 'nunca_subiu' ? ` <small class="muted">desde ${esc(desde)}</small>` : ''}`; };
+    const retorno = (k) => (k.retorno == null ? '<span class="muted" title="Sem gasto no período: retorno indefinido.">—</span>'
+      : `<b class="${Number(k.retorno) >= 1 ? 'ok' : Number(k.retorno) > 0 ? '' : 'bad'}" title="Comissão prevista ÷ gasto: cada R$ 1 gasto voltou R$ ${esc(NG.fmtNum(Number(k.retorno)))} de comissão prevista.">${esc(NG.fmtNum(Number(k.retorno)))}×</b>`);
+    const nome = (k) => (k.aba ? `<a href="metaads.html#${encodeURIComponent(k.aba)}" title="Abre a aba ${esc(k.nome)} da tela Canais: por que este canal está assim.">${esc(k.nome)}</a>`
+      : `<a href="leads.html?aba=todos&amp;origem=${encodeURIComponent(k.canal)}">${esc(k.nome)}</a>`);
+    el.innerHTML = `<div class="q-linha"><h2 id="t-canais">Canais · 7 dias</h2><small>${N(tot.c)} conversas · ${N(tot.v)} vendas · ${N(tot.i)} instaladas · ${Rm(tot.g)} gastos${pc ? ` · <b>${pc}% sem origem</b>` : ''} · <a class="muted" href="configuracoes.html#canais">custos e origens →</a></small></div>
+      <div class="rolagem"><table class="tab"><thead><tr><th>Canal</th><th>Status</th><th class="num">Conversas</th><th class="num">Qualificados</th><th class="num">Vendas</th><th class="num">Instaladas</th><th class="num">Gasto</th><th class="num">Custo por venda</th><th class="num col-media">Comissão prevista</th><th class="num" title="Comissão prevista ÷ gasto. Vazio quando o canal não gastou.">Retorno</th></tr></thead>
+      <tbody>${comMov.map((k) => `<tr><td>${nome(k)}</td><td>${status(k)}</td>
+        <td class="num mono">${N(k.conversas)}</td><td class="num mono">${N(k.qualificados)}</td><td class="num mono">${N(k.vendas)}</td><td class="num mono">${N(k.instaladas)}</td>
+        <td class="num mono">${k.gasto == null ? '—' : Rm(k.gasto)}</td><td class="num mono">${custo(k)}</td><td class="num mono col-media">${Number(k.comissao_prevista) ? Rm(k.comissao_prevista) : '—'}</td>
+        <td class="num mono">${retorno(k)}</td></tr>`).join('')}</tbody></table></div>
+      ${semMov.length ? `<small class="nota-campo">Sem movimento nos 7 dias: ${semMov.map((k) => `<a class="muted" href="leads.html?aba=todos&amp;origem=${encodeURIComponent(k.canal)}">${esc(k.nome)}</a>${k.status === 'fora_do_ar' ? ' (fora do ar)' : ''}`).join(' · ')}</small>` : ''}`;
+    el.hidden = false;
+  }
+  async function carregarAlarmes() {
+    const ini = new Date(`${hoje}T00:00:00-03:00`).toISOString();
+    const [rf, rw, ran, rcd] = await Promise.all([
+      NG.sb.from('mari_erros').select('conversa_id').eq('no_n8n', 'resposta_fora_niogen').gte('created_at', ini).limit(1000),
+      NG.sb.from('waba_qualidade').select('quality_rating, status, lida_em').order('lida_em', { ascending: false }).limit(1),
+      NG.sb.from('v_andamento_resumo').select('*').maybeSingle(),
+      veMari ? NG.sb.rpc('conferencia_estado') : null,
+    ]);
+    alarmes = {
+      fora: rf.error ? null : (rf.data || []).length,
+      fora_conv: rf.error ? null : new Set((rf.data || []).map((y) => y.conversa_id)).size,
+      waba: rw.error ? null : (rw.data || [])[0] || false,
+      and: ran && !ran.error ? ran.data : null,
+      conf: rcd && !rcd.error ? rcd.data : null,
+    };
+    renderAlarmes();
+  }
+  function renderAlarmes() {
+    const el = document.getElementById('alarmes-op');
+    if (!el || !alarmes) return;
+    const itens = [];
+    if (alarmes.fora) {
+      itens.push(`<div class="faixa amarelo"><b>${N(alarmes.fora)} ${alarmes.fora === 1 ? 'resposta' : 'respostas'} fora do NIOGEN hoje</b>
+        (${N(alarmes.fora_conv)} ${alarmes.fora_conv === 1 ? 'conversa' : 'conversas'}) — o time respondeu direto no Chatwoot. Responda pela ficha (barra Conversa): é ela que faz a venda andar.</div>`);
+    }
+    const w = alarmes.waba;
+    const velha = w && (Date.now() - new Date(w.lida_em)) > 2 * 86400000;
+    if (w === false || velha) {
+      itens.push(`<div class="faixa cinza">Qualidade do número da WABA Nio: ${w ? `última leitura em ${esc(NG.fmtDataHora(w.lida_em))}` : 'ainda sem leitura'} — o n8n <b>waba_qualidade</b> lê às 8h e às 14h.</div>`);
+    } else if (w && w.quality_rating && w.quality_rating !== 'GREEN') {
+      const cor = w.quality_rating === 'RED' ? 'vermelho' : 'amarelo';
+      itens.push(`<div class="faixa ${cor}"><b>Qualidade do número da WABA Nio: ${esc(w.quality_rating)}</b> (lida ${esc(NG.fmtDataHora(w.lida_em))}). Sem teto de contatos, a Meta é quem freia: diminua os toques frios e confira bloqueios e denúncias antes de seguir.</div>`);
+    }
+    const an = alarmes.and;
+    if (an) {
+      const util = new Date().getDay() !== 0;
+      const hP = an.portal_ultima_leitura ? (Date.now() - new Date(an.portal_ultima_leitura)) / 3600000 : null;
+      if (hP == null) itens.push('<div class="faixa cinza">Status do portal PAP: ainda sem leitura — no portal, abra <b>Histórico de Pedidos</b> e use <b>Atualizar status no NIOGEN</b> na extensão (manhã e tarde).</div>');
+      else if (util && hP > 12) itens.push(`<div class="faixa amarelo"><b>Portal: última leitura há ${N(Math.floor(hP))} h</b> — abra o Histórico de Pedidos e use <b>Atualizar status no NIOGEN</b> na extensão.</div>`);
+      if (!an.ged360_ultima_tentativa) itens.push('<div class="faixa cinza">Biometria (GED360): o robô ainda não rodou — fica desligado até a senha do GED360 entrar no n8n.</div>');
+      else if (an.ged360_falhas_seguidas >= 2) itens.push(`<div class="faixa vermelho"><b>GED360 sem leitura desde ${esc(an.ged360_ultima_ok ? NG.fmtDataHora(an.ged360_ultima_ok) : 'sempre')}</b>${an.ged360_ultimo_erro ? ` — ${esc(an.ged360_ultimo_erro)}` : ''}. Até voltar, confira a biometria à mão no GED360.</div>`);
+      if (an.bio_desconhecidos) itens.push(`<div class="faixa amarelo">GED360 trouxe ${N(an.bio_desconhecidos)} resultado(s) de biometria fora do mapa — o NIOGEN guardou e não mexeu na venda. Avise o Claude Code para completar o mapa.</div>`);
+    }
+    const cf = alarmes.conf;
+    if (cf && cf.tem) {
+      const lista = (cf.itens || []).filter((i) => i.nivel !== 'ok');
+      const det = `<details class="conf-det"><summary>${lista.length ? 'ver os pontos' : 'ver o que foi conferido'}</summary><ul>${(lista.length ? lista : cf.itens || []).map((i) =>
+        `<li class="cf-${esc(i.nivel)}"><b>${esc(i.nome)}</b> — ${esc(i.texto)}${i.fazer ? ` <span class="nota-campo">O que fazer: ${esc(i.fazer)}</span>` : ''}</li>`).join('')}</ul></details>`;
+      const quando = `conferida ${cf.hoje ? 'hoje' : 'em ' + esc(NG.fmtData(cf.dia))} às ${esc(new Date(cf.rodada_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }))}`;
+      const seq = `${N(cf.dias_verdes_seguidos)} de ${N(cf.meta_dias)} dias seguidos`;
+      const de_novo = '<button type="button" class="btn btn-sm btn-ghost" data-conf-rodar>Conferir de novo</button>';
+      if (!cf.verde) itens.unshift(`<div class="faixa vermelho"><span><b>A conta não fecha: ${N(cf.falhas)} ${cf.falhas === 1 ? 'ponto' : 'pontos'}</b>${cf.atencoes ? ` e ${N(cf.atencoes)} para olhar` : ''} · ${quando} ${NG.dicaTxt(NG.ajuda.painel_conta)} ${de_novo}</span>${det}</div>`);
+      else itens.push(`<div class="faixa ${cf.atencoes ? 'amarelo' : 'cinza'}"><span><b>A conta fecha</b> · ${seq}${cf.atencoes ? ` · ${N(cf.atencoes)} ${cf.atencoes === 1 ? 'ponto' : 'pontos'} para olhar` : ''} · ${quando}${cf.hoje ? '' : ' — a de hoje ainda não rodou'} ${NG.dicaTxt(NG.ajuda.painel_conta)} ${de_novo}</span>${det}</div>`);
+    } else if (cf) {
+      itens.push(`<div class="faixa cinza"><span>Conferência "a conta fecha": ainda não rodou — roda sozinha todo dia às 7h10. ${NG.dicaTxt(NG.ajuda.painel_conta)} <button type="button" class="btn btn-sm btn-ghost" data-conf-rodar>Conferir agora</button></span></div>`);
+    }
+    el.hidden = !itens.length;
+    el.innerHTML = itens.join('');
+    const bc = el.querySelector('[data-conf-rodar]');
+    if (bc) bc.addEventListener('click', async () => {
+      bc.disabled = true; bc.textContent = 'conferindo…';
+      const { data, error } = await NG.sb.rpc('conferencia_rodar', { p_origem: 'painel' });
+      if (error) { NG.toast(NG.msgErro(error), 'bad'); bc.disabled = false; return; }
+      alarmes.conf = data; renderAlarmes();
+      NG.toast(data.verde ? 'A conta fecha.' : `A conta não fecha: ${data.falhas} ponto(s).`, data.verde ? 'ok' : 'bad');
+    });
+    const card = document.getElementById('and-card');
+    if (card && an) {
+      const lista = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip dim">${esc(k)} <b>${N(n)}</b></span>`).join(' ') || '<span class="nota-campo">nenhum</span>';
+      card.innerHTML = `<div class="q-linha"><h2>Andamento na Nio</h2><a class="muted" href="fila.html">Live →</a></div>
+        <div><span class="nota-campo">Portal PAP (pedidos de Venda):</span> ${lista(an.por_status_portal)}</div>
+        <div><span class="nota-campo">Biometria GED360 (30 dias):</span> ${lista(an.por_resultado_bio)}</div>
+        <span class="nota-campo">Portal lido ${an.portal_ultima_leitura ? esc(NG.fmtDataHora(an.portal_ultima_leitura)) : '—'} · GED360 ${an.ged360_ultima_ok ? esc(NG.fmtDataHora(an.ged360_ultima_ok)) : '—'}${an.casar_pedido ? ` · <b>${N(an.casar_pedido)} pedido(s) para casar</b>` : ''}</span>`;
+    }
+  }
+  const ENCERRA = ['recusa_compra', 'sem_cobertura', 'fora_de_area', 'ja_cliente_nio', 'sem_contato'];
+  async function carregarMari() {
+    const { data, error } = await NG.sb.from('mari_conversas').select('id, telefone, canal, nome_contato, handoff_em, handoff_motivo, status, venda_id')
+      .eq('status', 'handoff_realizado').order('handoff_em', { ascending: true }).limit(500);
+    if (error) return { erro: NG.msgErro(error) };
+    const reais = (data || []).filter((c) => c.canal !== 'teste' && !String(c.telefone || '').startsWith('5500000000'));
+    const semVenda = reais.filter((c) => c.handoff_motivo === 'dados_completos' && !c.venda_id);
+    const esperando = reais.filter((c) => c.handoff_motivo !== 'dados_completos' && !ENCERRA.includes(c.handoff_motivo));
+    if (!esperando.length) return { lista: [], semVenda };
+    const { data: t } = await NG.sb.from('mari_turnos').select('conversa_id, created_at').eq('papel', 'humano').in('conversa_id', esperando.slice(0, 300).map((c) => c.id));
+    const respondeu = new Set((t || []).filter((y) => { const c = esperando.find((z) => z.id === y.conversa_id); return c && new Date(y.created_at) >= new Date(c.handoff_em); }).map((y) => y.conversa_id));
+    return { lista: esperando.filter((c) => !respondeu.has(c.id)), semVenda };
+  }
+
+  fMes.addEventListener('change', () => { mes = fMes.value; renderMes(); renderPainel(); renderTime(); });
+  NGFicha.aoMudar(() => carregar());
+  NG.botaoAtualizar(() => Promise.all([carregar(), carregarExtras()]));
+  await carregar();
+  NGFicha.iniciar();
+  NG.aoVoltarAba(() => carregar());
+})();
+</script>
+</body>
+</html>

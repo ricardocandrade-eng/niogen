@@ -63,7 +63,7 @@
     if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) {
       try { const { data } = await NG.sb.rpc('meu_perfil'); if (['admin', 'backoffice'].includes(data)) return 'conversas.html'; } catch (e) { /* */ }
     }
-    try { const { data } = await NG.sb.rpc('meu_perfil'); return data === 'backoffice' ? 'fila.html' : 'painel.html'; } catch (e) { return 'painel.html'; }
+    try { const { data } = await NG.sb.rpc('meu_perfil'); return data === 'backoffice' ? 'fila.html' : 'dashboard.html'; } catch (e) { return 'dashboard.html'; }
   }
   const msg = document.getElementById('msg');
   const erro = new URLSearchParams(location.search).get('erro');
