@@ -173,5 +173,19 @@ caso('complemento "Selecione" / "Sem complemento" não é lido', tenta(() => T.c
 caso('complemento de verdade é lido', tenta(() => T.complementoLido(' Apto 302 ') === 'Apto 302' && T.complementoLido('Casa B') === 'Casa B' && T.complementoLido('Onix 2') === 'Onix 2'));
 caso('complemento vazio', tenta(() => T.complementoLido('') === '' && T.complementoLido(null) === ''));
 
+// ── 12. 0.13.1 (03/12): o resultado lido do aviso do portal, com o pedido preenchido à mão ──
+const res = (ti, tx, e) => { const r = T.resultadoDoPopup(ti, tx, e); return r ? `${r.qual}:${r.resultado}` : null; };
+caso('viabilidade disponível → viável', res('Viabilidade', 'Endereço disponível para instalação', 2) === 'viabilidade:viavel');
+caso('viabilidade indisponível não é gravada sozinha', res('Viabilidade', 'Endereço indisponível', 2) === null);
+caso('crédito aprovado (todas as formas) → aprovado', res('Resultado da análise de crédito', 'Crédito aprovado Elegível para todas as formas de pagamento', 4) === 'credito:aprovado');
+caso('crédito só cartão → só cartão', res('', 'Crédito aprovado. Elegível somente para cartão', 4) === 'credito:so_cartao');
+caso('crédito negado → negado', res('Resultado da análise de crédito', 'Crédito negado', 4) === 'credito:negado');
+caso('análise pendente → pendente', res('Resultado da análise de crédito', 'Análise pendente. Retorno em até 24h', 3) === 'credito:pendente');
+caso('"Aguarde…" não é crédito pendente', res('', 'Aguarde, carregando', 4) === null);
+caso('antifraude não é gravado sozinho', res('Resultado da análise de crédito', 'Negado - Critérios Antifraude', 4) === null);
+caso('débito na Nio não é gravado sozinho', res('Análise de crédito', 'Negado: CPF/CNPJ com débito na Nio', 4) === null);
+caso('pedido em andamento não vira crédito', res('Pedido encontrado', 'Já existe outro pedido em andamento', 3) === null);
+caso('fora das etapas 2 a 5 não lê', res('', 'Crédito aprovado para todas as formas', 6) === null && res('', 'disponível', 1) === null);
+
 console.log(`\n${falhou ? 'VERMELHO' : 'VERDE'} — ${ok} ok, ${falhou} falharam`);
 process.exit(falhou ? 1 : 0);

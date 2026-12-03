@@ -1,4 +1,6 @@
 /* NIOGEN | extensao/panel.js | 06/11/2026 — Claude Code (prompt 28) · rev. 08/11/2026 (rolagem + conversas da Mari)
+ * rev. 03/12 (0.13.1): viabilidade e crédito gravam sozinhos também com o pedido preenchido à mão (leitura do aviso do portal);
+ *   os botões viram "Corrigir"; sai o cadeado do teste da trava.
  * rev. 03/12 (0.13.0): Etapa 7 = fechamento do pedido numa tela só (plano, forma, OS, data, período — do portal ou da ficha;
  *   um botão grava tudo; a leitura do portal não grava mais pela metade); etapas 1–6 só com o que se digita ou confere.
  * rev. 30/11 (0.12.2 — caso L-82): venda aberta mostra o titular gravado no banco (antes ficava o nome de quem conversa); na lista
@@ -383,6 +385,21 @@
       aviso(`Biometria pendente no portal, mas o NIOGEN não conseguiu ler o GED360: ${e.message}. Use "Consultar no GED360 agora" na ficha.`, 'bad'); desenha();
     }
   }
+  // 0.13.1 (03/12 — Ricardo: "Por que o próprio portal já não diz o resultado?"): o portal mostrou o resultado da viabilidade ou
+  // do crédito com o pedido sendo preenchido à mão → o painel grava na venda aberta, pelo mesmo caminho dos botões (mesmas travas:
+  // com aviso de possível duplicado, o "aprovado" espera a caixa "Conferi"). Com a condução rodando, quem grava é ela.
+  chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (!msg || msg.tipo !== 'portal_resultado_lido' || !sender.tab) return;
+    if (S.tabId != null && sender.tab.id !== S.tabId) return;
+    if (S.cond && S.cond.rodando) return;
+    if (!['admin', 'backoffice'].includes(S.perfil)) return;
+    if (!S.venda || !S.dados || !S.dados.venda_id) return;   // lead sem venda: o resultado segue pelo caminho de hoje
+    if ((S.registro || {})[msg.qual] === msg.resultado) return;
+    const vendaId = S.dados.venda_id;
+    registra(msg.qual, msg.resultado).then((ok) => {
+      if (ok && S.dados && S.dados.venda_id === vendaId) { S.lidoPortal = { ...(S.lidoPortal || {}), [msg.qual]: msg.resultado }; desenha(); }
+    });
+  });
   chrome.runtime.onMessage.addListener((msg, sender) => {
     if (!msg || msg.tipo !== 'historico_progresso' || !S.hist) return;
     S.hist.progresso = [...(S.hist.progresso || []).slice(-11), msg.texto];
@@ -661,7 +678,7 @@
     try { await chrome.storage.session.set({ [k]: { feitas: S.feitas, resultados: S.resultados, registro: S.registro || null, manual: S.etapaManual || null } }); } catch (e) { /* ok */ }
   }
   async function carregaJornada() {
-    S.feitas = {}; S.resultados = {}; S.registro = null; S.osForm = null; S.etapaManual = null; S.todos = false; S.fech = null;
+    S.feitas = {}; S.resultados = {}; S.registro = null; S.osForm = null; S.etapaManual = null; S.todos = false; S.fech = null; S.lidoPortal = null; S.corrige = null;
     const k = chaveJornada(); if (!k) return;
     try {
       const g = (await chrome.storage.session.get(k))[k];
@@ -918,9 +935,7 @@
           + ' Passo a passo: antes de cada botão eu pergunto.' },
         h('b', {}, 'Conduzir'), h('span', { class: 'grow' }),
         h('div', { class: 'seg' }, ['passo', 'direto'].map((m) => h('button', { type: 'button', class: S.modoConduzir === m ? 'on' : '',
-          onclick: () => { S.modoConduzir = m; chrome.storage.local.set({ [CHAVE_MODO]: m }).catch(() => {}); desenha(); } }, m === 'passo' ? 'Passo a passo' : 'Direto'))),
-        h('button', { class: 'btn btn-sm', type: 'button', title: 'Testar a trava (Seguir fora da área, Salvar interesse, Finalizar, Abrir OS)', 'aria-label': 'Testar a trava',
-          disabled: S.ocupado, onclick: testarTravaConducao }, '🔒')),
+          onclick: () => { S.modoConduzir = m; chrome.storage.local.set({ [CHAVE_MODO]: m }).catch(() => {}); desenha(); } }, m === 'passo' ? 'Passo a passo' : 'Direto')))),
       falta.length ? h('div', { class: 'sub bad' }, `Falta: ${falta.join(', ')}.`) : null,
       fim ? h('div', { class: `aviso ${fim.motivo === 'resumo' ? 'ok' : 'bad'}` },
         h('b', {}, `${ROT_MOTIVO[fim.motivo] || fim.motivo}${fim.etapa && fim.motivo !== 'resumo' ? ` · Etapa ${fim.etapa}` : ''}${fim.duracao_s ? ` · ${fim.duracao_s} s` : ''}`),
@@ -1184,15 +1199,20 @@
     };
     const bts = n === 2 ? [B('viabilidade', 'viavel', 'Viável', true), B('viabilidade', 'sem_viabilidade', 'Sem viabilidade'), B('viabilidade', 'nao_encontrado', 'Não encontrado')]
       : [B('credito', 'aprovado', 'Aprovado', true), B('credito', 'so_cartao', 'Só cartão'), B('credito', 'pendente', 'Pendente'), B('credito', 'negado', 'Negado')];
+    // 0.13.1: o resultado vem do portal (condução ou leitura do aviso). Os botões ficam para quando o portal não mostrou, e
+    // recolhidos em "Corrigir" depois de registrado.
+    const qual = n === 2 ? 'viabilidade' : 'credito', nome = n === 2 ? 'Viabilidade' : 'Crédito';
+    const abrir = !feito || !!(S.corrige || {})[n];
     return h('div', { class: 'registro' },
-      h('span', { class: 'sub' }, n === 2 ? 'Viabilidade no NIOGEN:' : 'Crédito no NIOGEN:'),
-      bts.some(Boolean) ? h('div', { class: 'acoes' }, ...bts.filter(Boolean)) : null,
-      fora.length ? h('span', { class: 'sub' }, `Não vale agora: ${fora.join(' · ')}`) : null,
+      feito ? h('span', { class: 'sub ok' }, `✓ ${nome}: ${ROT_REG[feito] || feito}${(S.lidoPortal || {})[qual] === feito ? ' · lido do portal' : ''} `,
+          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { S.corrige = { ...(S.corrige || {}), [n]: !abrir }; desenha(); } }, abrir ? 'Fechar' : 'Corrigir'))
+        : h('span', { class: 'sub' }, `${nome}: gravo sozinho quando o portal mostrar. Se não mostrar, marque:`),
+      abrir && bts.some(Boolean) ? h('div', { class: 'acoes' }, ...bts.filter(Boolean)) : null,
+      abrir && fora.length ? h('span', { class: 'sub' }, `Não vale agora: ${fora.join(' · ')}`) : null,
       n === 3 && (S.selos || []).length ? h('div', { class: 'aviso bad' },
         h('span', {}, `${S.selos.map((x) => ({ duplicado: '⚠️', saida: '↩️', dfv: '🏠', telefone: '📱' })[x.tipo] || '⚠️').join(' ')} ${S.selos.map((x) => x.texto).join(' · ')}`),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!S.conferiRecompra, onchange: (ev) => { S.conferiRecompra = ev.target.checked; desenha(); } }),
-          ' Conferi: não é cliente nem endereço Nio (recompra = multa R$ 500; já Nio = estorno 100 %)')) : null,
-      feito ? h('span', { class: 'sub ok' }, `✓ registrado: ${ROT_REG[feito] || feito}`) : null);
+          ' Conferi: não é cliente nem endereço Nio (recompra = multa R$ 500; já Nio = estorno 100 %)')) : null);
   }
 
   // 0.13.0 (03/12 — Ricardo: "a extensão, no final do pedido, abrir todos os campos numa aba única para concluir o pedido e gravar:

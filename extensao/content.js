@@ -915,6 +915,23 @@
     try { chrome.runtime.sendMessage({ tipo: 'portal_os_lida', os, dia: OSL.dia, periodo: OSL.periodo, forma: T.formaNaOS(OSL.forma, LIDO.forma), texto: T.redigir(pp.texto).slice(0, 200) }, () => void chrome.runtime.lastError); } catch (e) { /* painel fechado */ }
   }
 
+  // ------------------------------------------------------------------ 0.13.1 (03/12): resultado da viabilidade e do crédito na tela
+  // Ricardo, 03/12: "os botões de viabilidade e crédito? Eu preciso apertar? Por que o próprio portal já não diz o resultado?" —
+  // só a condução lia o aviso do portal; com o pedido preenchido à mão, o resultado ficava para os botões do painel. SÓ LÊ o
+  // texto do aviso que o portal abriu — nenhum clique, nada na rede. Uma vez por aviso; com a condução rodando, quem grava é ela.
+  const RES = { ultimo: '' };
+  function checarResultado(etapa) {
+    if (C.ativo) return;
+    const pp = popupAtual();
+    if (!pp) { RES.ultimo = ''; return; }
+    const lido = T.resultadoDoPopup(pp.titulo, pp.texto, etapa);
+    if (!lido) return;
+    const chave = `${lido.qual}:${lido.resultado}:${String(pp.texto || '').slice(0, 80)}`;
+    if (chave === RES.ultimo) return;
+    RES.ultimo = chave;
+    try { chrome.runtime.sendMessage({ tipo: 'portal_resultado_lido', qual: lido.qual, resultado: lido.resultado }, () => void chrome.runtime.lastError); } catch (e) { /* painel fechado */ }
+  }
+
   // ------------------------------------------------------------------ 0.12.3 (01/12): biometria pendente na tela → NIOGEN avisa o cliente
   // Ricardo, 01/12 (L-641): "o sistema poderia enviar a mensagem da biometria automaticamente pra ela quando chega a essa tela
   // (...) Pra mensagem ser enviada, eu tenho que voltar na ficha e clicar em Consultar GED360 agora". O bloco "Análise de
@@ -976,6 +993,7 @@
     const estado = { tipo: 'estado', etapa: detectarEtapa(), avisos: detectarAvisos(), historico: naHistorico() };
     try { checarOS(estado.etapa); } catch (e) { /* só leitura */ }
     try { checarBio(); } catch (e) { /* só leitura */ }
+    try { checarResultado(estado.etapa); } catch (e) { /* só leitura */ }
     lerCampos(false);
     const chave = JSON.stringify([estado.etapa, estado.avisos.map((a) => a.codigo), estado.historico]);
     if (!forca && chave === ultimo) return;

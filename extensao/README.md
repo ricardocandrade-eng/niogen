@@ -11,6 +11,21 @@ a biometria e o pagamento são da pessoa. Prompt 28 · regra 5 do `CLAUDE.md` (r
 4. Abra `https://pap.niointernet.com.br/administrativo/…` logado no portal e clique no ícone **N** da extensão (painel lateral).
 5. Atualizar = `git pull` + recarregar a extensão em `chrome://extensions` + F5 no portal.
 
+## 0.13.1 (03/12/2026) — viabilidade e crédito gravam sozinhos também à mão
+
+Ricardo: "os botões de viabilidade e crédito? Eu preciso apertar? Por que o próprio portal já não diz o resultado?"
+
+- Só a **condução** lia o aviso do portal e gravava o resultado. Com o pedido preenchido à mão, ficava para os botões do painel.
+  Agora o `content.js` lê o aviso também fora da condução (só leitura do texto; nenhum clique) e o painel grava na venda aberta,
+  pelo mesmo caminho dos botões (`backoffice_momento`, mesmas travas).
+- **O que é gravado sozinho:** viabilidade **disponível** → viável; crédito aprovado, só cartão, negado e pendente (os dois últimos
+  só quando o aviso fala de crédito ou análise — um "Aguarde…" não é pendente).
+- **O que continua com o humano:** indisponível / endereço não encontrado, antifraude e débito na Nio (como na condução), e o
+  "aprovado" quando há aviso de possível duplicado (espera a caixa "Conferi").
+- Os botões ficam para quando o portal não mostrar, e recolhidos em **Corrigir** depois de registrado. Lead sem venda: como antes.
+- Sai o cadeado (teste da trava da condução) do bloco Conduzir. "Todos os dados" continua.
+- `testar_travas.mjs`: 153 casos (11 novos, `resultadoDoPopup`).
+
 ## 0.13.0 (03/12/2026) — fechamento do pedido numa tela só e etapas mais enxutas
 
 Ricardo: "a extensão, no final do pedido, abrir todos os campos numa aba única para concluir o pedido e gravar (…) Assim não preciso

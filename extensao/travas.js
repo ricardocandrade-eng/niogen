@@ -83,6 +83,23 @@
     if (/nascimento|nome da mae/.test(t)) return 'dados_pessoais';
     return 'nao_classificado';
   }
+  // 0.13.1 (03/12 — Ricardo: "Por que o próprio portal já não diz o resultado?"): o resultado que o aviso do portal traz, para
+  // gravar no NIOGEN mesmo quando o pedido é preenchido à mão (antes só a condução lia). Conservador de propósito:
+  //  · viabilidade: só o "disponível" (o mesmo teste da condução); indisponível/não encontrado ficam com o humano;
+  //  · crédito: aprovado e só cartão pelo texto "Crédito aprovado…"; negado e pendente só se o aviso falar de crédito/análise
+  //    (um "Aguarde…" qualquer não é pendente); antifraude e débito na Nio nunca são gravados sozinhos (como na condução).
+  function resultadoDoPopup(titulo, texto, etapa) {
+    const t = norm(`${titulo || ''} ${texto || ''}`);
+    if (etapa === 2) return /disponi/.test(t) && !/indisponi/.test(t) ? { qual: 'viabilidade', resultado: 'viavel' } : null;
+    if (!(etapa >= 3 && etapa <= 5)) return null;
+    const cls = classificarPopup(titulo, texto, etapa);
+    if (cls === 'aprovado_cartao') return { qual: 'credito', resultado: 'so_cartao' };
+    if (/^aprovado/.test(cls)) return { qual: 'credito', resultado: 'aprovado' };
+    if (!/credito|analise/.test(t)) return null;
+    if (cls === 'negado') return { qual: 'credito', resultado: 'negado' };
+    if (cls === 'pendente') return { qual: 'credito', resultado: 'pendente' };
+    return null;
+  }
   // motivo de parada (evento portal_extensao_conduzido) para cada classe de popup
   const MOTIVO_POPUP = { pedido_em_andamento: 'recompra', pedido_endereco: 'recompra', negado: 'credito', pendente: 'credito', negado_antifraude: 'credito', negado_debito: 'credito', contato_repetido: 'popup',
     email_invalido: 'popup', fora_da_area: 'popup', dados_pessoais: 'popup', nao_classificado: 'popup', receita_retry: 'popup' };
@@ -294,6 +311,6 @@
 
   raiz.NIOGEN_TRAVAS = { norm, textoBotao, LISTA_NEGRA, BOTOES, POPUP, naListaNegra, popupSeguro, conferirClique, classificarPopup, MOTIVO_POPUP,
     temNumero, escolherOpcao, alvoComplemento, alvoEndereco, formaDaVenda, lerOferta, casarOferta, megas, preco,
-    regrasRede, idsRegras, redeBloqueada, redigir, so, creditoPelasFormas, lerOS, periodoDoTexto, diaDoCalendario, FORMA_RADIO, formaNaOS,
+    regrasRede, idsRegras, redeBloqueada, redigir, so, creditoPelasFormas, resultadoDoPopup, lerOS, periodoDoTexto, diaDoCalendario, FORMA_RADIO, formaNaOS,
     campoDeTexto, complementoLido };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
