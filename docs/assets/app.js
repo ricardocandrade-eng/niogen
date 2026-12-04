@@ -2139,6 +2139,21 @@
     if (aoChegar) p.avisar.add(aoChegar);
     return undefined;
   }
+  // Nome do cliente na venda, para as telas cuja linha só traz o nome da conversa (Conversas, Mari) — 04/12, Ricardo: "Faz a
+  // Conversas buscar pelo nome da venda também". Lido uma vez, só na 1ª busca por texto (a abertura da tela não muda).
+  let nomesVendaMapa = null, nomesVendaP = null;
+  function nomesVenda(aoChegar) {
+    if (nomesVendaMapa) return nomesVendaMapa;
+    if (!nomesVendaP) {
+      const p = Promise.resolve(sb.from('vendas').select('id, cliente_nome').not('cliente_nome', 'is', null).limit(5000))
+        .then((r) => { if (r.error) throw r.error; nomesVendaMapa = Object.fromEntries((r.data || []).map((v) => [v.id, v.cliente_nome])); });
+      p.avisar = new Set();
+      p.then(() => p.avisar.forEach((fn) => fn()), () => { nomesVendaP = null; });
+      nomesVendaP = p;
+    }
+    if (aoChegar) nomesVendaP.avisar.add(aoChegar);
+    return null;
+  }
   // texto → a busca preparada (null = vazia). aoChegar: re-render da tela quando o lead pedido pelo número chegar do banco.
   function busca(texto, aoChegar) {
     const t = String(texto || '').trim();
@@ -2218,7 +2233,7 @@
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n
-    busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD,   // 04/12: uma regra de busca para todas as telas
+    busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD, nomesVenda,   // 04/12: uma regra de busca para todas as telas
     moverStatus,   // arrastar no Quadro (modais); na ficha, os mesmos campos em formulário dentro dela
     carregarUsuarios, preencherSelect,
     tplCadencia, renderTpl, nomeCadencia, cadEnviados, cadBolinhas,   // prompt 28: bolinhas da cadência

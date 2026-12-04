@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-busca"></script>
+<script src="assets/app.js?v=041226-busca2"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -448,6 +448,7 @@
     // 04/12: a regra única de busca (NG.busca). Com busca, a encerrada fora do período aparece. Antes, aqui, a variável
     // dos dígitos da busca se chamava qd e escondia o mapa qd do quadro: o filtro "Vez" dava sempre lista vazia.
     const b = NG.busca(fBusca.value, render);
+    const nv = b && b.palavras ? NG.nomesVenda(render) : null;   // 04/12: o nome do cliente na venda também (chega na 1ª busca)
     return convs.filter((c) =>
       (fTestes.checked || !(ehTeste(c) || (qd[c.id] && qd[c.id].teste))) &&
       // 0072: o período só filtra conversa ENCERRADA — as abertas aparecem sempre (o Quadro é o que está em andamento)
@@ -455,7 +456,7 @@
       (!fCidade.value || c.cidade === fCidade.value) &&
       (!fVez.value || (qd[c.id] && qd[c.id].vez === fVez.value)) &&
       (!fOrigem.value || c.origem === fOrigem.value) &&
-      NG.buscaCasa(b, { conversa: c.id, venda: c.venda_id, textos: [nomeDe(c), c.nome_contato, bairroDe(c), c.cidade], digitos: [c.telefone, c.cep] }));
+      NG.buscaCasa(b, { conversa: c.id, venda: c.venda_id, textos: [nomeDe(c), c.nome_contato, bairroDe(c), c.cidade, nv && c.venda_id ? nv[c.venda_id] : null], digitos: [c.telefone, c.cep] }));
   }
   // ------------------------------------------------------------------ Quadro / termômetro (0072)
   // Tudo o que é regra vem da v_mari_quadro (coluna, vez, estado dos itens, travas, pronto_handoff); aqui só o desenho.
