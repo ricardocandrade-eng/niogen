@@ -346,7 +346,9 @@
     const casa = (c) => NG.buscaCasa(b, { conversa: c.id, venda: c.venda_id, textos: [c.nome, c.cidade, nv && c.venda_id ? nv[c.venda_id] : null], digitos: [c.telefone] });
     const porBusca = lista.filter(casa);
     const naAbaSemBusca = q ? () => true : (ABAS.find((a) => a[0] === aba) || ABAS[3])[2];
-    const base = porBusca.filter((c) => passa(c));
+    // 04/12: com busca, o "Esconder disparos" (ligado por padrão) não esconde — a L-656 sumia buscando pelo nome. Os filtros
+    // que a pessoa escolheu (dono, situação, etapa, destino) continuam valendo.
+    const base = porBusca.filter((c) => passa(c, q ? 'disp' : undefined));
     // Opções do painel: o número diz quantas conversas você vai ver (com os outros filtros aplicados).
     const opcoes = (k, todos, pares, pad) => {
       const uni = porBusca.filter((c) => passa(c, k));
