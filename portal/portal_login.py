@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # NIOGEN | portal/portal_login.py | 05/11/2026 — Claude Code (prompt nº 16, Parte A-bis)
 # Login do portal PAP da Nio (perfil BO) por navegador: Chromium headless (Playwright) segue o SSO Microsoft
-# (tt837725@vtalcorp.onmicrosoft.com, sem MFA, tela "Continuar conectado?" = Sim), volta ao portal e deixa a página
+# (login BO do operador, UPN do tenant da V.tal; com MFA desde 03/12 → sessão guardada, ver SESSAO_OP; "Continuar conectado?" = Sim), volta ao portal e deixa a página
 # aberta. As consultas de viabilidade rodam DENTRO da página (Plano B, decisão do Ricardo 05/11): o Authorization vem
 # da função do próprio front (_getAuthorizationToken), capturada por um gancho de inicialização — o script não
 # reproduz o sufixo cifrado nem guarda token fora do navegador.
@@ -30,6 +30,13 @@ PORTAL_SAML = 'https://pap-api.niointernet.com.br/auth/saml/login?origem=bo'
 PORTAL_HOST = 'https://pap.niointernet.com.br'
 API = 'https://pap-api.niointernet.com.br'
 ERROS_DIR = os.environ.get('NIO_PORTAL_ERROS_DIR', '/opt/niogen/portal/erros')
+# 04/12/2026: a V.tal passou a exigir MFA no login do operador (tela "Mais informações necessárias"). Exceção da sessão guardada
+# da regra 5 estendida a este login (Ricardo, 04/12/2026: "Cadastrar o MFA"): o Ricardo faz o login com MFA no PC
+# (python portal/dashboard_sessao.py operador) e a sessão fica SÓ na VPS BR, em /sessao/op.json (chmod 600).
+# Existindo o arquivo, o contexto nasce com ela e o robô só digita usuário/senha se a Microsoft pedir; MFA pedido de novo
+# = o robô para (Falha 5) até o Ricardo refazer. A cada login bom a sessão é regravada (cookies renovados).
+SESSAO_OP = os.environ.get('NIO_PORTAL_SESSAO', '/sessao/op.json')
+CMD_SESSAO = 'refazer a sessão no PC: python portal/dashboard_sessao.py operador'
 JWT = re.compile(r'^eyJ[\w-]+\.[\w-]+\.[\w-]+$')
 
 # Nível A (viabilidade) e nada mais. Nível C (pedido, crédito, biometria, OS, checkout, cadastro) é PROIBIDO:
@@ -141,10 +148,33 @@ def _mascara(url):
     return f'{partes[2] if len(partes) > 2 else url}/{resto}'[:90]
 
 
+def sessao_guardada():
+    return os.path.isfile(SESSAO_OP) and os.path.getsize(SESSAO_OP) > 0
+
+
 def novo_contexto(navegador):
-    ctx = navegador.new_context(locale='pt-BR', timezone_id='America/Sao_Paulo')
+    extra = {'storage_state': SESSAO_OP} if sessao_guardada() else {}
+    ctx = navegador.new_context(locale='pt-BR', timezone_id='America/Sao_Paulo', **extra)
     ctx.add_init_script(GANCHO_JS)
     return ctx
+
+
+def regravar_sessao(ctx):
+    """Depois de um login bom, regrava a sessão (cookies da Microsoft renovados). Só se ela já existe: quem cria é o
+    Ricardo, pelo PC. Gravação atômica, 600. Nada é impresso."""
+    if not sessao_guardada():
+        return
+    tmp = SESSAO_OP + '.tmp'
+    try:
+        ctx.storage_state(path=tmp)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, SESSAO_OP)
+    except Exception as e:  # noqa: BLE001
+        log(f'sessão não regravada ({type(e).__name__})')
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def entrar(ctx, exigir_front=True):
@@ -157,59 +187,84 @@ def entrar(ctx, exigir_front=True):
     page.on('response', lambda r: trilha.append(f'{r.request.method} {_mascara(r.url)} → {r.status}')
             if 'niointernet.com.br' in r.url else None)
     t_ini = time.time()
+    info['sessao_guardada'] = sessao_guardada()
     try:
         page.goto(PORTAL_SAML, wait_until='domcontentloaded', timeout=45000)
-        page.wait_for_url(lambda u: 'login.microsoftonline.com' in u, wait_until='domcontentloaded', timeout=45000)
-        info['telas'].append('microsoft')
-
-        page.wait_for_selector('input[name=loginfmt]', timeout=30000)
-        page.fill('input[name=loginfmt]', usuario)
-        _enviar(page)
+        # 04/12: um laço só, olhando a tela que está aberta. Com a sessão guardada viva a Microsoft devolve ao portal
+        # sem pedir nada; sem ela (ou vencida) pede usuário e senha, como antes. MFA = parar (regra 5).
+        digitou_usuario = digitou_senha = False
         t0 = time.time()
-        while time.time() - t0 < 30:
-            time.sleep(0.5)
+        while time.time() - t0 < 75:
+            url = page.url
+            if url.startswith(PORTAL_HOST):
+                break
+            if 'login.microsoftonline.com' not in url:
+                if 'niointernet.com.br' not in url and url not in ('about:blank', ''):
+                    if 'microsoft' in url.split('/')[2 if '://' in url else 0].lower():   # mysignins / aka.ms: cadastro de MFA
+                        captura_erro(page, 'cadastro_mfa')
+                        raise Falha(5, f'tela inesperada na Microsoft: cadastro_mfa ({url.split("/")[2]}); {CMD_SESSAO}')
+                    captura_erro(page, 'idp_federado')
+                    raise Falha(5, f'o login foi para outro provedor ({url.split("/")[2] if "://" in url else url[:40]})')
+                page.wait_for_timeout(500)
+                continue
+            if 'microsoft' not in info['telas']:
+                info['telas'].append('microsoft')
             err = _erro_ms(page, ('#usernameError', '#error', '.alert-error'))
             if err:
                 captura_erro(page, 'usuario')
                 raise Falha(3, f'Microsoft recusou o usuário ({info["usuario_formato"]}): {err}')
-            if 'login.microsoftonline.com' not in page.url:
-                captura_erro(page, 'idp_federado')
-                raise Falha(5, f'o login foi para outro provedor ({page.url.split("/")[2]})')
-            if page.is_visible('input[name=passwd]'):
-                time.sleep(0.8)
-                break
-        else:
-            captura_erro(page, 'sem_campo_senha')
-            raise Falha(5, 'o campo de senha não apareceu em 30 s')
-
-        page.fill('input[name=passwd]', senha)
-        _enviar(page)
-        t0 = time.time()
-        while time.time() - t0 < 45:
-            url = page.url
-            if url.startswith(PORTAL_HOST):
-                break
-            if 'login.microsoftonline.com' in url:
-                err = _erro_ms(page, ('#passwordError',))
-                if err:
+            err = _erro_ms(page, ('#passwordError',))
+            if err:
+                if page.is_visible('input[name=passwd]'):
                     page.fill('input[name=passwd]', '')
-                    captura_erro(page, 'senha')
-                    raise Falha(4, f'Microsoft recusou a senha: {err}')
-                if page.query_selector('#KmsiCheckboxField') or page.query_selector('#KmsiDescription') \
-                        or 'kmsi' in url.lower():
-                    info['kmsi'] = True
-                    _enviar(page)
-                    time.sleep(1)
-                    continue
-                for sel, nome in (('#idDiv_SAOTCS_Proofs', 'mfa'), ('#idTxtBx_SAOTCC_OTC', 'mfa_codigo'),
-                                  ('input[name=NewPassword]', 'trocar_senha'), ('#ProofUpDescription', 'cadastro_mfa')):
-                    if page.query_selector(sel):
-                        captura_erro(page, nome)
-                        raise Falha(5, f'tela inesperada na Microsoft: {nome}')
-            time.sleep(0.5)
+                captura_erro(page, 'senha')
+                raise Falha(4, f'Microsoft recusou a senha: {err}')
+            for sel, nome in (('#idDiv_SAOTCS_Proofs', 'mfa'), ('#idTxtBx_SAOTCC_OTC', 'mfa_codigo'),
+                              ('#idDiv_SAASDS_Title', 'mfa'), ('#idDiv_SAOTCAS_Title', 'mfa'),
+                              ('input[name=NewPassword]', 'trocar_senha'), ('#ProofUpDescription', 'cadastro_mfa')):
+                if page.query_selector(sel):
+                    captura_erro(page, nome)
+                    if nome.startswith('mfa') or nome == 'cadastro_mfa':
+                        raise Falha(5, f'tela inesperada na Microsoft: {nome} — a sessão guardada '
+                                       f'{"venceu" if info["sessao_guardada"] else "não existe"}; {CMD_SESSAO}')
+                    raise Falha(5, f'tela inesperada na Microsoft: {nome}')
+            if page.query_selector('#KmsiCheckboxField') or page.query_selector('#KmsiDescription') \
+                    or 'kmsi' in url.lower():
+                info['kmsi'] = True
+                _enviar(page)
+                page.wait_for_timeout(1000)
+                continue
+            # "Escolha uma conta" (sessão guardada): só o bloco da própria conta
+            tile = page.query_selector(f'#tilesHolder [data-test-id="{usuario}"]') or \
+                page.query_selector(f'#tilesHolder div[role=button]:has-text("{usuario}")')
+            if tile and tile.is_visible():
+                info['telas'].append('escolher_conta')
+                tile.click()
+                page.wait_for_timeout(1500)
+                continue
+            # a 1ª tela já traz o campo de senha no DOM: só preenche depois do usuário digitado ou com a conta já mostrada
+            if not digitou_senha and page.is_visible('input[name=passwd]') and (digitou_usuario or page.is_visible('#displayName')):
+                page.wait_for_timeout(800)
+                page.fill('input[name=passwd]', senha)
+                _enviar(page)
+                digitou_senha = True
+                info['telas'].append('senha')
+                page.wait_for_timeout(1500)
+                continue
+            if not digitou_usuario and page.is_visible('input[name=loginfmt]'):
+                page.wait_for_load_state('load', timeout=20000)
+                page.wait_for_timeout(1200)   # o script da Microsoft limpa o campo se a digitação vier antes dele
+                page.fill('input[name=loginfmt]', usuario)
+                _enviar(page)
+                digitou_usuario = True
+                info['telas'].append('usuario')
+                page.wait_for_timeout(1500)
+                continue
+            page.wait_for_timeout(500)
         else:
             captura_erro(page, 'nao_voltou')
-            raise Falha(5, 'a Microsoft não devolveu ao portal em 45 s')
+            raise Falha(5, f'a Microsoft não devolveu ao portal em 75 s (telas: {info["telas"]})')
+        info['usou_senha'] = digitou_senha
         info['telas'].append('portal')
 
         # O front grava o token no cookie e carrega o bundle (o gancho pega a função de autorização).
@@ -231,6 +286,7 @@ def entrar(ctx, exigir_front=True):
                 log('  ' + t)
             raise Falha(6, 'voltou ao portal mas o front não carregou (sem cookie/sem função de autorização)')
         info['segundos'] = round(time.time() - t_ini, 1)
+        regravar_sessao(ctx)
         return page, info
     except Falha:
         page.close()
