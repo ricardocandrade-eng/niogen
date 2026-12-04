@@ -1,5 +1,5 @@
 -- id: E2
--- titulo: Cartão pendente: instrução do cadastro na OS (0366), um lembrete em 24 h e depois o time liga
+-- titulo: Cartão pendente: instrução do cadastro na OS (0366), um lembrete 2 h depois e um reforço no mesmo dia (0489), e depois o time liga
 -- tipo: atual
 select sim.venda_pronta('Oto E2') as c \gset
 select sim.como('backoffice');
@@ -21,6 +21,7 @@ select count(*) from sim.cadencia(sim.meio_dia() + interval '1 hour');
 select sim.passa(:'c', '1 day');
 select count(*) from sim.cadencia(sim.meio_dia() + interval '1 hour');
 select sim.confere('um lembrete do cartão, uma vez só', sim.envios_de(:'c', 'cadencia:CARTAO2') = 1, 'CARTAO2: ' || sim.envios_de(:'c', 'cadencia:CARTAO2'));
+select sim.confere('um reforço do cartão (0489), uma vez só', sim.envios_de(:'c', 'cadencia:CARTAO3') = 1, 'CARTAO3: ' || sim.envios_de(:'c', 'cadencia:CARTAO3'));
 select sim.confere('nada mais automático sobre o cartão',
   sim.envios_de(:'c', 'cadencia:CARTAO') = 0 and (select count(*) from sim.envios where conversa = :'c' and texto ilike '%cadastrar o cartão%') = 1,
   'CARTAO: ' || sim.envios_de(:'c', 'cadencia:CARTAO'));

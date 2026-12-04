@@ -5,7 +5,7 @@
 // Sem resposta do banco → NÃO envia: vira falha (não queima o passo). Ricardo, 21/11: "Sim, fica calada".
 const m = $('5 · Montar envio').first().json;
 const r = $input.first().json || {};
-const PASSOS_VENDA = ['INSTALACAO', 'VESPERA', 'CARTAO', 'CARTAO2', 'BIO1', 'BIOVOLTA'];
+const PASSOS_VENDA = ['INSTALACAO', 'VESPERA', 'CARTAO', 'CARTAO2', 'CARTAO3', 'BIO1', 'BIOVOLTA'];   // 0489: CARTAO3 (reforço do cartão)
 const daVenda = PASSOS_VENDA.includes(String(m.passo || ''));
 if (typeof r.pode !== 'boolean') {
   return [{ json: { ...m, parar: false, enviar: false, ok: false, erro: 'banco sem resposta (pode falar?) — não enviado' } }];

@@ -344,7 +344,7 @@ begin
     end if;
     humano := w.agente is not null; tem_time := w.time_nome is not null; resolvida := w.status = 'resolved';
     nc := 'nao-contatar' = any (w.etiquetas);
-    da_venda := passo in ('INSTALACAO', 'VESPERA', 'CARTAO', 'CARTAO2', 'BIO1', 'BIOVOLTA');
+    da_venda := passo in ('INSTALACAO', 'VESPERA', 'CARTAO', 'CARTAO2', 'CARTAO3', 'BIO1', 'BIOVOLTA');   -- 0489: CARTAO3
     if da_venda and nc then
       perform public.mari_cadencia_registrar(cid, passo, false, 'aviso da venda não enviado: etiqueta nao-contatar', p_agora);
       perform sim.diz('cadência', passo || ' barrado pelo guard: nao-contatar'); return next passo || '=barrado nao-contatar';
