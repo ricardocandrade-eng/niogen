@@ -33,7 +33,7 @@
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-busca3"></script>
+<script src="assets/app.js?v=041226-busca4"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -459,9 +459,11 @@
 
   // ---------- filtros, abas, ordenação ----------
   function filtroBase(l) {
+    const b = NG.busca(fBusca.value, render);
+    const nc = b && b.palavras ? NG.nomesConversaVenda(render) : null;   // 04/12: o nome da conversa também
     // 04/12: a regra única de busca (NG.busca): "641"/"L-641" = o lead; dígitos = pedido ou contrato; texto sem acento.
     return (!fVendedor.value || l.vendedor_nome === fVendedor.value) &&
-      NG.buscaCasa(NG.busca(fBusca.value, render), { venda: l.venda_id, textos: [l.cliente_nome, nomeLinha(l), l.nio_pedido, l.nio_contrato], digitos: [l.nio_pedido, l.nio_contrato] });
+      NG.buscaCasa(b, { venda: l.venda_id, textos: [l.cliente_nome, nomeLinha(l), l.nio_pedido, l.nio_contrato, nc && l.venda_id && nc[l.venda_id]], digitos: [l.nio_pedido, l.nio_contrato] });
   }
   // 04/12: com busca, vale em todos os ciclos (o cliente de outra quinzena aparece)
   const doCiclo = () => { const ids = ciclosSel(), q = !!fBusca.value.trim(); return linhas.filter((l) => (q || ids.includes(l.ciclo)) && filtroBase(l)); };

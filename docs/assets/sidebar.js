@@ -520,7 +520,7 @@
     if (!consultaP) {
       consultaP = new Promise((ok, falhou) => {
         const s = document.createElement('script');
-        s.src = 'assets/consulta.js?v=041226-busca';
+        s.src = 'assets/consulta.js?v=041226-busca2';
         s.onload = () => ok(window.NGConsulta);
         s.onerror = () => { consultaP = null; falhou(new Error('não carregou')); };
         document.head.appendChild(s);

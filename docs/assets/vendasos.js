@@ -116,7 +116,9 @@
   // Busca comum de Vendas e Operações — 04/12: a regra única (NG.busca): "641"/"L-641" = o lead; 6+ dígitos = CPF/CNPJ,
   // telefone, OS, pedido, CEP; texto = nome, bairro, cidade, OS, pedido, sem acento. aoChegar: re-render quando o lead chegar.
   function casaBusca(v, q, aoChegar) {
-    return NG.buscaCasa(NG.busca(q, aoChegar), { venda: v.id, textos: [v.cliente_nome, v.bairro, v.cidade, v.nio_os, v.nio_pedido],
+    const b = NG.busca(q, aoChegar);
+    const nc = b && b.palavras ? NG.nomesConversaVenda(aoChegar) : null;   // 04/12: o nome da conversa também (chega na 1ª busca)
+    return NG.buscaCasa(b, { venda: v.id, textos: [v.cliente_nome, v.bairro, v.cidade, v.nio_os, v.nio_pedido, nc && nc[v.id]],
       digitos: [v.cliente_cpf_cnpj, v.cliente_whatsapp, v.nio_os, v.nio_pedido, v.cep] });
   }
   function baixarCsv(nome, cab, linhas) {

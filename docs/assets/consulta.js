@@ -256,10 +256,11 @@
       }
       let confere = null;
       if (!mL && !soNum && !filtro) ({ q, confere } = NG.buscaNomeBanco(q, t));
-      const r = await q;
+      // 04/12: pelo nome, também o nome da conversa (v_leads.nome é o da venda quando há venda) — 2ª leitura em paralelo
+      const [r, outro] = await Promise.all([q, confere ? NG.buscaOutroNome(t, COLS) : []]);
       if (minha !== buscaN) return;
       if (r.error) throw r.error;
-      est.lista = (r.data || []).filter((x) => !confere || confere(x.nome)).slice(0, 8).map((x) => ({ conversa_id: x.conversa_id, venda_id: x.venda_id, nome: x.nome, cidade: x.cidade, etapa: x.saida_nome || x.status_nome || x.etapa_nome, em: x.ultima_em }));
+      est.lista = NG.juntaLeads((r.data || []).filter((x) => !confere || confere(x.nome)), outro, 8).map((x) => ({ conversa_id: x.conversa_id, venda_id: x.venda_id, nome: x.nome, cidade: x.cidade, etapa: x.saida_nome || x.status_nome || x.etapa_nome, em: x.ultima_em }));
       // Achou um só pelo L-número ou CPF: abre direto.
       if (est.lista.length === 1 && (mL || filtro)) { escolher(est.lista[0]); return; }
       est.cli = null; dados = null;

@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-busca3"></script>
+<script src="assets/app.js?v=041226-busca4"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -216,11 +216,12 @@
     const p = per.valor();
     // 04/12: a regra única de busca (NG.busca). Com busca, o período não esconde.
     const b = NG.busca(fBusca.value, render);
+    const nc = b && b.palavras ? NG.nomesConversaVenda(render) : null;   // 04/12: o nome da conversa também
     return carteira.filter((v) =>
       (b || NG.noPeriodo(v.ativado_em, p)) &&
       (!fVendedor.value || v.vendedor_id === fVendedor.value) &&
       (!fBairro.value || v.bairro === fBairro.value) &&
-      NG.buscaCasa(b, { venda: v.venda_id, textos: [v.cliente_nome, v.bairro, v.cidade, v.nio_pedido, v.nio_contrato],
+      NG.buscaCasa(b, { venda: v.venda_id, textos: [v.cliente_nome, v.bairro, v.cidade, v.nio_pedido, v.nio_contrato, nc && nc[v.venda_id]],
         digitos: [v.cliente_cpf_cnpj, v.cliente_whatsapp, v.nio_pedido, v.nio_contrato] }));
   }
   const ABAS = [['todas', 'Todas'], ['acao', 'Precisam de ação'], ['emdia', 'Em dia'], ['ate15', 'Atraso ≤ 15 d'], ['mais15', 'Atraso > 15 d'], ['m10', 'Elegíveis ao M-10']];

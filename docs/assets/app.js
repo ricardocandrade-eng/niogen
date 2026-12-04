@@ -2156,18 +2156,44 @@
   }
   // O contrário, para a Leads (que mostra o nome da venda): o nome da conversa (dados.nome e o do contato) — 04/12, Ricardo:
   // "Faz a Leads buscar pelo nome da conversa também". Mesmo jeito: lido uma vez, só na 1ª busca por texto.
-  let nomesConvMapa = null, nomesConvP = null;
-  function nomesConversa(aoChegar) {
-    if (nomesConvMapa) return nomesConvMapa;
+  // 04/12 (Ricardo: "Faz o mesmo com todas as telas"): o mesmo mapa também por venda — Vendas, Operações, Adimplência e
+  // Conciliação (linha de venda) — e pronto() para a Consulta e a Cobertura, que buscam no banco.
+  let nomesConvMapa = null, nomesConvVenda = null, nomesConvP = null;
+  function nomesConversa(aoChegar, porVenda) {
+    if (nomesConvMapa) return porVenda ? nomesConvVenda : nomesConvMapa;
     if (!nomesConvP) {
-      const p = Promise.resolve(sb.from('mari_conversas').select('id, nome_contato, dnome:dados->>nome').limit(5000))
-        .then((r) => { if (r.error) throw r.error; nomesConvMapa = Object.fromEntries((r.data || []).map((c) => [c.id, [c.dnome, c.nome_contato].filter(Boolean).join(' ')])); });
+      const p = Promise.resolve(sb.from('mari_conversas').select('id, venda_id, nome_contato, dnome:dados->>nome').limit(5000))
+        .then((r) => {
+          if (r.error) throw r.error;
+          const m = {}, mv = {};
+          (r.data || []).forEach((c) => { const n = [c.dnome, c.nome_contato].filter(Boolean).join(' '); m[c.id] = n; if (c.venda_id) mv[c.venda_id] = [mv[c.venda_id], n].filter(Boolean).join(' '); });
+          nomesConvVenda = mv; nomesConvMapa = m;
+        });
       p.avisar = new Set();
       p.then(() => p.avisar.forEach((fn) => fn()), () => { nomesConvP = null; });
       nomesConvP = p;
     }
     if (aoChegar) nomesConvP.avisar.add(aoChegar);
     return null;
+  }
+  const nomesConversaVenda = (aoChegar) => nomesConversa(aoChegar, true);
+  // Consulta e Cobertura: v_leads.nome é o nome da venda quando há venda — o nome da conversa entra por aqui (os ids das
+  // conversas cujo nome casa, sem acento; ≤ 50) numa 2ª leitura do v_leads, em paralelo com a do nome.
+  async function buscaOutroNome(t, cols) {
+    nomesConversa();
+    try { await nomesConvP; } catch (e) { return []; }
+    const pal = semAcento(t).split(/\s+/).filter(Boolean);
+    if (!pal.length || !nomesConvMapa) return [];
+    const cs = Object.keys(nomesConvMapa).filter((id) => { const h = semAcento(nomesConvMapa[id]); return pal.every((p) => h.includes(p)); }).slice(0, 50);
+    if (!cs.length) return [];
+    const r = await sb.from('v_leads').select(cols).in('conversa_id', cs).order('ultima_em', { ascending: false, nullsFirst: false }).limit(8);
+    return (r && !r.error && r.data) || [];
+  }
+  // junta as duas leituras: sem repetir o lead, mais recente primeiro, até n
+  function juntaLeads(a, b, n) {
+    const vistos = new Set(), out = [];
+    a.concat(b).forEach((x) => { const k = x.venda_id || x.conversa_id; if (!vistos.has(k)) { vistos.add(k); out.push(x); } });
+    return out.sort((x, y) => String(y.ultima_em || '').localeCompare(String(x.ultima_em || ''))).slice(0, n);
   }
   // texto → a busca preparada (null = vazia). aoChegar: re-render da tela quando o lead pedido pelo número chegar do banco.
   function busca(texto, aoChegar) {
@@ -2248,7 +2274,7 @@
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n
-    busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD, nomesVenda, nomesConversa,   // 04/12: uma regra de busca para todas as telas
+    busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD, nomesVenda, nomesConversa, nomesConversaVenda, buscaOutroNome, juntaLeads,   // 04/12: uma regra de busca para todas as telas
     moverStatus,   // arrastar no Quadro (modais); na ficha, os mesmos campos em formulário dentro dela
     carregarUsuarios, preencherSelect,
     tplCadencia, renderTpl, nomeCadencia, cadEnviados, cadBolinhas,   // prompt 28: bolinhas da cadência
