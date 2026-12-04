@@ -44,7 +44,11 @@ if (j.saida) {
   // checagem de mensagem nova (7w · Espera 1º balão → 7b → 7c). Aqui ele vira quase zero para não esperar duas vezes.
   if (ex('7w · Espera 1º balão') && saida.atrasos.length) saida.atrasos[0] = 0.3;
 } else if (ex('7f · Supabase abortar')) {
-  saida = { abortado: true, motivo: 'mensagem nova chegou durante a resposta — a execução mais nova responde' };
+  // 04/12/2026 (0485): também quando uma pessoa do time falou ou assumiu no meio-tempo (7c · abortarMotivo = humano_falou)
+  const m = ex('7c · Anti-duplicata') ? ($('7c · Anti-duplicata').first().json || {}).abortarMotivo : null;
+  saida = m === 'humano_falou'
+    ? { abortado: true, motivo: 'uma pessoa do time falou ou assumiu durante a resposta — a Mari não envia (humano_falou)' }
+    : { abortado: true, motivo: 'mensagem nova chegou durante a resposta — a execução mais nova responde' };
 } else if (j.esgotado) {
   saida = { erro: 'conversa ocupada por mais de 45 s (lock)' };
 } else if (j.silencio === true && j.conversa_id) {

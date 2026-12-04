@@ -485,13 +485,17 @@ def build(ids):
         4950, 300, webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, semente('niogen/mari/7w'))))
     add('7b · Supabase pendentes', 'n8n-nodes-base.httpRequest', 4.2, {
         'method': 'GET',
-        'url': f"={SB}/rest/v1/mari_turnos?conversa_id=eq.{{{{ $json.conversaId }}}}&pendente=is.true&select=id",
+        # 04/12/2026 (0485): mari_conferir_envio = os pendentes (como antes) + 'humano_falou' se uma pessoa falou ou assumiu
+        # depois da 1ª mensagem que está sendo respondida (o 7c descarta a resposta).
+        'url': (f"={SB}/rest/v1/rpc/mari_conferir_envio?p_conversa={{{{ $json.conversaId }}}}"
+                "{{ ($json.turnoIds && $json.turnoIds.length) ? '&p_desde_turno=' + Math.min(...$json.turnoIds) : '' }}"),
         'authentication': 'predefinedCredentialType', 'nodeCredentialType': 'supabaseApi',
         'options': {'timeout': 10000}}, 5060, 400, credentials=sb_cred, alwaysOutputData=True)
     code('7c · Anti-duplicata', 5280, 400)
     iff('7e · Abortar?', '={{ $json.abortar === true }}', 5500, 400)
     rpc('7f · Supabase abortar', 'mari_abortar',
-        "={{ JSON.stringify({ p_conversa: $json.conversaId, p_turno_ids: $json.turnoIds }) }}", 5720, 600)
+        "={{ JSON.stringify({ p_conversa: $json.conversaId, p_turno_ids: $json.turnoIds, p_motivo: $json.abortarMotivo || null }) }}",
+        5720, 600)
 
     # ── salvar + handoff + saída ──
     code('10 · Salvar turno', 5720, 300)
