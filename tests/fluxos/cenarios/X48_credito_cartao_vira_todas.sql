@@ -22,4 +22,5 @@ select sim.confere('qualificado_biometria: só cartão aceito', (select aceito f
 select sim.confere('qualificado_os: aprovado aceito', (select aceito from public.porta_prever('qualificado_os', 'momento:credito:aprovado')), null);
 select sim.confere('qualificado_biometria: negado continua recusado (Trocar o titular)', (select aceito from public.porta_prever('qualificado_biometria', 'momento:credito:negado')) is false, null);
 select sim.confere('qualificado_os: pendente continua recusado', (select aceito from public.porta_prever('qualificado_os', 'momento:credito:pendente')) is false, null);
-select sim.confere('com a OS (instalação), trocar o crédito segue recusado', (select aceito from public.porta_prever('instalacao_agendar', 'momento:credito:aprovado')) is false, null);
+-- 0490 (L-1004): depois da OS o crédito só entra se faltou (exige credito_vazio); com crédito gravado a porta recusa — X207.
+select sim.confere('com a OS (instalação), trocar o crédito segue recusado (só o crédito que faltou entra)', (select aceito is false or exige = 'credito_vazio' from public.porta_prever('instalacao_agendar', 'momento:credito:aprovado')), null);

@@ -128,12 +128,13 @@
         <p class="ajuda">O pedido é aberto no portal PAP (perfil BO); ao concluir o pedido, a própria Nio manda ao cliente o link da biometria (WhatsApp + e-mail) e ele faz pelo celular. É o que transforma qualificado em vendido.</p>
         <div class="f-form-acoes"><a class="btn btn-ghost" href="https://pap.niointernet.com.br/administrativo/novo-pedido" target="_blank" rel="noopener">Abrir no portal PAP ↗</a></div>
         <div class="grade2">
-          <label class="campo">Nº do pedido (portal PAP)<input type="text" name="pedido" placeholder="obrigatório p/ Vendido" autocomplete="off"></label>
+          <label class="campo">Nº do pedido / OS (portal PAP)<input type="text" name="pedido" placeholder="obrigatório p/ Vendido" autocomplete="off"></label>
           <label class="campo">Biometria (link)<select name="biometria"><option value="">Escolher…</option><option value="nao_enviada">Sem pedido (link ainda não saiu)</option><option value="pendente">Pendente (link enviado pela Nio)</option><option value="com_risco">Com risco</option><option value="validada">Validada</option></select></label>
-          <label class="campo">Instalação · preferência<select name="inst_pref"><option value="">—</option><option value="manhã">Manhã</option><option value="tarde">Tarde</option></select></label>
+          <label class="campo">Instalação · período<select name="inst_pref"><option value="">—</option><option value="manhã">Manhã</option><option value="tarde">Tarde</option></select></label>
+          <label class="campo">Instalação · dia (agenda do portal)<input type="date" name="inst_dia"></label>
+          <label class="campo">Dia da venda no portal<input type="date" name="dia_portal"></label>
         </div>
-        <div class="faixa amarelo">Biometria validada: agendar a instalação em até 4 h (indicador do contrato).</div>
-        <span class="nota-campo">O normal é salvar como qualificado agora e registrar a venda quando a biometria validar, pela ficha da venda.</span>
+        <span class="nota-campo">Pedido já feito no portal: preencha o nº da OS, o dia e o período da instalação e o dia em que o pedido foi feito, e use "Registrar venda" — a viabilidade e o crédito entram juntos (o portal só abre pedido com os dois). Sem pedido ainda: salve como qualificado.</span>
       </section>
     </div>
 
@@ -145,7 +146,7 @@
         <div class="dir">
           <button type="button" class="btn" id="btn-qualificado" disabled title="Antes do pedido no portal: cria a venda em 0 · Qualificado">Salvar como qualificado</button>
           <button type="button" class="btn btn-acc" id="btn-avancar">Continuar →</button>
-          <button type="button" class="btn btn-acc" id="btn-venda" disabled hidden title="Exige nº do pedido do portal, biometria validada, conferências e viabilidade do portal (Viável)">Registrar venda</button>
+          <button type="button" class="btn btn-acc" id="btn-venda" disabled hidden title="Pedido já feito no portal: exige nº da OS, dia e período da instalação e as conferências">Registrar venda</button>
         </div>
       </div>
     </div>
@@ -496,6 +497,7 @@
     let passoAtual = 1;
     const radio = (n) => (form.querySelector(`input[name="${n}"]:checked`) || {}).value || '';
     const diaMais = (n) => NG.diaSP(new Date(Date.now() + n * 86400000));
+    const hojeISO = () => NG.diaSP();
 
     // Um passo por vez. Fora da área de atuação a venda não passa do passo 1 (mesma regra da v0.6.3).
     function irPara(n) {
@@ -525,7 +527,7 @@
         !!F.nome.value.trim() && !!F.whatsapp.value.trim() && F.contato_ok.checked && (!docTxt || docOk),
         !!planoEscolhido(),
         confs.every((x) => x === 'nao') && F.app_ok.checked,
-        !!F.pedido.value.trim() && F.biometria.value === 'validada',
+        !!F.pedido.value.trim() && !!F.inst_dia.value && !!F.inst_pref.value && F.biometria.value !== 'com_risco',
       ];
       const naoViavel = F.dfv_viabilidade.value !== 'nao_consultado' && !dfvOk();
       const est = [
@@ -552,8 +554,12 @@
       if (!pronto[3]) faltaV.push('conferências');
       if (estado.dup && estado.dup.endereco) faltaV.push('endereço já tem venda ativa');
       if (estado.dup && estado.dup.documento) faltaV.push('CPF/CNPJ já tem venda ativa');
-      if (!F.pedido.value.trim()) faltaV.push('nº do pedido');
-      if (F.biometria.value !== 'validada') faltaV.push('biometria validada');
+      // 0490 (L-1004): a OS vem antes da biometria (0191) — Registrar venda pede a OS e a agenda do portal, não a biometria.
+      if (!F.pedido.value.trim()) faltaV.push('nº do pedido / OS');
+      if (!F.inst_dia.value || !F.inst_pref.value) faltaV.push('dia e período da instalação');
+      else if (F.inst_dia.value < hojeISO()) faltaV.push('dia da instalação (já passou)');
+      if (F.dia_portal.value && F.dia_portal.value > hojeISO()) faltaV.push('dia da venda no portal (no futuro)');
+      if (F.biometria.value === 'com_risco') faltaV.push('biometria com risco');
       return { pronto, est, faltaQ, faltaV, confs, ocupado };
     }
 
@@ -685,6 +691,10 @@
     async function salvar(status, botao, saida) {
       const [linha, falta] = montar(status, saida);
       if (falta.length) { NG.toast(`Falta: ${falta.join(', ')}.`, 'bad'); return; }
+      // 0490 (L-1004): a tela não grava "vendido". A venda nasce qualificada e vira venda pela porta (venda_manual_registrar):
+      // viabilidade e crédito que faltam, OS e agenda, e o dia da venda no portal.
+      const registrar = status === '1_vendido';
+      if (registrar) linha.status = '0_qualificado';
       botao.disabled = true;
       // Comissão, valor mensal e vencimento quem calcula é o banco (recalcular_comissao / vendas_calcula_vencimento).
       // As travas também: se algo escapar daqui, o RAISE do banco volta como toast.
@@ -705,10 +715,25 @@
         const r = await NG.sb.from('venda_adicionais').insert(ads.map((x) => ({ venda_id: data.id, adicional_id: x.a.id, qtd: x.qtd })));
         if (r.error) NG.toast(`Venda salva, mas os adicionais não: ${NG.msgErro(r.error)}`, 'bad');
       }
+      if (!error && registrar) {
+        const r = await NG.sb.rpc('venda_manual_registrar', {
+          p_venda: data.id, p_os: linha.nio_pedido, p_dia: F.inst_dia.value,
+          p_periodo: F.inst_pref.value === 'tarde' ? '13:00' : '08:00', p_forma: linha.forma_pagamento || null,
+          p_dia_portal: F.dia_portal.value || null });
+        if (r.error) {
+          botao.disabled = false;
+          NG.toast(`${NG.primeiroNome(linha.cliente_nome)} salvo como qualificado, mas não virou venda: ${NG.msgErro(r.error)} Siga pela ficha.`, 'bad');
+          limpar();
+          NG.gaveta.fechar();
+          if (aoSalvar) await aoSalvar(data);
+          return data;
+        }
+        status = '2_aguardando_instalacao';
+      }
       botao.disabled = false;
       if (error) { NG.toast(NG.msgErro(error), 'bad'); atualizar(); return; }
-      NG.toast(`${NG.primeiroNome(linha.cliente_nome)} salvo como ${status === 'saida' ? `saída · ${linha.motivo_saida}` : STATUS_MAP[status].curto}`
-        + (status === '0_qualificado' ? ' · a viabilidade do portal sai sozinha em até 2 min (robô)' : ''), 'ok');
+      NG.toast(registrar ? `${NG.primeiroNome(linha.cliente_nome)}: VENDA registrada · OS ${linha.nio_pedido} · aguardando instalação` : `${NG.primeiroNome(linha.cliente_nome)} salvo como ${status === 'saida' ? `saída · ${linha.motivo_saida}` : STATUS_MAP[status].curto}`
+        + (!registrar && status === '0_qualificado' ? ' · a viabilidade do portal sai sozinha em até 2 min (robô)' : ''), 'ok');
       limpar();
       NG.gaveta.fechar();
       if (aoSalvar) await aoSalvar(data);
