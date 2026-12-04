@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -133,7 +133,7 @@
     <div class="cv-trab" id="trab">
       <section class="cv-lista" aria-label="Lista de conversas">
         <div class="cv-busca">
-          <input type="search" id="busca" placeholder="Buscar nome, telefone, cidade ou L-142" autocomplete="off" aria-label="Buscar conversa">
+          <input type="search" id="busca" placeholder="Buscar nome, telefone, cidade ou nº do lead (641)" autocomplete="off" aria-label="Buscar conversa">
           <button type="button" class="btn btn-sm" id="bt-filtros" aria-expanded="false" aria-controls="painel">Filtros</button>
         </div>
         <div class="cv-filtros" id="filtros" role="tablist" aria-label="Quais conversas"></div>
@@ -340,8 +340,9 @@
 
   function render() {
     const q = buscaEl.value.trim().toLowerCase();
-    const qd = NG.soDigitos(q);
-    const casa = (c) => !q || [c.nome, c.cidade].some((x) => String(x || '').toLowerCase().includes(q)) || (qd.length >= 3 && NG.soDigitos(c.telefone).includes(qd));
+    // 04/12: a regra única de busca (NG.busca): "641" ou "L-641" = o lead; 6+ dígitos = telefone; texto sem acento.
+    const b = NG.busca(q, render);
+    const casa = (c) => NG.buscaCasa(b, { conversa: c.id, venda: c.venda_id, textos: [c.nome, c.cidade], digitos: [c.telefone] });
     const porBusca = lista.filter(casa);
     const naAbaSemBusca = q ? () => true : (ABAS.find((a) => a[0] === aba) || ABAS[3])[2];
     const base = porBusca.filter((c) => passa(c));
@@ -379,7 +380,7 @@
     }).join('');
     // 22/11 (Ricardo: "ordem como no WhatsApp"): a mensagem mais recente em cima, em todas as abas.
     const l = base.filter(naAba).sort((a, b) => new Date(b.ultima_em) - new Date(a.ultima_em));
-    const vazio = `<div class="vazio">${q ? 'Nenhuma conversa com essa busca.' : ativos.length ? 'Nenhuma conversa com esses filtros.' : aba === 'esperando' ? 'Ninguém esperando resposta agora.' : 'Nenhuma conversa nesta aba.'}</div>`;
+    const vazio = `<div class="vazio">${q ? NG.buscaVazio(b, 'Nenhuma conversa com essa busca.') : ativos.length ? 'Nenhuma conversa com esses filtros.' : aba === 'esperando' ? 'Ninguém esperando resposta agora.' : 'Nenhuma conversa nesta aba.'}</div>`;
     itensEl.innerHTML = l.length ? l.map(movel() ? itemMovel : item).join('') : vazio;
   }
 
@@ -582,8 +583,8 @@
     aba = b.dataset.filtro; render();
   });
   buscaEl.addEventListener('input', render);
-  // 0296: "L-142" + Enter abre a ficha do lead
-  buscaEl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && NG.abrirLeadNumero) NG.abrirLeadNumero(ev.target.value); });
+  // 0296 / 04/12: "641" ou "L-641" + Enter abre a ficha do lead
+  NG.ligarBusca(buscaEl);
   btFiltros.addEventListener('click', () => { painel.hidden = !painel.hidden; btFiltros.setAttribute('aria-expanded', String(!painel.hidden)); });
   // Situação, etapa ou destino escolhido: a aba vai para Todas (senão "Abertas" esconderia as encerradas e as saídas).
   btDisp.addEventListener('change', () => { f.disp = btDisp.checked ? 'esconder' : ''; render(); });

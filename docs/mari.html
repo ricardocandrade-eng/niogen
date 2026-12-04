@@ -35,7 +35,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -82,7 +82,7 @@
     <div id="abas"></div>
 
     <div class="barra-filtros">
-      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar conversa" placeholder="Buscar por nome, telefone, CEP, bairro ou cidade"></label>
+      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar conversa" placeholder="Buscar por nome, telefone, CEP, bairro, cidade ou nº do lead (641)"></label>
       <select class="sel" id="f-origem" aria-label="Origem"></select>
       <select class="sel" id="f-cidade" aria-label="Cidade"></select>
       <select class="sel" id="f-vez" aria-label="De quem é a vez" title="De quem é a próxima fala: do nosso time (humano), da Mari ou do cliente."></select>
@@ -445,17 +445,17 @@
   // ------------------------------------------------------------------ filtro, abas, KPIs, lista
   function base(comPeriodo = true) {
     const p = per.valor();
-    const q = fBusca.value.trim().toLowerCase();
-    const qd = NG.soDigitos(q);
+    // 04/12: a regra única de busca (NG.busca). Com busca, a encerrada fora do período aparece. Antes, aqui, a variável
+    // dos dígitos da busca se chamava qd e escondia o mapa qd do quadro: o filtro "Vez" dava sempre lista vazia.
+    const b = NG.busca(fBusca.value, render);
     return convs.filter((c) =>
       (fTestes.checked || !(ehTeste(c) || (qd[c.id] && qd[c.id].teste))) &&
       // 0072: o período só filtra conversa ENCERRADA — as abertas aparecem sempre (o Quadro é o que está em andamento)
-      (!comPeriodo || colDe(c) !== 'encerrada' || NG.noPeriodo(ultimaDe(c), p) || NG.noPeriodo(c.created_at, p)) &&
+      (!comPeriodo || b || colDe(c) !== 'encerrada' || NG.noPeriodo(ultimaDe(c), p) || NG.noPeriodo(c.created_at, p)) &&
       (!fCidade.value || c.cidade === fCidade.value) &&
       (!fVez.value || (qd[c.id] && qd[c.id].vez === fVez.value)) &&
       (!fOrigem.value || c.origem === fOrigem.value) &&
-      (!q || [nomeDe(c), c.nome_contato, bairroDe(c), c.cidade].some((x) => String(x || '').toLowerCase().includes(q)) ||
-        (qd.length >= 3 && [c.telefone, c.cep].some((x) => NG.soDigitos(x).includes(qd)))));
+      NG.buscaCasa(b, { conversa: c.id, venda: c.venda_id, textos: [nomeDe(c), c.nome_contato, bairroDe(c), c.cidade], digitos: [c.telefone, c.cep] }));
   }
   // ------------------------------------------------------------------ Quadro / termômetro (0072)
   // Tudo o que é regra vem da v_mari_quadro (coluna, vez, estado dos itens, travas, pronto_handoff); aqui só o desenho.
@@ -929,7 +929,7 @@
   }
   const planoTxt = (c) => { const p = plano(c); return p ? p.nome_curto || p.nome : '—'; };
   const filtradas = () => {
-    const l = base().filter((c) => naAba(c, aba));
+    const l = base().filter((c) => !!fBusca.value.trim() || naAba(c, aba));   // 04/12: com busca, a aba não esconde
     const r = ord.chave === 'acao' ? l.sort(cmpRank) : NG.ordenar(l, CHAVES, ord);
     return [...r.filter((c) => degrauDe(c) !== 'saida'), ...r.filter((c) => degrauDe(c) === 'saida')];   // 15/11: Saída sempre no fim
   };
@@ -992,8 +992,8 @@
         <td>${fora ? '<span class="apagado">—</span>' : `<span class="mav-l3">${barra(q)}${chipCard(c)}</span>`}</td>
         <td class="apagado">${esc(ha(ultimaDe(c)))}${q && q.ultima_quem ? `<small>${esc({ cliente: 'cliente', mari: 'Mari', humano: 'time' }[q.ultima_quem] || '')}</small>` : ''}</td>
       </tr>`;
-    }).join('') : '<tr><td colspan="5" class="vazio">Nenhuma conversa neste filtro</td></tr>';
-    cartoesEl.innerHTML = lista.length ? lista.map((c) => cardHtml(c)).join('') : '<div class="vazio">Nenhuma conversa neste filtro</div>';
+    }).join('') : `<tr><td colspan="5" class="vazio">${vazioTxt()}</td></tr>`;
+    cartoesEl.innerHTML = lista.length ? lista.map((c) => cardHtml(c)).join('') : `<div class="vazio">${vazioTxt()}</div>`;
     document.getElementById('contagem').textContent = `${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'conversa' : 'conversas'} no filtro`;
   }
 
@@ -1029,6 +1029,7 @@
     foraCorpo.innerHTML = foraAberto ? `<div class="qv-grade">${fora.length ? fora.map((c) => cardHtml(c)).join('') : '<div class="col-vazia">—</div>'}</div>` : '';
   }
 
+  const vazioTxt = () => (fBusca.value.trim() ? NG.buscaVazio(NG.busca(fBusca.value), 'Nenhuma conversa com essa busca') : 'Nenhuma conversa neste filtro');
   function render() {
     atualizarDesce();
     const b = base();
@@ -1040,6 +1041,7 @@
 
   NG.ligarOrdenacao(document.querySelector('.lista.padrao thead'), ord, render);
   [fBusca, fCidade, fVez, fOrigem, fTestes].forEach((el) => el.addEventListener('input', render));
+  NG.ligarBusca(fBusca);   // 04/12: "641" + Enter abre a ficha do lead
   // Clique no selo "Venda criada" segue o link (#venda=) e não abre a conversa.
   const clicouLink = (ev) => !!ev.target.closest('a[href]');
   tbody.addEventListener('click', (ev) => { if (clicouLink(ev)) return; const tr = ev.target.closest('tr[data-id]'); if (tr) abrir(tr.dataset.id); });

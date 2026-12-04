@@ -33,7 +33,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-20"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/novavenda.js?v=021226-v1"></script>
 <style>
@@ -1156,7 +1156,9 @@
     const minha = ++buscaN;
     const dig = NG.soDigitos(t);
     const soNum = !!t && /^[\d\s().+\-/]+$/.test(t);
-    const mL = t.match(/^\s*L\s*-?\s*(\d{1,9})\s*$/i);
+    // 04/12: a regra única de busca — "641" ou "L-641" (até 5 dígitos) = o lead; nome sem acento (NG.buscaNomeBanco)
+    const mN = t.match(NG.RE_LEAD);
+    const mL = mN && [mN[0], mN[1] || mN[2]];
     if (!mL && !(soNum && dig.length >= 8) && t.length < 3) { achados = []; leadLista.innerHTML = '<div class="cob2-lead-msg">Digite o nome, o telefone, o CPF ou o L-número.</div>'; return; }
     leadLista.innerHTML = '<div class="cob2-lead-msg">Buscando…</div>';
     let q = NG.sb.from('v_leads').select('conversa_id, venda_id, nome, cidade, etapa_nome, status_nome, saida_nome, ultima_em').order('ultima_em', { ascending: false, nullsFirst: false }).limit(8);
@@ -1168,14 +1170,16 @@
         const cs = ((rc && rc.data) || []).map((x) => x.id), vs = ((rv && rv.data) || []).map((x) => x.id);
         const partes = [cs.length && `conversa_id.in.(${cs.join(',')})`, vs.length && `venda_id.in.(${vs.join(',')})`].filter(Boolean);
         if (!mL && dig.length === 11) partes.push(`telefone.ilike.*${dig.slice(-8)}`);
+        if (!partes.length && mN && mN[2] && dig.length >= 3) partes.push(`telefone.ilike.*${dig}*`);   // "641" sem lead: telefone
         if (!partes.length) { if (minha === buscaN) { achados = []; leadLista.innerHTML = '<div class="cob2-lead-msg">Nenhum lead encontrado.</div>'; } return; }
         q = q.or(partes.join(','));
-      } else if (soNum) q = q.ilike('telefone', `%${dig.slice(-8)}`);
-      else q = q.ilike('nome', `%${t.replace(/[%_,()]/g, ' ').trim()}%`);
+      } else if (soNum) q = q.ilike('telefone', dig.length >= 8 ? `%${dig.slice(-8)}` : `%${dig}%`);
+      let confere = null;
+      if (!mL && !soNum) ({ q, confere } = NG.buscaNomeBanco(q, t));
       const r = await q;
       if (minha !== buscaN) return;
       if (r.error) throw r.error;
-      achados = r.data || [];
+      achados = (r.data || []).filter((x) => !confere || confere(x.nome)).slice(0, 8);
       // O que cada um já tem (endereço, CPF) — 1 rodada paralela, ≤ 2 chamadas
       const cIds = achados.map((x) => x.conversa_id).filter(Boolean), vIds = achados.map((x) => x.venda_id).filter(Boolean);
       const [tc, tv] = await Promise.all([

@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -93,7 +93,7 @@
     <div id="abas"></div>
 
     <div class="barra-filtros">
-      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="busca" placeholder="Buscar nome, telefone, cidade ou plano · L-142 + Enter abre o lead" autocomplete="off" aria-label="Buscar lead"></label>
+      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="busca" placeholder="Buscar nome, telefone, cidade, plano ou nº do lead (641 + Enter abre)" autocomplete="off" aria-label="Buscar lead"></label>
       <select class="sel" id="f-status" aria-label="Filtrar por status"></select>
       <select class="sel" id="f-vez" aria-label="Filtrar por de quem é a vez"></select>
       <select class="sel" id="f-saida" aria-label="Filtrar por motivo de saída" hidden></select>
@@ -165,16 +165,16 @@
   const noRecorte = (l, p) => l.destino !== 'teste_duplicada' && NG.noPeriodo(l.criado_em, p) && (!f.origem || l.origem === f.origem) && (!f.cidade || l.cidade === f.cidade);
   const semOS = (l) => Number(l.etapa_ordem || 0) < COM_OS;
   const chegou = (l, ordem) => Number(l.etapa_ordem || 0) >= ordem;
+  // 04/12: a regra única de busca (NG.busca). Com busca, o lead aparece mesmo com OS, fora do período ou de outra aba
+  // (antes a L-641, já com OS, sumia mesmo buscando pelo nome).
+  const temBusca = () => !!f.q.trim();
   function casaBusca(l) {
-    const q = f.q.trim().toLowerCase();
-    if (!q) return true;
-    const dig = q.replace(/\D/g, '');
-    return [l.nome, l.cidade, l.plano].some((x) => String(x || '').toLowerCase().includes(q)) || (dig.length >= 3 && String(l.telefone || '').includes(dig));
+    return NG.buscaCasa(NG.busca(f.q, render), { conversa: l.conversa_id, venda: l.venda_id, textos: [l.nome, l.cidade, l.plano], digitos: [l.telefone] });
   }
   // Tudo menos a pílula: a base das contagens das pílulas.
-  const base = (R) => R.filter((l) => semOS(l) && casaBusca(l) && (!f.etapa || l.etapa === f.etapa) && (!f.status || l.status === f.status) && (!f.vez || l.vez === f.vez) && (!f.saida || l.saida_motivo === f.saida));
+  const base = (R) => R.filter((l) => (temBusca() || semOS(l)) && casaBusca(l) && (!f.etapa || l.etapa === f.etapa) && (!f.status || l.status === f.status) && (!f.vez || l.vez === f.vez) && (!f.saida || l.saida_motivo === f.saida));
   const abaFn = () => (ABAS.find((a) => a[0] === f.aba) || ABAS[0])[2];
-  const filtrados = (R) => base(R).filter(abaFn()).sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+  const filtrados = (R) => base(R).filter(temBusca() ? () => true : abaFn()).sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
   const hora = (x) => new Date(x).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: NG.TZ });
   const pct = (n, topo) => (topo ? `${String(Math.round((n / topo) * 1000) / 10).replace('.', ',')} %` : '—');
 
@@ -251,9 +251,9 @@
     const p = per.valor();
     const R = leads.filter((l) => noRecorte(l, p));
     renderFunil(R, p);
-    const B = base(R);
+    const B = base(temBusca() ? leads.filter((l) => l.destino !== 'teste_duplicada') : R);
     NG.abasPilulas(document.getElementById('abas'), ABAS.map(([id, nome, fn, dica]) => ({ id, nome, n: B.filter(fn).length, alerta: id === 'acao', dica })), f.aba, (id) => { f.aba = id; if (id !== 'saidas') f.saida = ''; render(); });
-    const L = B.filter(abaFn()).sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+    const L = B.filter(temBusca() ? () => true : abaFn()).sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
     tbody.innerHTML = L.length ? L.slice(0, 500).map((l) => {
       const saida = l.destino === 'saida';
       const chave = l.venda_id ? `venda=${l.venda_id}` : `conversa=${l.conversa_id}`;
@@ -267,7 +267,7 @@
         <td>${prazoCel(l)}${l.ultima_em ? `<small title="Última movimentação">últ. ${esc(NG.fmtDataHora(l.ultima_em))}</small>` : ''}</td>
         <td>${esc(l.plano || '—')}${l.comissao_prevista ? `<small>comissão ${esc(NG.fmtMoeda(l.comissao_prevista))}</small>` : ''}</td>
         <td>${esc(ORIGEM[l.origem] || l.origem || '—')}</td></tr>`;
-    }).join('') : `<tr><td colspan="8" class="vazio">${leads.length ? 'Nenhum lead neste filtro.' : 'Nenhum lead ainda.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="8" class="vazio">${!leads.length ? 'Nenhum lead ainda.' : temBusca() ? NG.buscaVazio(NG.busca(f.q), 'Nenhum lead com essa busca.') : 'Nenhum lead neste filtro.'}</td></tr>`;
     const semOsTotal = R.filter(semOS).length;
     document.getElementById('rodape').textContent = `${NG.fmtNum(L.length)} lead${L.length === 1 ? '' : 's'}${L.length > 500 ? ' (mostrando os 500 primeiros: refine a busca)' : ''} de ${NG.fmtNum(semOsTotal)} sem OS · de quem entrou por último para o mais antigo`;
     const busca = document.getElementById('busca');
@@ -348,8 +348,8 @@
   document.getElementById('funil-painel').addEventListener('click', doFunil);
   document.getElementById('funil-painel').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('.fn-fz[data-fn-etapa]')) doFunil(ev); });
   document.getElementById('busca').addEventListener('input', (ev) => { f.q = ev.target.value; render(); });
-  // 0296: "L-142" + Enter abre a ficha do lead
-  document.getElementById('busca').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && NG.abrirLeadNumero) NG.abrirLeadNumero(ev.target.value); });
+  // 0296 / 04/12: "641" ou "L-641" + Enter abre a ficha do lead
+  NG.ligarBusca(document.getElementById('busca'));
   [['f-status', 'status'], ['f-vez', 'vez'], ['f-saida', 'saida'], ['f-origem', 'origem'], ['f-cidade', 'cidade']].forEach(([id, k]) => document.getElementById(id).addEventListener('change', (ev) => {
     f[k] = ev.target.value;
     if (k === 'saida' && f.saida) f.aba = 'saidas';

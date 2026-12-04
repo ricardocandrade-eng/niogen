@@ -230,7 +230,9 @@
     const minha = ++buscaN;
     const dig = NG.soDigitos(t);
     const soNum = t && /^[\d\s().+\-/]+$/.test(t);
-    const mL = t.match(/^\s*L\s*-?\s*(\d{1,9})\s*$/i);
+    // 04/12: a regra única de busca — "641" ou "L-641" (até 5 dígitos) = o lead; nome sem acento (NG.buscaNomeBanco)
+    const mN = t.match(NG.RE_LEAD);
+    const mL = mN && [mN[0], mN[1] || mN[2]];
     if (!mL && !(soNum && dig.length >= 8) && t.length < 3) { if (!est.cli) { est.lista = null; gravar(); pintarMeio(); } return; }
     if (!forcar && est.cli && !mL && !soNum && t.length < 3) return;
     pintarMeio('<div class="cc-lendo">Buscando…</div>');
@@ -245,18 +247,19 @@
         const cs = ((rc && rc.data) || []).map((x) => x.id), vs = ((rv && rv.data) || []).map((x) => x.id);
         const partes = [cs.length && `conversa_id.in.(${cs.join(',')})`, vs.length && `venda_id.in.(${vs.join(',')})`].filter(Boolean);
         if (!mL && dig.length === 11) partes.push(`telefone.ilike.*${dig.slice(-8)}`);   // 11 dígitos pode ser celular com DDD
+        if (!partes.length && mN && mN[2] && dig.length >= 3) partes.push(`telefone.ilike.*${dig}*`);   // "641" sem lead: telefone
         if (!partes.length) { if (minha === buscaN) { est.lista = []; gravar(); pintarMeio(); } return; }
         filtro = partes.join(',');
         q = q.or(filtro);
       } else if (soNum) {
-        q = q.ilike('telefone', `%${dig.slice(-8)}`);
-      } else {
-        q = q.ilike('nome', `%${t.replace(/[%_,()]/g, ' ').trim()}%`);
+        q = q.ilike('telefone', dig.length >= 8 ? `%${dig.slice(-8)}` : `%${dig}%`);
       }
+      let confere = null;
+      if (!mL && !soNum && !filtro) ({ q, confere } = NG.buscaNomeBanco(q, t));
       const r = await q;
       if (minha !== buscaN) return;
       if (r.error) throw r.error;
-      est.lista = (r.data || []).map((x) => ({ conversa_id: x.conversa_id, venda_id: x.venda_id, nome: x.nome, cidade: x.cidade, etapa: x.saida_nome || x.status_nome || x.etapa_nome, em: x.ultima_em }));
+      est.lista = (r.data || []).filter((x) => !confere || confere(x.nome)).slice(0, 8).map((x) => ({ conversa_id: x.conversa_id, venda_id: x.venda_id, nome: x.nome, cidade: x.cidade, etapa: x.saida_nome || x.status_nome || x.etapa_nome, em: x.ultima_em }));
       // Achou um só pelo L-número ou CPF: abre direto.
       if (est.lista.length === 1 && (mL || filtro)) { escolher(est.lista[0]); return; }
       est.cli = null; dados = null;

@@ -33,7 +33,7 @@
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -215,7 +215,7 @@
       <div id="abas"></div>
 
       <div class="barra-filtros">
-        <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar" placeholder="Buscar por nome, pedido ou contrato"></label>
+        <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar" placeholder="Buscar por nome, pedido, contrato ou nº do lead (641)"></label>
         <select class="sel" id="f-vendedor" aria-label="Vendedor"></select>
         <select class="sel ciclo" id="f-ciclo" aria-label="Ciclo" hidden></select>
         <div class="dir"><button type="button" class="btn btn-ghost" id="exportar">⇩ Exportar</button></div>
@@ -459,13 +459,12 @@
 
   // ---------- filtros, abas, ordenação ----------
   function filtroBase(l) {
-    const q = fBusca.value.trim().toLowerCase();
-    const qd = NG.soDigitos(q);
+    // 04/12: a regra única de busca (NG.busca): "641"/"L-641" = o lead; dígitos = pedido ou contrato; texto sem acento.
     return (!fVendedor.value || l.vendedor_nome === fVendedor.value) &&
-      (!q || [l.cliente_nome, l.nio_pedido, l.nio_contrato].some((x) => String(x || '').toLowerCase().includes(q)) ||
-        (qd.length >= 3 && [l.nio_pedido, l.nio_contrato].some((x) => NG.soDigitos(x).includes(qd))));
+      NG.buscaCasa(NG.busca(fBusca.value, render), { venda: l.venda_id, textos: [l.cliente_nome, nomeLinha(l), l.nio_pedido, l.nio_contrato], digitos: [l.nio_pedido, l.nio_contrato] });
   }
-  const doCiclo = () => { const ids = ciclosSel(); return linhas.filter((l) => ids.includes(l.ciclo) && filtroBase(l)); };
+  // 04/12: com busca, vale em todos os ciclos (o cliente de outra quinzena aparece)
+  const doCiclo = () => { const ids = ciclosSel(), q = !!fBusca.value.trim(); return linhas.filter((l) => (q || ids.includes(l.ciclo)) && filtroBase(l)); };
   const ABAS = [['todas', 'Todas'], ['diverge', 'Divergências'], ['bate', 'Batem'], ['falta', 'Faltam na Nio'], ['extra', 'Extras da Nio'], ['contestada', 'Contestadas']];
   const naAba = (l, a) => a === 'todas' || situacao(l) === a;
   const CHAVES = {
@@ -738,6 +737,7 @@
     }).join('');
   }
 
+  const vazioTxt = () => (fBusca.value.trim() ? NG.buscaVazio(NG.busca(fBusca.value), 'Nada com essa busca') : 'Nada neste filtro');
   function render() {
     const doC = doCiclo();
     renderNav();
@@ -771,7 +771,7 @@
           <td class="num${difCls(dt)}">${dt == null ? '' : difHtml(dt)}</td><td colspan="2"></td></tr>`;
       }).join('');
       return venda + sub;
-    }).join('') : '<tr><td colspan="9" class="vazio">Nada neste filtro</td></tr>';
+    }).join('') : `<tr><td colspan="9" class="vazio">${vazioTxt()}</td></tr>`;
     const somaCol = (f) => lista.reduce((s, l) => s + Number(f(l) || 0), 0);
     const difTot = lista.filter((l) => situacao(l) !== 'aguardando').reduce((s, l) => s + diferenca(l), 0);
     document.getElementById('tfoot').innerHTML = lista.length ? `<tr><td colspan="4">Total · ${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'venda' : 'vendas'}</td>
@@ -787,7 +787,7 @@
         <div class="l2"><span class="chip ${SIT_CHIP[situacao(l)]}">${esc(SIT[situacao(l)])}</span><span>${esc(motivo(l))}</span></div>
         <div class="l2">${NG.proxPasso(prazo(l))}</div>
       </a>`;
-    }).join('') : '<div class="vazio">Nada neste filtro</div>';
+    }).join('') : `<div class="vazio">${vazioTxt()}</div>`;
     document.getElementById('contagem').textContent = `${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'linha' : 'linhas'} no filtro`;
     renderRodape();
   }
@@ -1066,6 +1066,7 @@
   const porChave = (c) => linhas.find((l) => l.chave === c);
   NG.ligarOrdenacao(document.querySelector('.lista.padrao thead'), ord, render);
   [fBusca, fVendedor].forEach((el) => el.addEventListener('input', render));
+  NG.ligarBusca(fBusca);   // 04/12: "641" + Enter abre a ficha do lead
   fCiclo.addEventListener('change', render);
   tbody.addEventListener('click', (ev) => { const tr = ev.target.closest('tr[data-chave]'); if (tr) abrirGaveta(porChave(tr.dataset.chave)); });
   tbody.addEventListener('keydown', (ev) => { const tr = ev.target.closest('tr[data-chave]'); if (tr && ev.key === 'Enter') abrirGaveta(porChave(tr.dataset.chave)); });

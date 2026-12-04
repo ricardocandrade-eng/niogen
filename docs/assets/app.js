@@ -2106,17 +2106,98 @@
   }
 
   // 18/11 (0296, ponderação 7): "L-142" na busca abre a ficha do lead (conversa ou venda sem conversa). Devolve true se achou.
+  // ---------- busca: uma regra só para todas as telas (04/12, Ricardo: "as buscas que faço pelo Niogen, em qualquer tela,
+  // não me parecem funcionar muito bem" — caso L-641, digitado "641"). Só leitura.
+  //   "641" ou "L-641" (até 5 dígitos)  → o lead pelo número (se não existe lead com esse número, vale como dígitos)
+  //   6+ dígitos                         → telefone (com ou sem 55 e DDD: compara os últimos 8), CPF/CNPJ, OS, pedido, CEP
+  //   texto                              → cada palavra, sem acento e sem maiúscula, em qualquer ordem
+  // Com busca, a tela deixa de esconder por aba, período ou etapa (cada tela faz isso no seu filtro).
+  // O número do lead não está nas views das telas: buscaLeadAlvo() lê a conversa e a venda daquele número (1 rodada, guardada).
+  const semAcento = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const RE_LEAD = /^\s*(?:L\s*-?\s*(\d{1,9})|#?(\d{1,5}))\s*$/i;
+  const leadAlvos = new Map();   // n → {n, existe, conversa_id, venda_id, nome} ou a Promise em andamento
+  function buscaLeadAlvo(n, aoChegar) {
+    const v = leadAlvos.get(n);
+    if (v && !(v instanceof Promise)) return v;
+    const p = v || (async () => {
+      const [rc, rv] = await Promise.all([
+        sb.from('mari_conversas').select('id, venda_id, nome_contato, dnome:dados->>nome').eq('lead_numero', n).limit(1),
+        sb.from('vendas').select('id, cliente_nome').eq('lead_numero', n).limit(1),
+      ]);
+      if (rc.error && rv.error) throw rc.error;
+      const c = (rc.data || [])[0], vd = (rv.data || [])[0];
+      const r = { n, existe: !!(c || vd), conversa_id: c ? c.id : null, venda_id: (c && c.venda_id) || (vd && vd.id) || null,
+        nome: nomeLegivel((vd && vd.cliente_nome) || (c && (c.dnome || c.nome_contato)) || '', '') };
+      leadAlvos.set(n, r);
+      return r;
+    })();
+    if (!v) {
+      leadAlvos.set(n, p);
+      p.avisar = new Set();   // cada tela re-desenha uma vez só quando chegar (a busca é montada linha a linha em algumas telas)
+      p.then(() => p.avisar.forEach((fn) => fn()), () => leadAlvos.delete(n));
+    }
+    if (aoChegar) p.avisar.add(aoChegar);
+    return undefined;
+  }
+  // texto → a busca preparada (null = vazia). aoChegar: re-render da tela quando o lead pedido pelo número chegar do banco.
+  function busca(texto, aoChegar) {
+    const t = String(texto || '').trim();
+    if (!t) return null;
+    const m = t.match(RE_LEAD);
+    if (m) {
+      const n = Number(m[1] || m[2]);
+      return { t, lead: n, alvo: buscaLeadAlvo(n, aoChegar), dig: soDigitos(t) };
+    }
+    if (/^[\d\s().+\-/]+$/.test(t)) {
+      const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, '');
+      return { t, dig: d.length >= 10 ? d.slice(-8) : d };
+    }
+    return { t, palavras: semAcento(t).split(/\s+/).filter(Boolean) };
+  }
+  // b = busca(...); c = { conversa, venda, textos: [...], digitos: [...] } — os campos que a linha da tela tem.
+  function buscaCasa(b, c) {
+    if (!b) return true;
+    if (b.lead != null) {
+      if (b.alvo === undefined) return false;                       // ainda chegando do banco
+      if (b.alvo.existe) return !!((c.conversa && c.conversa === b.alvo.conversa_id) || (c.venda && c.venda === b.alvo.venda_id));
+      // não existe lead com esse número: vale como dígitos (OS, pedido, telefone…), só com 3+
+      if (b.dig.length < 3) return false;
+    }
+    if (b.dig != null) return (c.digitos || []).some((x) => { const d = soDigitos(x); return !!d && (d.includes(b.dig) || d.replace(/^55(?=\d{10,11}$)/, '').includes(b.dig)); });
+    const h = semAcento((c.textos || []).filter((x) => x != null && x !== '').join(' '));
+    return b.palavras.every((p) => h.includes(p));
+  }
+  // Lista vazia com busca: diz o que houve. Pelo número, diz se o lead existe e abre a ficha dele.
+  function buscaVazio(b, padrao) {
+    if (!b || b.lead == null) return esc(padrao);
+    if (b.alvo === undefined) return `Procurando o L-${b.lead}…`;
+    if (!b.alvo.existe) return b.dig.length >= 3 ? esc(padrao) : `Não existe lead L-${b.lead}.`;
+    const hash = b.alvo.venda_id ? `#venda=${b.alvo.venda_id}` : `#conversa=${b.alvo.conversa_id}`;
+    return `L-${b.lead}${b.alvo.nome ? ` · ${esc(b.alvo.nome)}` : ''} não aparece nesta lista. <a href="${esc(hash)}">Abrir a ficha</a> (ou Enter).`;
+  }
+  // Consulta e Cobertura buscam o nome no banco (v_leads): para valer sem acento, o ilike troca cada letra que pode ter acento
+  // (a e i o u c) por "_" (uma letra qualquer) e a tela confere de novo, sem acento — por isso pede 100 linhas e corta depois.
+  function buscaNomeBanco(q, t) {
+    const pal = semAcento(t).replace(/[%_,()*\\]/g, ' ').split(/\s+/).filter(Boolean);
+    pal.forEach((p) => { q = q.ilike('nome', `%${p.replace(/[aeiouc]/g, '_')}%`); });
+    return { q: q.limit(100), confere: (nome) => { const h = semAcento(nome); return pal.every((p) => h.includes(p)); } };
+  }
+  // Enter na busca: número de lead abre a ficha, de qualquer tela.
+  function ligarBusca(input) {
+    if (input) input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') abrirLeadNumero(ev.target.value); });
+  }
+
   async function abrirLeadNumero(texto) {
-    const m = String(texto || '').match(/^\s*L\s*-?\s*(\d{1,9})\s*$/i);
+    const m = String(texto || '').match(RE_LEAD);
     if (!m) return false;
-    const n = Number(m[1]);
+    const n = Number(m[1] || m[2]);
     const rc = await sb.from('mari_conversas').select('id, venda_id').eq('lead_numero', n).maybeSingle();
     let alvo = rc && !rc.error && rc.data ? (rc.data.venda_id ? `#venda=${rc.data.venda_id}` : `#conversa=${rc.data.id}`) : null;
     if (!alvo) {
       const rv = await sb.from('vendas').select('id').eq('lead_numero', n).limit(1).maybeSingle();
       if (rv && !rv.error && rv.data) alvo = `#venda=${rv.data.id}`;
     }
-    if (!alvo) { toast(`Não achei o lead L-${n}.`, 'bad'); return true; }
+    if (!alvo) { if (m[2]) return false; toast(`Não achei o lead L-${n}.`, 'bad'); return true; }   // só dígitos: pode ser OS ou pedido
     location.hash = alvo;
     return true;
   }
@@ -2137,6 +2218,7 @@
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n
+    busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD,   // 04/12: uma regra de busca para todas as telas
     moverStatus,   // arrastar no Quadro (modais); na ficha, os mesmos campos em formulário dentro dela
     carregarUsuarios, preencherSelect,
     tplCadencia, renderTpl, nomeCadencia, cadEnviados, cadBolinhas,   // prompt 28: bolinhas da cadência

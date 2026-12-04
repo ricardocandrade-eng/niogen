@@ -113,13 +113,11 @@
   const FORMA = { cartao: 'cartão', boleto: 'boleto', dacc: 'débito em conta' };
   const formaTxt = (v) => [FORMA[v.forma_pagamento], ['nfid', 'oferta50_nfid'].includes(v.plano_variante) ? 'sem fidelidade' : null].filter(Boolean).join(' · ');
   const chip = (id, dica) => { const s = STATUS_POR[id]; return `<span class="chip ${s.cls}"${dica ? ` title="${NG.esc(dica)}"` : ''}>${NG.esc(s.nome)}</span>`; };
-  // Busca comum: nome, bairro, cidade, nº da OS; com 3+ dígitos também CPF/CNPJ e telefone.
-  function casaBusca(v, q) {
-    q = String(q || '').trim().toLowerCase();
-    if (!q) return true;
-    const qd = NG.soDigitos(q);
-    return [v.cliente_nome, v.bairro, v.cidade, v.nio_os, v.nio_pedido].some((x) => String(x || '').toLowerCase().includes(q))
-      || (qd.length >= 3 && [v.cliente_cpf_cnpj, v.cliente_whatsapp, v.nio_os, v.nio_pedido].some((x) => NG.soDigitos(x).includes(qd)));
+  // Busca comum de Vendas e Operações — 04/12: a regra única (NG.busca): "641"/"L-641" = o lead; 6+ dígitos = CPF/CNPJ,
+  // telefone, OS, pedido, CEP; texto = nome, bairro, cidade, OS, pedido, sem acento. aoChegar: re-render quando o lead chegar.
+  function casaBusca(v, q, aoChegar) {
+    return NG.buscaCasa(NG.busca(q, aoChegar), { venda: v.id, textos: [v.cliente_nome, v.bairro, v.cidade, v.nio_os, v.nio_pedido],
+      digitos: [v.cliente_cpf_cnpj, v.cliente_whatsapp, v.nio_os, v.nio_pedido, v.cep] });
   }
   function baixarCsv(nome, cab, linhas) {
     const q = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;

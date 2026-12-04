@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -60,7 +60,7 @@
       <div id="abas"></div>
 
       <div class="barra-filtros">
-        <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar cliente" placeholder="Buscar por nome, CPF/CNPJ, telefone, pedido, contrato ou bairro"></label>
+        <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar cliente" placeholder="Buscar por nome, CPF/CNPJ, telefone, pedido, contrato, bairro ou nº do lead (641)"></label>
         <select class="sel" id="f-vendedor" aria-label="Vendedor"></select>
         <select class="sel" id="f-bairro" aria-label="Bairro"></select>
         <span id="f-periodo" title="O período vale para a data da ativação"></span>
@@ -214,14 +214,14 @@
   // ---------- filtros, abas, ordenação ----------
   function base() {
     const p = per.valor();
-    const q = fBusca.value.trim().toLowerCase();
-    const qd = NG.soDigitos(q);
+    // 04/12: a regra única de busca (NG.busca). Com busca, o período não esconde.
+    const b = NG.busca(fBusca.value, render);
     return carteira.filter((v) =>
-      NG.noPeriodo(v.ativado_em, p) &&
+      (b || NG.noPeriodo(v.ativado_em, p)) &&
       (!fVendedor.value || v.vendedor_id === fVendedor.value) &&
       (!fBairro.value || v.bairro === fBairro.value) &&
-      (!q || [v.cliente_nome, v.bairro, v.cidade, v.nio_pedido, v.nio_contrato].some((x) => String(x || '').toLowerCase().includes(q)) ||
-        (qd.length >= 3 && [v.cliente_cpf_cnpj, v.cliente_whatsapp, v.nio_pedido, v.nio_contrato].some((x) => NG.soDigitos(x).includes(qd)))));
+      NG.buscaCasa(b, { venda: v.venda_id, textos: [v.cliente_nome, v.bairro, v.cidade, v.nio_pedido, v.nio_contrato],
+        digitos: [v.cliente_cpf_cnpj, v.cliente_whatsapp, v.nio_pedido, v.nio_contrato] }));
   }
   const ABAS = [['todas', 'Todas'], ['acao', 'Precisam de ação'], ['emdia', 'Em dia'], ['ate15', 'Atraso ≤ 15 d'], ['mais15', 'Atraso > 15 d'], ['m10', 'Elegíveis ao M-10']];
   const naAba = (v, a) => (a === 'todas' ? true : a === 'acao' ? precisaAcao(v) : a === 'm10' ? v.elegivel : v.situacao === a);
@@ -262,12 +262,13 @@
     ].join('');
   }
 
+  const vazioTxt = () => (fBusca.value.trim() ? NG.buscaVazio(NG.busca(fBusca.value), 'Nenhum cliente com essa busca') : 'Nenhum cliente neste filtro');
   function render() {
     const b = base();
     renderKpis(b);
     NG.abasPilulas(document.getElementById('abas'), ABAS.map(([id, nome]) => ({ id, nome, n: b.filter((v) => naAba(v, id)).length, alerta: id === 'acao' })),
       aba, (id) => { aba = id; render(); });
-    const lista = NG.ordenar(b.filter((v) => naAba(v, aba)), CHAVES, ord);
+    const lista = NG.ordenar(b.filter((v) => !!fBusca.value.trim() || naAba(v, aba)), CHAVES, ord);   // 04/12: com busca, a aba não esconde
     tbody.innerHTML = lista.length ? lista.map((v) => {
       const a = ativaTxt(v);
       return `<tr class="clicavel" data-id="${esc(v.venda_id)}" tabindex="0" title="Abrir a ficha">
@@ -277,13 +278,13 @@
         <td>${NG.proxPasso(proximo(v))}</td>
         <td class="col-media">${esc(v.vendedor_nome || '—')}</td>
       </tr>`;
-    }).join('') : '<tr><td colspan="5" class="vazio">Nenhum cliente neste filtro</td></tr>';
+    }).join('') : `<tr><td colspan="5" class="vazio">${vazioTxt()}</td></tr>`;
     cartoesEl.innerHTML = lista.length ? lista.map((v) => `<a class="cartao" href="#venda=${esc(v.venda_id)}" data-id="${esc(v.venda_id)}">
         <div class="cli"><b>${esc(v.cliente_nome)}</b><small>${esc(v.bairro || v.cidade || '—')}</small></div>
         <div class="valor">${v.mes ? `${v.mes}º mês` : '—'}</div>
         <div class="l2">${bolinhas(v)}</div>
         <div class="l2">${NG.proxPasso(proximo(v))}</div>
-      </a>`).join('') : '<div class="vazio">Nenhum cliente neste filtro</div>';
+      </a>`).join('') : `<div class="vazio">${vazioTxt()}</div>`;
     document.getElementById('contagem').textContent = `${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'cliente' : 'clientes'} no filtro`;
   }
   document.getElementById('legenda').innerHTML = LEGENDA;
@@ -296,6 +297,7 @@
   }
   NG.ligarOrdenacao(document.querySelector('.lista.padrao thead'), ord, render);
   [fBusca, fVendedor, fBairro].forEach((el) => el.addEventListener('input', render));
+  NG.ligarBusca(fBusca);   // 04/12: "641" + Enter abre a ficha do lead
   tbody.addEventListener('click', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr) abrir(tr.dataset.id, ev.ctrlKey || ev.metaKey); });
   tbody.addEventListener('auxclick', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.button === 1) abrir(tr.dataset.id, true); });
   tbody.addEventListener('keydown', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.key === 'Enter') abrir(tr.dataset.id); });

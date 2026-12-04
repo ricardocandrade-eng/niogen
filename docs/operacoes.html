@@ -32,11 +32,11 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
-<script src="assets/vendasos.js?v=221126-2"></script>
+<script src="assets/vendasos.js?v=041226-busca"></script>
 <style>
   /* radar da biometria da Nio (gaveta recolhida no fim da tela) */
   .op-radar-n { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin: 0 0 10px; }
@@ -75,7 +75,7 @@
     <div id="abas"></div>
 
     <div class="barra-filtros">
-      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar venda" placeholder="Buscar por nome, telefone, nº da OS ou bairro"></label>
+      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar venda" placeholder="Buscar por nome, telefone, nº da OS, bairro ou nº do lead (641)"></label>
       <select class="sel" id="f-reag" aria-label="Reagendamento"></select>
       <select class="sel" id="f-conf" aria-label="Cliente confirmou"></select>
       <span id="f-periodo"></span>
@@ -145,12 +145,13 @@
   const naAba = (v, a) => (a === 'todas' ? true : a === 'hoje' ? aberta(v) && dia(v) === hoje() : a === 'amanha' ? aberta(v) && dia(v) === amanha() : st(v) === a);
   function base() {
     const p = per.valor();
-    return d.vendas.filter((v) => NG.noPeriodo(V.dataOS(v), p)
-      && V.casaBusca(v, fBusca.value)
+    const q = fBusca.value.trim();   // 04/12: com busca, o período não esconde
+    return d.vendas.filter((v) => (q || NG.noPeriodo(V.dataOS(v), p))
+      && V.casaBusca(v, q, render)
       && (!fReag.value || (fReag.value === 'sim') === !!(reag[v.id] || []).length)
       && (!fConf.value || (aberta(v) && dia(v) && respDe(v) === fConf.value)));
   }
-  const filtradas = () => base().filter((v) => naAba(v, aba));
+  const filtradas = () => base().filter((v) => !!fBusca.value.trim() || naAba(v, aba));
 
   // ---------- colunas ----------
   function colInstalacao(v, s) {
@@ -262,7 +263,7 @@
     const pils = V.STATUS.filter((s) => s.id !== 'campo' || conta('campo') > 0 || aba === 'campo');
     NG.abasPilulas(document.getElementById('abas'), [{ id: 'todas', nome: 'Todas', n: b.length }, { id: 'hoje', nome: 'Hoje', n: conta('hoje') }, { id: 'amanha', nome: 'Amanhã', n: conta('amanha') },
       ...pils.map((s) => ({ id: s.id, nome: s.nome, n: conta(s.id) }))], aba, (id) => { aba = id; render(); });
-    const lista = b.filter((v) => naAba(v, aba));
+    const lista = b.filter((v) => !!fBusca.value.trim() || naAba(v, aba));   // 04/12: com busca, a aba não esconde
     tbody.innerHTML = lista.length ? lista.map((v) => {
       const s = st(v);
       return `<tr class="clicavel ${s === 'cancelada' ? 'cancelada' : ''}${(aviso[v.id] || {}).tipo === 'mudou' ? ' op-mudou' : ''}" data-id="${esc(v.id)}" tabindex="0" title="Abrir a ficha">
@@ -273,7 +274,7 @@
         <td>${colConf(v, s)}</td>
         <td class="lido">${colLido(v)}</td>
       </tr>`;
-    }).join('') : `<tr><td colspan="6" class="vazio">${d.vendas.length ? 'Nenhuma venda neste filtro.' : 'Nenhuma venda com OS gerada ainda.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="6" class="vazio">${d.vendas.length ? (fBusca.value.trim() ? NG.buscaVazio(NG.busca(fBusca.value), 'Nenhuma venda com essa busca.') : 'Nenhuma venda neste filtro.') : 'Nenhuma venda com OS gerada ainda.'}</td></tr>`;
     document.getElementById('contagem').textContent = `${nv(lista.length, 'venda', 'vendas')} · da OS mais recente para a mais antiga`;
     btLimpar.hidden = !(fBusca.value || fReag.value || fConf.value || aba !== 'todas');
     if (!window.NGopTempo && d.vendas.length) { window.NGopTempo = Math.round(performance.now() - t0); window.NGopDesdeAbrir = Math.round(performance.now()); }   // regra 19: tempo até a lista
@@ -419,6 +420,7 @@
   tbody.addEventListener('auxclick', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.button === 1 && !ev.target.closest('[data-os-ler]')) abrir(tr, true); });
   tbody.addEventListener('keydown', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.key === 'Enter' && ev.target === tr) abrir(tr, false); });
   [fBusca, fReag, fConf].forEach((el) => el.addEventListener('input', render));
+  NG.ligarBusca(fBusca);   // 04/12: "641" + Enter abre a ficha do lead
   btLimpar.addEventListener('click', () => { fBusca.value = ''; fReag.value = ''; fConf.value = ''; aba = 'todas'; render(); });
 
   document.getElementById('csv').addEventListener('click', () => {

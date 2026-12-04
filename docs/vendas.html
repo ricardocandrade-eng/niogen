@@ -37,11 +37,11 @@
 </script>
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=021226-1"></script>
+<script src="assets/app.js?v=041226-busca"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
-<script src="assets/vendasos.js?v=221126-2"></script>
+<script src="assets/vendasos.js?v=041226-busca"></script>
 </head>
 <body>
 <div class="app">
@@ -59,7 +59,7 @@
     <div id="abas"></div>
 
     <div class="barra-filtros">
-      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar venda" placeholder="Buscar por nome, CPF/CNPJ, telefone, nº da OS ou bairro"></label>
+      <label class="busca"><span aria-hidden="true">⌕</span><input type="search" id="f-busca" aria-label="Buscar venda" placeholder="Buscar por nome, CPF/CNPJ, telefone, nº da OS, bairro ou nº do lead (641)"></label>
       <select class="sel" id="f-vendedor" aria-label="Vendedor"></select>
       <select class="sel" id="f-origem" aria-label="Origem"></select>
       <select class="sel" id="f-comissao" aria-label="Comissão da Nio"></select>
@@ -116,13 +116,14 @@
   // Período (pela data da OS) + busca + vendedor + origem + comissão: a base das pílulas, da faixa e da lista.
   function base() {
     const p = per.valor();
-    return d.vendas.filter((v) => NG.noPeriodo(V.dataOS(v), p)
-      && V.casaBusca(v, fBusca.value)
+    const q = fBusca.value.trim();   // 04/12: com busca, o período não esconde (a venda do mês passado aparece)
+    return d.vendas.filter((v) => (q || NG.noPeriodo(V.dataOS(v), p))
+      && V.casaBusca(v, q, render)
       && (!fVendedor.value || v.vendedor_id === fVendedor.value)
       && (!fOrigem.value || v.origem === fOrigem.value)
       && (!fComissao.value || V.comissaoDe(v, st(v)).id === fComissao.value));
   }
-  const filtradas = () => base().filter((v) => aba === 'todas' || st(v) === aba);
+  const filtradas = () => base().filter((v) => aba === 'todas' || !!fBusca.value.trim() || st(v) === aba);
 
   // O que o status quer dizer nesta venda, numa linha.
   function statusNota(v, s) {
@@ -166,7 +167,7 @@
     // "Em campo" só vira pílula quando a Nio informa (há alguma venda nesse status).
     const pils = V.STATUS.filter((s) => s.id !== 'campo' || conta('campo') > 0 || aba === 'campo');
     NG.abasPilulas(document.getElementById('abas'), [{ id: 'todas', nome: 'Todas', n: b.length }, ...pils.map((s) => ({ id: s.id, nome: s.nome, n: conta(s.id) }))], aba, (id) => { aba = id; render(); });
-    const lista = b.filter((v) => aba === 'todas' || st(v) === aba);
+    const lista = b.filter((v) => aba === 'todas' || !!fBusca.value.trim() || st(v) === aba);   // 04/12: com busca, a aba não esconde
     tbody.innerHTML = lista.length ? lista.map((v) => {
       const s = st(v), c = V.comissaoDe(v, s), quando = V.dataOS(v), nota = statusNota(v, s);
       return `<tr class="clicavel ${s === 'cancelada' ? 'cancelada' : ''}" data-id="${esc(v.id)}" tabindex="0" title="Abrir a ficha">
@@ -180,7 +181,7 @@
         <td class="num" title="${esc(c.dica)}">${c.valor == null ? '—' : esc(fmtR(c.valor))}<small><span class="chip ${c.cls}">${esc(c.txt)}</span></small></td>
         <td class="breve">em breve</td>
       </tr>`;
-    }).join('') : `<tr><td colspan="9" class="vazio">${d.vendas.length ? 'Nenhuma venda neste filtro.' : 'Nenhuma venda com OS gerada ainda.'}</td></tr>`;
+    }).join('') : `<tr><td colspan="9" class="vazio">${d.vendas.length ? (fBusca.value.trim() ? NG.buscaVazio(NG.busca(fBusca.value), 'Nenhuma venda com essa busca.') : 'Nenhuma venda neste filtro.') : 'Nenhuma venda com OS gerada ainda.'}</td></tr>`;
     document.getElementById('contagem').textContent = `${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'venda' : 'vendas'} · da OS mais recente para a mais antiga`;
     btLimpar.hidden = !(fBusca.value || fVendedor.value || fOrigem.value || fComissao.value || aba !== 'todas');
     if (!window.NGvdTempo && d.vendas.length) window.NGvdTempo = Math.round(performance.now() - t0);   // regra 19: tempo até a lista
@@ -210,6 +211,7 @@
   }
 
   [fBusca, fVendedor, fOrigem, fComissao].forEach((el) => el.addEventListener('input', render));
+  NG.ligarBusca(fBusca);   // 04/12: "641" + Enter abre a ficha do lead
   btLimpar.addEventListener('click', () => { fBusca.value = ''; fVendedor.value = ''; fOrigem.value = ''; fComissao.value = ''; aba = 'todas'; render(); });
   // Linha → ficha única em tela cheia (#venda=<id>); Ctrl/⌘ ou botão do meio → nova aba já com a ficha aberta.
   const abrir = (tr, novaAba) => NG.abrirVenda(tr.dataset.id, novaAba);
