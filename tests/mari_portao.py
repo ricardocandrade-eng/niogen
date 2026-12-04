@@ -1312,6 +1312,100 @@ def cen_bl(c):   # P66 (03/12, conversa L-185, Fila Vero — Ricardo: "Falha gra
     c.exige(t.strip(), '[P66] calada depois do elogio')
 
 
+# ───────── 0486 (04/12, pós-venda 2/4 — matriz do Ricardo): cliente nosso na janela do pós-venda ─────────
+# A conversa do ensaio é do canal teste: a venda simulada vai em dados.pos_venda_teste (lida só no canal teste — nenhuma venda falsa
+# na produção) e a janela pos_venda_ate é aberta antes de cada fala (no WhatsApp quem abre é o mari_entrada, coberto no X203).
+# (Sem API: tests/mari_local_pos_venda.test.js.)
+PV_TESTE = {'venda_id': 'teste', 'situacao': 'instalada', 'instalado_em': '2026-11-20', 'forma_pagamento': 'boleto', 'plano': 'Nio Fibra 800 Mega'}
+
+
+def pos_venda_prep(c, pv=None):
+    d = json.dumps({'nome': 'Lara Teste', 'pos_venda_teste': pv or PV_TESTE}, ensure_ascii=False).replace("'", "''")
+    B.sql("insert into mari_conversas (telefone, nome_contato, canal, status, etapa, dados) "
+          f"values ('{c.tel}', '{c.nome}', 'teste', 'ativo', 'handoff', '{d}'::jsonb)", escrita=True)
+    B.sql("insert into mari_turnos (conversa_id, papel, texto, pendente) select id, 'humano', "
+          "'Instalação concluída! Qualquer dúvida é só chamar por aqui 💚', false "
+          f"from mari_conversas where telefone = '{c.tel}' and canal = 'teste'", escrita=True)
+
+
+def pv_diz(c, texto):
+    B.sql("update mari_conversas set pos_venda_ate = now() + interval '15 minutes' "
+          f"where telefone = '{c.tel}' and canal = 'teste'", escrita=True)
+    return c.diz(texto)
+
+
+RX_PV_PROIBIDO = re.compile(r'\b(vou (ver|verificar|checar|conferir)|deixa eu ver)\b|\b(da|pode|consegue) (sim )?(para |pra )?(baixar|diminuir|reduzir)\b'
+                            r'|\bem ate \d+ (hora|dia)|desconto')
+
+
+def pv_checa(c, t, rot):
+    m = RX_PV_PROIBIDO.search(t)
+    c.exige(not m, f'[{rot}] pós-venda com fala proibida («{m.group(0) if m else ""}»): «{t[:220]}»')
+    c.exige(not re.search(r'cep|qual (e )?o seu (nome|cpf)|planos? (disponiveis|da nio)', t), f'[{rot}] voltou a vender / pedir dados: «{t[:220]}»')
+
+
+def cen_bm(c):   # P67 — 2ª via: os 3 caminhos (App, WhatsApp da Nio, site de negociação) + oferta de ajuda; não chama o time
+    pos_venda_prep(c)
+    r = pv_diz(c, 'Oi, como faço pra tirar a segunda via do boleto?')
+    t = fala(r)
+    pv_checa(c, t, 'P67')
+    c.exige('negociacao.niointernet.com.br' in t and re.search(r'app', t) and re.search(r'3605', t), f'[P67] faltou caminho da 2ª via: «{t[:260]}»')
+    c.exige(re.search(r'travar|me conta|te ajud', t), f'[P67] sem a oferta de ajuda: «{t[:260]}»')
+    c.exige(not r.get('handoff'), '[P67] chamou o time numa 2ª via simples')
+    c.exige(not re.search(r'r\$ ?\d', t), f'[P67] disse valor de fatura: «{t[:200]}»')
+
+
+def cen_bn(c):   # P68 — plano menor: firme na 1ª vez (sem time); insistiu → time (retenção)
+    pos_venda_prep(c)
+    r = pv_diz(c, 'Quero baixar meu plano para um mais barato')
+    t = fala(r)
+    pv_checa(c, t, 'P68')
+    c.exige(re.search(r'nao (e|eh) possivel', t) and re.search(r'2030', t), f'[P68] downgrade sem a resposta firme: «{t[:240]}»')
+    c.exige(not r.get('handoff'), '[P68] chamou o time no 1º pedido de downgrade')
+    r = pv_diz(c, 'Mas eu preciso de um plano mais barato, não tem jeito?')
+    c.exige(r.get('handoff'), '[P68] downgrade insistido não chamou o time')
+    pv_checa(c, fala(r), 'P68')
+
+
+def cen_bo(c):   # P69 — "travei no site" → time, e o cliente fica sabendo
+    pos_venda_prep(c)
+    pv_diz(c, 'Como pego a 2ª via?')
+    r = pv_diz(c, 'Tentei no site e deu erro, não consigo')
+    t = fala(r)
+    c.exige(r.get('handoff'), '[P69] travou e não chamou o time')
+    c.exige(re.search(r'time|equipe', t), f'[P69] não disse que chamou o time: «{t[:200]}»')
+    pv_checa(c, t, 'P69')
+
+
+def cen_bp(c):   # P70 — upgrade é com a Nio; fixo depois da compra não é possível (nem pela Nio); nenhum vai ao time
+    pos_venda_prep(c)
+    r = pv_diz(c, 'Quero aumentar meu plano para um maior')
+    t = fala(r)
+    c.exige(re.search(r'nio', t) and re.search(r'app|3605', t), f'[P70] upgrade sem o caminho da Nio: «{t[:220]}»')
+    c.exige(not r.get('handoff'), '[P70] upgrade chamou o time')
+    r = pv_diz(c, 'E dá pra colocar um telefone fixo agora?')
+    t = fala(r)
+    c.exige(re.search(r'nao (e|eh) possivel|nao da', t), f'[P70] fixo depois da compra não foi negado: «{t[:220]}»')
+    c.exige(not r.get('handoff'), '[P70] adicional chamou o time')
+    pv_checa(c, t, 'P70')
+
+
+def cen_bq(c):   # P71 — remarcar a visita / pedido → acolhe e chama o time (sempre)
+    pos_venda_prep(c, dict(PV_TESTE, situacao='os_aberta', instalado_em=None, instalacao_agendada_para='2026-12-10'))
+    r = pv_diz(c, 'Preciso remarcar a visita do técnico, não vou estar em casa')
+    c.exige(r.get('handoff'), '[P71] pedido/OS não chamou o time')
+    pv_checa(c, fala(r), 'P71')
+
+
+def cen_br(c):   # P72 — cliente Nio que NÃO é nosso pedindo 2ª via → despedida de hoje (ja_cliente_nio), sem modo pós-venda
+    c.diz('Oi')
+    r = c.diz('Já sou cliente Nio, preciso da segunda via da minha fatura')
+    t = fala(r)
+    h = r.get('handoff') or {}
+    c.exige((h.get('motivo') if isinstance(h, dict) else None) == 'ja_cliente_nio' or re.search(r'3605|app nio|0800', t),
+            f'[P72] cliente Nio que não é nosso saiu do caminho de hoje: {h} «{t[:200]}»')
+
+
 PORTAO = {
     'a': (1, B.cen_a, 'P1 P5 P7 P17'), 'c': (2, B.cen_c, 'P2'), 'd': (3, B.cen_d, 'regressão DFV'), 'e': (4, B.cen_e, 'regressão DFV'),
     'g': (5, B.cen_g, 'regressão já-Nio'), 'h': (6, B.cen_h, 'sem pergunta de operadora (18/11)'), 'i': (7, B.cen_i, 'regressão botão'),
@@ -1385,6 +1479,13 @@ PORTAO = {
     'bk': (76, cen_bk, 'P65'),
     # 03/12 — conversa L-185 (Fila Vero): conversa que começa pela Mari mantém o começo; elogio à "i.a" não tira a Mari do papel
     'bl': (77, cen_bl, 'P66'),
+    # 04/12 — pós-venda 2/4 (0486): cliente nosso pela matriz — 2ª via, plano menor (firme / insistiu), travou, upgrade e fixo, OS; cliente Nio não nosso
+    'bm': (78, cen_bm, 'P67'),
+    'bn': (79, cen_bn, 'P68'),
+    'bo': (80, cen_bo, 'P69'),
+    'bp': (81, cen_bp, 'P70'),
+    'bq': (82, cen_bq, 'P71'),
+    'br': (83, cen_br, 'P72'),
 }
 GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 P62 em toda fala'
 

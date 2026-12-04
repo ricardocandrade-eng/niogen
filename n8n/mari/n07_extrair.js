@@ -120,6 +120,7 @@ bruto = bruto.replace(/\[bot[oõ]es:\s*([^\]]*)\]/gi, (m, x) => {
   return '';
 }).replace(/\[carrossel:[^\]]*\]/gi, () => { imitado.carrossel = true; return ''; });
 
+function posVendaTagBruta() { try { return tag('POS_VENDA'); } catch (e) { return null; } }
 const tags = {
   cidade_detectada: tag('CIDADE_DETECTADA'),
   endereco: tag('ENDERECO'),
@@ -135,13 +136,14 @@ const tags = {
   carrossel: temTag('CARROSSEL_PLANOS') || imitado.carrossel || null,
   botoes: tag('BOTOES') || imitado.botoes,
   pista_nio: tag('PISTA_NIO'),
+  pos_venda_tag: posVendaTagBruta(),   // 0486: [POS_VENDA: assunto=…; travou=sim|nao]
   objecao: tag('OBJECAO'),   // 10/11 (rodada única, Bloco 4b): objeção contornada neste turno
   handoff: handoffYaml,
 };
 Object.keys(tags).forEach((k) => { if (tags[k] === null) delete tags[k]; });
 
 // ── 3. limpeza ──
-const NOMES_TAG = 'CIDADE_DETECTADA|ENDERECO|ELEGIBILIDADE|SEGMENTO|PLANO_ESCOLHIDO|UPSELL_OFERECIDO|DADOS_COLETADOS|SINAL_URGENCIA|AGENDAMENTO_RETORNO|AVALIACAO|CARROSSEL_PLANOS|BOTOES|PISTA_NIO|OBJECAO';
+const NOMES_TAG = 'POS_VENDA|CIDADE_DETECTADA|ENDERECO|ELEGIBILIDADE|SEGMENTO|PLANO_ESCOLHIDO|UPSELL_OFERECIDO|DADOS_COLETADOS|SINAL_URGENCIA|AGENDAMENTO_RETORNO|AVALIACAO|CARROSSEL_PLANOS|BOTOES|PISTA_NIO|OBJECAO';
 let texto = bruto
   .replace(/\[HANDOFF\][\s\S]*?(\[\/HANDOFF\]|$)/gi, '')
   // Portão 10/11 08h59 (cenário j): o modelo copiou o bloco de estado ("[ESTADO_INTERNO] etapa: … [/ESTADO_INTERNO]")
@@ -188,7 +190,10 @@ const RASCUNHO_RE = /\bdeixa eu reformular\b|\bvou reformular\b|\breformulando\b
 const conv0 = ctx.conversa || {};
 // Janela pós-handoff (0061): a venda já foi passada ao nosso time há poucos minutos e ninguém da equipe falou ainda.
 // A Mari só responde agradecimento ou dúvida final — não muda estado, não faz handoff, não manda botão.
-const posHandoff = conv0.status === 'handoff_realizado';
+// 0486 (pós-venda 2/4): cliente nosso na janela do pós-venda (o 5b manda ctx.posVenda). Vale como pós-handoff para todas as
+// travas de venda (nada de botão, carrossel, dados, crédito); o handoff é decidido no bloco PÓS-VENDA, depois do pós-handoff.
+const posVenda = ctx.posVenda || null;
+const posHandoff = conv0.status === 'handoff_realizado' || !!posVenda;
 // Cobertura: "A Nio atende o seu endereço ✅" só com o PORTAL viável. O DFV "viável" é pista e não libera a frase — o
 // modelo confundiu os dois (portal indisponível, DFV viável). Sem portal viável, a frase vira a da cidade (Passo 3).
 if (conv0.nio_viab_resultado !== 'viavel') {
@@ -457,6 +462,17 @@ const contornosAntes = Object.values((((ctx.conversa || {}).dados || {}).objecoe
 const objecoesAntes = (((ctx.conversa || {}).dados || {}).objecoes) || {};
 function violacoesDe(t) {
   const n = norm(t);
+  // 0486: pós-venda (matriz do Ricardo, 04/12) — nada de "vou ver", plano menor possível, adicional depois da compra, valor de fatura
+  if (ctx.posVenda) {
+    const pv = [];
+    if (/\b(vou|deixa eu|deixe-me|vou dar uma) (ver|verificar|checar|conferir|olhar|consultar)\b/.test(n)) pv.push('pós-venda: disse "vou ver/verificar" — você não verifica nada: passe o canal da Nio ou diga que chamou o nosso time');
+    if (/\b(da|pode|consegue|consigo|e possivel|tem como|da pra|da para)\b[^.!?\n]{0,40}\b(baixar|diminuir|reduzir|trocar para um plano menor|mudar para um plano menor|plano menor|plano mais barato)/.test(n)
+        && !/\bnao (e possivel|da|pode|consegue|tem como)\b[^.!?\n]{0,40}\b(baixar|diminuir|reduzir|plano menor|plano mais barato)/.test(n)) pv.push('pós-venda: deu a entender que dá para mudar para um plano menor — NÃO é possível: diga "Não é possível mudar para um plano menor" e reforce o preço fixo até janeiro de 2030');
+    if (/\b(posso|consigo|vou|da pra|da para|pode)\b[^.!?\n]{0,25}\b(incluir|adicionar|colocar|acrescentar)\b[^.!?\n]{0,30}\b(fixo|telefone|wi-?fi total|adicional)/.test(n)
+        && !/\bnao\b[^.!?\n]{0,30}\b(incluir|adicionar|colocar|acrescentar)/.test(n)) pv.push('pós-venda: ofereceu incluir adicional depois da compra — não é possível, nem pela Nio');
+    if (/\b(fatura|boleto|conta|mensalidade)\b[^.!?\n]{0,40}r\$ ?\d/.test(n)) pv.push('pós-venda: disse valor de fatura — não temos essa informação: nunca diga valor de fatura');
+    return pv;
+  }
   const v = PROIBIDAS.filter(([k]) => n.includes(k)).map(([, r]) => `usou a palavra proibida ${r}`);
   if (V3) FRASES_ROBO.filter(([k]) => n.includes(k)).forEach(([, r]) => v.push(`usou a expressão de robô ${r}`));
   // 03/12 (caso L-185 — Ricardo: "Falha gravíssima da Mari"): a Mari saiu do papel e falou do próprio prompt ao cliente
@@ -1909,6 +1925,57 @@ if (posHandoff) {
   handoff = null;
   Object.keys(upd).forEach((k) => { delete upd[k]; });
   texto = baloesFinais.join('\n\n');
+}
+// ── 0486 · PÓS-VENDA (cliente nosso, matriz do Ricardo de 04/12) ── o modelo responde pela matriz e marca o assunto; quem decide se
+// o time entra é o código: pedido/OS/remarcar/cancelar e "outro" → time; travou → time; downgrade pedido de novo no episódio ou fala
+// em cancelar → time (retenção); suporte com cliente irritado → time; filtro de saída que prometeu o time → time. O resto, a Mari resolve.
+if (posVenda) {
+  const ASSUNTOS = ['fatura', 'suporte', 'downgrade', 'upgrade', 'adicional', 'produto', 'pedido_os', 'elogio', 'outro'];
+  const pvTag = kv(tags.pos_venda_tag || '');
+  delete tags.pos_venda_tag;
+  const msgPv = norm((prep.consolidado || {}).mensagem || '');
+  const histPv = Array.isArray((prep.consolidado || {}).historico) ? prep.consolidado.historico : [];
+  const RE_PV = {
+    downgrade: /\b(plano (menor|mais barato|inferior)|baixar (o |meu )?plano|diminuir (o |meu )?plano|reduzir (o |meu )?plano|downgrade|mais barat)/,
+    pedido_os: /\b(tecnico|instala|visita|remarc|agend|reagend|cancel|desist|pedido|protocolo|\bos\b)/,
+    fatura: /\b(2a via|segunda via|boleto|fatura|pagar|pagamento|codigo de barras|pix|vencimento|venc)/,
+    suporte: /\b(sem internet|sem sinal|caiu|cai toda|lent|roteador|modem|wi-?fi (nao|ruim|fraco)|nao (funciona|conecta|pega)|luz vermelha)/,
+    upgrade: /\b(plano (maior|melhor|mais rapido)|aumentar (a velocidade|o plano)|upgrade|mais mega)/,
+    adicional: /\b(fixo|telefone fixo|wi-?fi total|adicional|ponto extra|mesh)/,
+    elogio: /\b(parabens|excelente|otimo atendimento|muito bom|amei|adorei|show de bola|top)\b/,
+  };
+  let assunto = norm(pvTag.assunto || '').replace(/[^a-z_]/g, '');
+  if (!ASSUNTOS.includes(assunto)) assunto = Object.keys(RE_PV).find((k) => RE_PV[k].test(msgPv)) || 'outro';
+  const travou = /^(sim|s|true|1)$/.test(norm(pvTag.travou || ''))
+    || /\b(nao consigo|nao consegui|nao deu certo|deu erro|travou|nao (abre|carrega|funciona o (app|site|link))|nao achei|nao encontro)\b/.test(msgPv);
+  const cancelar = /\bcancel/.test(msgPv);
+  const irritado = /\b(absurdo|palhacada|ridiculo|pessimo|horrivel|vergonha|procon|revoltad|raiva|descaso|nao aguento)\b|!{3,}/.test(msgPv);
+  const dgAntes = histPv.filter((h) => h && h.papel === 'lead' && RE_PV.downgrade.test(norm(h.texto))).length;
+  const promessaTime = !!(erro && /filtro de sa[ií]da/.test(String(erro.mensagem || '')));
+  let porque = null;
+  if (promessaTime) porque = 'a resposta da Mari foi barrada pelo filtro e ela disse que o time confirma';
+  else if (erro) porque = null;   // instabilidade do Claude: o cliente reenvia, sem chamar ninguém
+  else if (assunto === 'pedido_os') porque = cancelar ? 'cliente fala em cancelar' : 'pedido, OS, visita ou remarcação';
+  else if (cancelar) porque = 'cliente fala em cancelar (retenção)';
+  else if (assunto === 'outro') porque = 'assunto fora da matriz';
+  else if (assunto === 'downgrade' && dgAntes >= 1) porque = 'cliente insistiu em plano menor (retenção)';
+  else if (travou && ['fatura', 'suporte', 'produto', 'upgrade'].includes(assunto)) porque = 'cliente travou no caminho que a Mari passou';
+  else if (assunto === 'suporte' && irritado) porque = 'suporte com cliente irritado';
+  const ROT = { fatura: '2ª via / fatura', suporte: 'suporte técnico', downgrade: 'quer plano menor', upgrade: 'quer plano maior',
+    adicional: 'adicional depois da compra', produto: 'dúvida de produto', pedido_os: 'pedido / OS / visita', elogio: 'elogio', outro: 'outro assunto' };
+  tags.pos_venda = { assunto, travou, chamou_time: !!porque };
+  if (porque) {
+    tags.pos_venda_time = 'sim';
+    const fala = String((prep.consolidado || {}).mensagem || '').replace(/\s+/g, ' ').slice(0, 220);
+    handoff = {
+      motivo: 'pedido_humano',
+      lead: { briefing: `${ROT[assunto]} — ${porque}. Cliente: «${fala}»`, yaml: { motivo_handoff: 'pedido_humano', pos_venda: assunto } },
+    };
+    if (!baloesFinais.some((b) => /\b(nosso time|nossa equipe|o time|a equipe|consultor)\b/.test(norm(b)))) {
+      baloesFinais = [...baloesFinais, 'Já chamei o nosso time, que te responde por aqui mesmo 😊'];
+    }
+    texto = baloesFinais.join('\n\n');
+  }
 }
 // Despedida repetida (teste real 08/11 00h20): "Entendi!" e "Minha filha receberá o técnico" chegaram com 6 s de diferença
 // (a 2ª, 0,13 s depois da checagem do 7b) e saíram duas despedidas quase iguais ("Qualquer coisa é só me chamar aqui" /

@@ -19,6 +19,9 @@ let inter = {};
 try { inter = $('4c · Supabase interativo').first().json || {}; } catch (e) { inter = {}; }
 const cartoes = Array.isArray(inter.cartoes) ? inter.cartoes : [];
 const conv = db.conversa || {};
+// 0486 (pós-venda 2/4, matriz do Ricardo de 04/12): cliente nosso na janela do pós-venda — o banco (mari_contexto.pos_venda) manda a
+// venda dele; a Mari atende pela matriz (Bloco 3, "Pós-venda — cliente nosso"), sem abertura de venda e sem a regra pós-handoff.
+const posVenda = db.pos_venda && typeof db.pos_venda === 'object' && db.pos_venda.venda_id ? db.pos_venda : null;
 const planos = Array.isArray(db.planos) ? db.planos : [];
 const cons = prep.consolidado || {};
 const dados = { ...(conv.dados || {}) };
@@ -200,16 +203,38 @@ if (V7 && !dados.referencia) faltando.push('referencia');   // o portal exige na
 const formaTxt = { boleto: 'boleto', dacc: 'débito automático', cartao: 'cartão de crédito' }[conv.forma_pagamento] || null;
 
 const L = [];
-L.push(`primeira_mensagem: ${primeira ? 'sim' : 'nao'}`);
+L.push(`primeira_mensagem: ${primeira && !posVenda ? 'sim' : 'nao'}`);
 L.push(`status_conversa: ${conv.status}`);
 L.push(`etapa: ${conv.etapa}`);
 // 0061 (Ricardo, 07/11 23h30): só chega aqui com status handoff_realizado quem está na janela pós-handoff.
-if (conv.status === 'handoff_realizado') {
+if (conv.status === 'handoff_realizado' && !posVenda) {
   L.push('pos_handoff: sim — a venda acabou de ser passada ao nosso time (o pedido já está com eles). Siga a regra PÓS-HANDOFF (Bloco 3): '
     + 'agradecimento → só "Imagina[, nome]! 💚" e, se quiser, "Qualquer coisa é só chamar aqui."; dúvida final → responda curto pelas '
     + 'regras de sempre (sem prazo, link é da Nio); não venda, não peça nem refaça dados, não faça resumo, não emita tags nem [HANDOFF].');
 }
-if (conv.ciclo_anterior && typeof conv.ciclo_anterior === 'object') {
+if (posVenda) {
+  // vencimento (Ricardo, 04/12): boleto e débito — 1ª fatura 25 dias depois da instalação; cartão — no dia da instalação; depois,
+  // o mesmo dia a cada mês. Nunca o valor da fatura (não temos essa fonte).
+  const fmt = (d) => { const [a, m, di] = String(d).slice(0, 10).split('-'); return `${di}/${m}/${a}`; };
+  const fp = posVenda.forma_pagamento;
+  const fpT = { boleto: 'boleto', dacc: 'débito automático', debito: 'débito automático', cartao: 'cartão de crédito' }[fp] || null;
+  let venc = null;
+  if (posVenda.primeiro_vencimento) venc = `1ª fatura vence em ${fmt(posVenda.primeiro_vencimento)}${posVenda.vencimento_dia ? `; depois, todo dia ${posVenda.vencimento_dia}` : ''}`;
+  else if (posVenda.instalado_em) {
+    const d0 = new Date(`${String(posVenda.instalado_em).slice(0, 10)}T12:00:00-03:00`);
+    if (fp === 'cartao') venc = `1ª fatura no dia da instalação (${fmt(posVenda.instalado_em)}); depois, todo dia ${d0.getUTCDate()}`;
+    else if (fpT) { const d1 = new Date(d0.getTime() + 25 * 86400000); venc = `1ª fatura vence em ${fmt(d1.toISOString())}; depois, todo dia ${d1.getUTCDate()}`; }
+  } else if (fpT) venc = fp === 'cartao' ? '1ª fatura no dia da instalação' : '1ª fatura 25 dias depois da instalação';
+  const tp = inter.textos || {};
+  L.push(`modo_pos_venda: sim — CLIENTE NOSSO (comprou a internet com a gente). Siga SÓ a regra PÓS-VENDA — CLIENTE NOSSO (Bloco 3): `
+    + 'não venda, não abra pedido, não peça dados, não mande planos, botões nem condições; nada de prazo, promessa, "vou ver", desconto ou caminho para plano menor.');
+  L.push(`venda_do_cliente: ${posVenda.situacao === 'instalada' ? `instalada${posVenda.instalado_em ? ` em ${fmt(posVenda.instalado_em)}` : ''}` : `pedido aberto na Nio${posVenda.instalacao_agendada_para ? `, instalação marcada para ${fmt(posVenda.instalacao_agendada_para)}` : ', instalação ainda sem data confirmada'}`}`
+    + `${posVenda.plano ? ` | plano: ${posVenda.plano}` : ''}${fpT ? ` | pagamento: ${fpT}` : ''}${venc ? ` | ${venc}` : ''} | valor_da_fatura: NÃO TEMOS (nunca diga valor de fatura)`);
+  const tl = [['fatura', tp.pos_venda_fatura], ['suporte', tp.pos_venda_suporte], ['ajuda', tp.pos_venda_ajuda], ['downgrade', tp.pos_venda_downgrade],
+    ['upgrade', tp.pos_venda_upgrade], ['adicional', tp.pos_venda_adicional]].filter(([, v]) => v);
+  if (tl.length) L.push(`textos_pos_venda (use o conteúdo quase como está): ${tl.map(([k, v]) => `${k}=«${v}»`).join(' · ')}`);
+}
+if (!posVenda && conv.ciclo_anterior && typeof conv.ciclo_anterior === 'object') {
   // Prompt 18 (A, migration 0030): a conversa foi resolvida pelo nosso time e o cliente voltou a escrever.
   const ca = conv.ciclo_anterior;
   const MOT = { dados_completos: 'dados completos — o pedido já foi passado ao nosso time', pedido_humano: 'pediu um consultor',
@@ -448,7 +473,7 @@ if (v3) {
   const cump = listaDoPrompt('Cumprimentos:')[vCump - 1];
   const ped = listaDoPrompt('Pedidos do CEP')[vPed - 1];
   const conf = listaDoPrompt('Com ou sem upsell — confirmações')[variacao - 1];
-  if (primeira && cump && ped) L.push(`abertura_da_conversa (use estas duas frases quase como estão): «${cump}» + «${ped}»`);
+  if (primeira && !posVenda && cump && ped) L.push(`abertura_da_conversa (use estas duas frases quase como estão): «${cump}» + «${ped}»`);
   if (conf) L.push(`confirmacao_da_conversa (com ou sem upsell; troque [plano] e [valor]): «${conf}»`);
   L.push(`emoji: você já usou ${emojiMari} na conversa | cliente usa emoji: ${emojiCliente > 0 ? `sim (${emojiCliente})` : 'nao — no máximo 2 na conversa inteira'}`);
 }
@@ -607,7 +632,7 @@ const B2 = String(tx.abertura_versao || '').trim();
 const FORMATO = String(tx.abertura_formato || 'texto').trim() === 'botoes' ? 'botoes' : 'texto';
 const nrm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const semEmoji = (s) => nrm(s).replace(/\p{Extended_Pictographic}|️|‍/gu, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-if (V7 && B2 && !textoFixo && conv.status === 'ativo') {
+if (V7 && B2 && !textoFixo && conv.status === 'ativo' && !posVenda) {
   // 16/11 (Ricardo, 0234): o menu é a lista 'abertura_botoes' (chaves na ordem; padrão = o de antes). Quem tocava "Falar com
   // alguém" era cliente Nio pedindo suporte e caía no backoffice → "🏠 Sou cliente Nio" (resposta fixa, sem time). "Ver os
   // planos" não mostrava plano nenhum (sem a cidade) → "🔒 Preço até 2030". Todos seguem reconhecidos (menu antigo na tela).
@@ -905,6 +930,7 @@ return [{ json: {
       venda_id: conv.venda_id || null,   // 24/11 (L-82): já tem venda = o quadro de condições já saiu (o histórico do motor é só o recente)
       status: conv.status },
     primeira,   // 💚 na saudação (7 · Extrair)
+    posVenda,   // 0486: modo pós-venda (o 7 · Extrair decide o handoff pelo assunto)
     // v7: trava das condições (fechamento obrigatório da Nio) — já saíram nesta conversa?
     // 10/11: frase nova do bloco ("As condições do seu plano:"); a antiga vale para as conversas de antes.
     condicoesEnviadas: historico.some((h) => h.papel === 'mari' && /Antes de fechar, rapidinho as condições|As condições do seu plano:/.test(String(h.texto || ''))),

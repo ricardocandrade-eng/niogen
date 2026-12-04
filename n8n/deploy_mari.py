@@ -517,7 +517,9 @@ def build(ids):
             _n.update(retryOnFail=True, maxTries=3, waitBetweenTries=2000)
     # Adendo 2 (prompt 16, Parte G): rastro do handoff no Chatwoot — etiquetas, nota privada, time backoffice.
     # Só no modo chatwoot; cada chamada com onError = segue (o handoff nunca derruba a resposta ao cliente).
-    iff('9c · Chatwoot handoff?', "={{ $('2 · Entrada').first().json.modo === 'chatwoot' && !!$('2 · Entrada').first().json.chatwootConversationId }}", 6600, 0)
+    # 0486 (pós-venda 2/4): o handoff do pós-venda já abriu a conversa com a nota do assunto no banco (mari_handoff__nucleo) —
+    # sem etiqueta handoff-humano, sem time e sem a nota do briefing de venda.
+    iff('9c · Chatwoot handoff?', "={{ $('2 · Entrada').first().json.modo === 'chatwoot' && !!$('2 · Entrada').first().json.chatwootConversationId && !($('9 · Handoff').first().json || {}).pos_venda }}", 6600, 0)
     add('9b · Supabase briefing', 'n8n-nodes-base.httpRequest', 4.2, {
         'method': 'GET',
         'url': f"={SB}/rest/v1/mari_conversas?id=eq.{{{{ $('10 · Salvar turno').first().json.r.conversaId }}}}&select=handoff_briefing,handoff_motivo,venda_id",
