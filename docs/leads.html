@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="assets/app.css?v=021226-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-busca2"></script>
+<script src="assets/app.js?v=041226-busca3"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
 <script src="assets/ficha.js?v=021226-f1"></script>
@@ -168,8 +168,11 @@
   // 04/12: a regra única de busca (NG.busca). Com busca, o lead aparece mesmo com OS, fora do período ou de outra aba
   // (antes a L-641, já com OS, sumia mesmo buscando pelo nome).
   const temBusca = () => !!f.q.trim();
+  // 04/12 (Ricardo: "Faz a Leads buscar pelo nome da conversa também"): o nome da conversa entra junto (chega na 1ª busca por texto).
   function casaBusca(l) {
-    return NG.buscaCasa(NG.busca(f.q, render), { conversa: l.conversa_id, venda: l.venda_id, textos: [l.nome, l.cidade, l.plano], digitos: [l.telefone] });
+    const b = NG.busca(f.q, render);
+    const nc = b && b.palavras && l.conversa_id ? NG.nomesConversa(render) : null;
+    return NG.buscaCasa(b, { conversa: l.conversa_id, venda: l.venda_id, textos: [l.nome, l.cidade, l.plano, nc && nc[l.conversa_id]], digitos: [l.telefone] });
   }
   // Tudo menos a pílula: a base das contagens das pílulas.
   const base = (R) => R.filter((l) => (temBusca() || semOS(l)) && casaBusca(l) && (!f.etapa || l.etapa === f.etapa) && (!f.status || l.status === f.status) && (!f.vez || l.vez === f.vez) && (!f.saida || l.saida_motivo === f.saida));
