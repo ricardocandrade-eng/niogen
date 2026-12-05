@@ -1,6 +1,6 @@
 -- id: X212
 -- titulo: 0492 (P169): ponto a 80 m da borda de uma célula livre (fora dela) → conferir_no_mapa → elegivel_mancha (nunca Saída automática)
--- tipo: regra_nova
+-- tipo: atual
 -- mancha de teste (MG): livre (lon -43.355..-43.345), semi ao lado (-43.345..-43.335) e bloqueada longe (-43.300..-43.290)
 select gen_random_uuid() as carga \gset
 select public.mancha_lote(:'carga', 'MG', '[

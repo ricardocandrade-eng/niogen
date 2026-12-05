@@ -1,6 +1,6 @@
 -- id: X211
 -- titulo: 0492 (P169): ponto fora da mancha (ou em célula bloqueada) → sem_cobertura como antes; importação vazia ou com linhas ruins mantém a carga anterior e fica registrada
--- tipo: regra_nova
+-- tipo: atual
 -- mancha de teste (MG): livre (lon -43.355..-43.345), semi ao lado (-43.345..-43.335) e bloqueada longe (-43.300..-43.290)
 select gen_random_uuid() as carga \gset
 select public.mancha_lote(:'carga', 'MG', '[
