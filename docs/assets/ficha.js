@@ -42,6 +42,7 @@
   let abertos = null;      // blocos abertos (null = o padrão: só o do próximo passo)
   let edicao = null;       // bloco em edição
   let formAtivo = null;    // formulário aberto na faixa do próximo passo
+  let parceirosAtivos = null;   // 0495: lista para "Trocar parceiro" (carrega no 1º clique)
   let empurrou = false;    // a ficha criou a entrada no histórico (fechar = voltar)
   let consultarDfv = null; // consulta da base DFV do bloco Endereço em edição
   let usuariosCache = null;
@@ -650,6 +651,21 @@
     conf_devolver: () => formWrap('conf_devolver', 'Devolver ao parceiro',
       'A venda volta ao parceiro com o motivo da lista para ele corrigir e reenviar. Continua em Qualificado.', formMotivoConf(), 'Devolver ao parceiro'),
     // 0115: venda indevida (só admin) — não paga, cancela o que estava previsto e zera a ajuda de custo do mês do parceiro.
+    // 0495 (Ricardo, 04/12): rua → parceiro e parceiro → parceiro; nunca parceiro → rua. Admin/backoffice, com motivo.
+    trocar_parceiro: (v) => {
+      const ehParc = v.origem === 'parceiro_pap';
+      const vendida = ['1_vendido', '2_aguardando_instalacao', '3_instalado', '4_ativo_provisorio', '5_comissao_firme'].includes(v.status);
+      const lista = (parceirosAtivos || []).filter((p) => !(ehParc && p.id === v.parceiro_id));
+      const texto = (ehParc ? `Hoje a venda é de <b>${esc(v.parceiro_nome || 'outro parceiro')}</b>. A conferência de qualidade fica como está.`
+        : vendida ? 'A venda já passou de Qualificado: a conferência de qualidade entra <b>aprovada</b>.'
+          : 'A venda entra em conferência de qualidade, como na Nova venda.')
+        + ' Depois de ser de parceiro, ela não volta a ser "rua". Instalada e confirmada pela Nio, os lançamentos do parceiro saem na hora.';
+      const corpo = lista.length
+        ? `<label class="campo">Parceiro (só ativos)<select name="parceiro" required><option value="">Escolher o parceiro…</option>${lista.map((p) => `<option value="${esc(p.id)}">${esc(p.nome)}${p.cidade ? ` · ${esc(p.cidade)}` : ''}</option>`).join('')}</select></label>
+           <label class="campo">Motivo (obrigatório)<textarea name="motivo_par" maxlength="300" required placeholder="Ex.: lançada como rua, é do parceiro"></textarea></label>`
+        : '<p class="vazio">Nenhum parceiro ativo para escolher: cadastre e aprove o parceiro em Parceiros PAP antes.</p>';
+      return formWrap('trocar_parceiro', ehParc ? 'Trocar o parceiro da venda' : 'Passar a venda para um parceiro', texto, corpo, ehParc ? 'Trocar parceiro' : 'Passar para o parceiro');
+    },
     conf_indevida: () => formWrap('conf_indevida', 'Marcar venda indevida',
       'Venda fora das regras do programa (fraude, cliente que já era Nio, dado falso…). O que esta venda ia pagar é cancelado e o parceiro fica sem a ajuda de custo do mês. O parceiro vê só "Venda fora das regras do programa". Dá para desmarcar.',
       '<label class="campo">Motivo interno (obrigatório)<textarea name="motivo_ind" maxlength="300" required></textarea></label>', 'Marcar indevida'),
@@ -1105,6 +1121,19 @@
     },
     async conf_reprovar(fd) { return confSalvar(fd, 'reprovada'); },
     async conf_devolver(fd) { return confSalvar(fd, 'devolvida'); },
+    async trocar_parceiro(fd) {
+      const par = String(fd.get('parceiro') || '');
+      const motivo = String(fd.get('motivo_par') || '').trim();
+      if (!par) { NG.toast('Escolha o parceiro.', 'bad'); return false; }
+      if (!motivo) { NG.toast('Escreva o motivo da troca.', 'bad'); return false; }
+      const { data, error } = await NG.sb.rpc('venda_trocar_parceiro', { p_venda: d.v.id, p_parceiro: par, p_motivo: motivo });
+      if (error) { NG.toast(NG.msgErro(error), 'bad'); return false; }
+      NG.toast((data && data.resumo) || 'Parceiro trocado', 'ok');
+      formAtivo = null;
+      await recarregar();
+      avisarOuvintes(null);
+      return true;
+    },
     async conf_indevida(fd) {
       const motivo = String(fd.get('motivo_ind') || '').trim();
       if (!motivo) { NG.toast('Escreva o motivo da venda indevida.', 'bad'); return false; }
@@ -1933,6 +1962,8 @@
     if (bo && temCw && (dono === 'pessoa' || dono === 'time')) b.push('<button type="button" class="btn btn-ghost btn-sm" data-momento="devolver_mari" title="Tira a atribuição no Chatwoot e deixa nota: a Mari continua com o contexto">Devolver para a Mari</button>');
     if (bo && temCw && !cv.nao_contatar) b.push('<button type="button" class="btn btn-ghost btn-sm" data-momento="parar" title="Etiqueta nao-contatar, nota, resolve a conversa e para tudo">Cliente pediu para parar</button>');
     if (bo && NG.etapaDe(v).n >= 2 && NG.etapaDe(v).n <= 4) b.push('<button type="button" class="btn btn-ghost btn-sm" data-f="trocar-plano" title="Upsell ou troca feita no portal: o valor e a comissão se recalculam">Trocar plano</button>');
+    // 0495: venda lançada sem o parceiro (ou no parceiro errado)
+    if (bo && v.status !== 'saida' && !v.parceiro_indevida) b.push(`<button type="button" class="btn btn-ghost btn-sm" data-f="trocar-parceiro" title="Venda que é de um parceiro PAP: passa para ele (ou troca o parceiro), com motivo">${v.origem === 'parceiro_pap' ? 'Trocar parceiro' : 'É de parceiro…'}</button>`);
     // F5/F6: Saída só antes de instalar e só para o time ou o dono da venda (o que o lead_sair aceita)
     if ((bo || [v.vendedor_id, v.criado_por].includes((NG.usuario || {}).id)) && !v.instalado_em && !['saida', '3_instalado', '4_ativo_provisorio', '5_comissao_firme'].includes(v.status)) {
       b.push('<button type="button" class="btn btn-ghost btn-sm" data-f="saida-form">Saída…</button>');
@@ -3004,6 +3035,16 @@ Registrar?`)) return;
         return;
       }
       if (acao === 'detalhes') { detalhes = !detalhes; render(); return; }
+      if (acao === 'trocar-parceiro') {
+        if (formAtivo === 'trocar_parceiro') { formAtivo = null; render(); return; }
+        if (!parceirosAtivos) {
+          const { data, error } = await NG.sb.from('parceiros').select('id, nome, cidade').eq('status', 'ativo').order('nome');
+          if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+          parceirosAtivos = data || [];
+        }
+        formAtivo = 'trocar_parceiro'; render();
+        return;
+      }
       if (acao === 'trocar-plano') {
         detalhes = true; edicao = 'plano'; formAtivo = null; render();
         const bl = raiz.querySelector('[data-bloco="plano"]');
