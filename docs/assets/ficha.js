@@ -5268,6 +5268,7 @@ Registrar?`)) return;
       // 15/11 noite (Ricardo: "organize os itens dos 3 pontinhos"): Agir (vem do AGORA e do topo) · Mover para · Ver em · Copiar e conferir
       const menu = `<!--MENU-AG-->${ehAdmin ? `<div class="fc-mlab">Mover para</div><div class="fc-mrow">${DESTINOS.filter(([st]) => NG.etapaDe(st).id !== atual).map(([st, n]) => `<button type="button" class="fc-mchip" data-f="mover" data-st="${st}">${esc(n)}</button>`).join('')}</div>` : ''}
         ${ehBO() && v.status !== 'saida' && !v.instalado_em ? `<div class="fc-mlab">Titular e portal</div><button type="button" class="fc-mitem" data-f="trocar-titular">Trocar o titular (CPF de parente)</button><button type="button" class="fc-mitem" data-f="gravar-interesse">${v.nio_interesse ? `Interesse do portal · ${esc(v.nio_interesse)}` : 'Gravar o Interesse do portal'}</button><button type="button" class="fc-mitem" data-f="bio-ler">Consultar a biometria no GED360</button>` : ''}
+        ${ehBO() && v.status !== 'saida' && !v.parceiro_indevida ? `<div class="fc-mlab">Parceiro PAP</div><button type="button" class="fc-mitem" data-f="trocar-parceiro" title="Venda que é de um parceiro PAP: passa para ele (ou troca o parceiro), com motivo">${v.origem === 'parceiro_pap' ? `Trocar parceiro (hoje: ${esc(v.parceiro_nome || '—')})` : 'É de parceiro…'}</button>` : ''}   <!-- 0495 -->
         <div class="fc-mlab">Ver em</div>
         ${d.conversaId ? `<a class="fc-mitem" href="mari.html?conversa=${esc(d.conversaId)}">Tela Mari</a>` : ''}
         <a class="fc-mitem" href="vendas.html?vista=quadro&amp;etapa=${esc(atual)}">Funil (Quadro)</a>
@@ -5478,7 +5479,7 @@ Registrar?`)) return;
     const b = ev.target.closest('[data-f]');
     const a = b ? b.dataset.f : '';
     if (!a.startsWith('fc-') && !a.startsWith('fc2-')) {   // 14/11: fc2-* = ficha nova (corrigir, etapas da Jornada, Consultar viabilidade)
-      if (['pend-abrir', 'pend-adiar', 'pend-encerrar', 'pend-saida', 'viab-form', 'ref-form', 'saida-form', 'ir-conferencia', 'pend-viab', 'pend-conf'].includes(a)) { fc.pend = false; fc.etapa = null; fc.passo = true; fc.aba = 'ficha'; render(); return; }   // celular: o formulário abre na aba Ficha
+      if (['pend-abrir', 'pend-adiar', 'pend-encerrar', 'pend-saida', 'viab-form', 'ref-form', 'saida-form', 'ir-conferencia', 'pend-viab', 'pend-conf', 'trocar-parceiro'].includes(a)) { fc.pend = false; fc.etapa = null; fc.passo = true; fc.aba = 'ficha'; render(); return; }   // celular: o formulário abre na aba Ficha
       if (a === 'trocar-plano') { fc.ver = 'venda'; fc.passo = false; render(); return; }
       if (a === 'cancelar' && !(b && b.closest('.f-bloco'))) { fc.passo = false; render(); return; }
       if (a === 'mover') { fc.menu = false; fc.passo = true; fc.aba = 'ficha'; mudou = true; }   // celular: o formulário (Saída, OS, data) abre na aba Ficha
