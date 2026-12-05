@@ -399,7 +399,6 @@
         ...(p.inclusos || []).map((i) => `🎁 ${i}`),
         p.portfolio === 'empresas' ? '🏢 Para MEI e empresas (CNPJ)' : null,
         '',
-        habTxt(p),
         `Oferta para ${nome}/${uf}, sujeita à cobertura no seu endereço (confiro pelo CEP e número).`,
       ].filter((l) => l !== null).join('\n');
     }
