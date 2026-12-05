@@ -522,8 +522,7 @@
       if (!envio.end.numero) { toast('Falta o número da casa.', 'bad'); num.focus(); return; }
       b.disabled = true; b.textContent = 'Conferindo…';
       try {
-        envio.cons = await rpc('parceiro_consultar_endereco', { p_cep: envio.end.cep, p_numero: envio.end.numero, p_complemento: envio.end.complemento || null,
-          p_cidade: envio.end.cidade, p_uf: envio.end.uf, p_bairro: envio.end.bairro || null });
+        envio.cons = await consultarNio();
         document.getElementById('e-res').innerHTML = resEndereco(envio.cons);
         document.getElementById('e-seguir').hidden = !envio.cons.pode_seguir;
       } catch (e) { toast(erroTxt(e), 'bad'); }
@@ -532,10 +531,21 @@
     document.getElementById('e-seguir').addEventListener('click', () => { envio.passo = 2; envio.planos = null; telaEnviar(); });
     if (!e.cep) setTimeout(() => cep.focus(), 50);
   }
+  // 0499: DFV ao vivo + mancha da Nio pela edge function parceiro-viabilidade; se ela falhar, a consulta do banco (fica "confirmar")
+  async function consultarNio() {
+    const e = envio.end;
+    try {
+      const { data, error } = await sb.functions.invoke('parceiro-viabilidade', { body: {
+        cep: e.cep, numero: e.numero, complemento: e.complemento || null, cidade: e.cidade, uf: e.uf, bairro: e.bairro || null } });
+      if (!error && data && typeof data.pode_seguir === 'boolean') return data;
+    } catch (err) { /* segue para a consulta de reserva */ }
+    return rpc('parceiro_consultar_endereco', { p_cep: e.cep, p_numero: e.numero, p_complemento: e.complemento || null,
+      p_cidade: e.cidade, p_uf: e.uf, p_bairro: e.bairro || null });
+  }
   function resEndereco(c) {
     const lugar = [envio.end.logradouro, envio.end.bairro, envio.end.cidade].filter(Boolean).join(' · ');
     if (c.pode_seguir && c.cobertura === 'tem') return faixa('verde', 'Tem Nio neste endereço', `${lugar}. Ninguém está atendendo este endereço. Pode seguir.`);
-    if (c.pode_seguir) return faixa('amarelo', 'Pode enviar', c.mensagem);
+    if (c.pode_seguir) return faixa('amarelo', 'Pode enviar: o backoffice confirma a cobertura', c.mensagem);
     return faixa('vermelho', 'Não dá para enviar', c.mensagem);
   }
 
