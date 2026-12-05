@@ -615,6 +615,14 @@ function violacoesDe(t) {
     && ['recusa_compra', 'interesse_caindo'].includes(norm(handoffYaml.motivo_handoff || '').replace(/[^a-z_]/g, ''))) {
     v.push('aceitou o primeiro "não" do cliente sem nenhum argumento — ele não disse "não quero" nem pediu para parar: tire o [HANDOFF], valide em meia frase, responda ao motivo que ele deu com UM argumento do Bloco 4b (sem motivo claro: preço fixo até janeiro/2030), termine com uma pergunta leve e emita [OBJECAO: outra]. Se ele recusar de novo, aí sim despedida recusa_compra');
   }
+  // 05/12 (bateria parcial, cenário as): com plano escolhido, a cliente mandou só "Seg, 07/12" (a data da instalação) logo depois
+  // de "o e-mail está certinho?" e a Mari abriu espera de múltiplos decisores ("perto do dia 07/12 a gente te chama") — a venda parou.
+  // Uma data sozinha, sem falar em decidir/pensar/chamar depois, é a preferência de instalação: nunca despedida com retorno.
+  if (V7 && handoffYaml && !posHandoff && (ctx.conversa || {}).plano_escolhido
+    && ['multiplos_decisores', 'interesse_caindo'].includes(norm(handoffYaml.motivo_handoff || '').replace(/[^a-z_]/g, ''))
+    && /^((seg|ter|qua|qui|sex|sab|dom)[a-z-]*,? )?(dia )?[0-3]?\d\s*\/\s*[01]?\d(\s*\/\s*\d{2,4})?[.!]*$|^(segunda|terca|quarta|quinta|sexta|sabado)(-feira)?[.!]*$/.test(msgObj.trim())) {
+    v.push('tratou a data que o cliente mandou como retorno e encerrou a conversa — uma data sozinha, sem ele falar em decidir, pensar ou chamar depois, é a preferência de INSTALAÇÃO: tire o [HANDOFF] e o [AGENDAMENTO_RETORNO], emita [DADOS_COLETADOS: instalacao=<a data>] e siga a coleta (responda o que estava pendente ou peça o próximo dado)');
+  }
   // 23/11 (L-270, Ricardo: "falar nisso espanta o cliente"): a Mari não puxa a taxa de instalação. Fora do bloco de
   // condições, taxa/multa/proporcional/fidelidade só se o cliente perguntou de fidelidade, multa ou de sair antes; se ele
   // perguntou só da instalação, vale "a instalação é isenta", sem valor nem meses.
@@ -758,6 +766,25 @@ if (V7 && !handoffYaml && baloes.length) {
   })
     .filter(Boolean).join('\n\n')).filter((b) => b.trim());
   if (limpos.length || tags.botoes || tags.carrossel) baloes = limpos;
+}
+// 05/12 (bateria parcial, cenários aq e as; P14 em 5 de 6 rodadas): "Deixei a preferência anotada…" e, na fala seguinte, "Já deixei
+// anotado: …". Se a Mari já disse "anotad…" nesta conversa, a frase com "anotad…" desta fala sai; "Já deixei anotado: X" vira
+// "Fica assim: X" (o dado fica). Fora da despedida de handoff e das listas "•"; frase com pergunta fica.
+{
+  const histN = Array.isArray((prep.consolidado || {}).historico) ? prep.consolidado.historico : [];
+  const jaAnotou = histN.some((h) => h && h.papel === 'mari' && /anotad/.test(norm(String(h.texto || ''))));
+  if (V7 && !handoffYaml && jaAnotou && baloes.length) {
+    const limpos = baloes.map((b) => b.split('\n\n').map((p) => {
+      if (/^•/.test(p.trim()) || !/anotad/.test(norm(p))) return p;
+      return p.split(/(?<=[.!?])[ \t]+/).map((f) => {
+        if (!/anotad/.test(norm(f)) || f.includes('?')) return f;
+        const dois = f.match(/^(.*?)\b(j[áa] )?(deixei|t[áa]|fica|ficou) (tudo |bem )?anotad[oa]( aqui)?\s*:\s*(.+)$/i);
+        if (dois) return dois[1].trim() ? `${dois[1]}fica assim: ${dois[6]}` : `Fica assim: ${dois[6]}`;
+        return '';
+      }).filter((f) => f.trim()).join(' ').trim();
+    }).filter(Boolean).join('\n\n')).filter((b) => b.trim());
+    if (limpos.length || tags.botoes || tags.carrossel) baloes = limpos;
+  }
 }
 // 10/11 (rodada única, item "sem emoji em pedido de dado"): parágrafo que pede nome, CPF, e-mail, CEP, número,
 // complemento ou referência sai sem emoji ("…pode me mandar? 😊" → "…pode me mandar?").
@@ -1460,6 +1487,19 @@ if (V7 && handoff && motivo === 'fora_de_area') {
   const cid = String(c.cidade || '').trim();
   texto = `Poxa${nm ? `, ${nm}` : ''}, por enquanto a gente atende só algumas das cidades onde a Nio tem fibra${cid ? `, e ${cid} ainda não está entre elas` : ''} 😕 Obrigada pelo contato!`;
   baloes = [texto];
+}
+// 05/12 (bateria parcial, cenário ar; P45): retorno combinado (múltiplos decisores / interesse caindo com data) = quem chama perto do
+// dia é a gente. Sai a frase "Qualquer coisa, é só me chamar por aqui." da despedida; o resto fica.
+if (V7 && handoff && ['multiplos_decisores', 'interesse_caindo'].includes(motivo) && upd.agendamento_retorno) {
+  const RX_CHAMAR = /\b(e|eh) so (me )?(chamar|mandar (um )?(oi|mensagem))\b/;
+  const semChamar = (b) => b.split('\n\n').map((p) => p.split(/(?<=[.!?])[ \t]+/).filter((f) => !RX_CHAMAR.test(norm(f))).join(' ').trim())
+    .filter(Boolean).join('\n\n');
+  const baloesC = baloes.map(semChamar).filter((b) => b.trim());
+  const textoC = semChamar(texto || '');
+  if (textoC.trim()) {
+    if (baloes.length && baloes.join('\n\n') === texto) baloes = baloesC;
+    texto = textoC;
+  }
 }
 // Balões finais: texto final (a despedida de segurança acima pode ter preenchido o texto depois do corte).
 let baloesFinais = baloes.length && baloes.join('\n\n') === texto ? baloes : (texto ? [texto] : []);
