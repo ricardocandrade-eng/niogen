@@ -145,7 +145,7 @@ details.gaveta > div { padding: 0 16px 16px; display: flex; flex-direction: colu
 .extrato .neg { color: var(--amarelo); }
 
 /* menu de baixo */
-.menu { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--borda); background: rgba(10, 31, 18, .92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+.menu { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--borda); background: rgba(10, 31, 18, .92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
         padding-bottom: env(safe-area-inset-bottom); max-width: 480px; margin: 0 auto; z-index: 5; }
 .menu a { min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; color: var(--apagado); text-decoration: none; }
 .menu a.ativo { color: var(--verde); font-weight: 800; }
@@ -213,3 +213,23 @@ details.gaveta > div { padding: 0 16px 16px; display: flex; flex-direction: colu
 .degraus-lista span:first-child { font-weight: 800; color: var(--texto); }
 .degraus-lista span:nth-child(2) { color: var(--apagado); font-variant-numeric: tabular-nums; }
 .degraus-lista b { color: var(--verde); font-weight: 900; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+
+/* 0498 · Planos e cidades (05/12/2026) */
+.pl-raiz { display: flex; flex-direction: column; gap: 16px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.seg-bt { min-height: 48px; border-radius: 12px; border: 1px solid var(--campo); background: var(--cartao); color: var(--texto); font-size: 15px; font-weight: 600; cursor: pointer; }
+.seg-bt.ativo { background: var(--verde-fundo); border-color: var(--verde); color: var(--verde); }
+.seg-bt:focus-visible, .opcao:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+.opcao.sug { width: 100%; text-align: left; color: var(--texto); font: inherit; min-height: 52px; }
+.cartao.plano { gap: 6px; }
+.pl-vel { font-size: 28px; font-weight: 900; letter-spacing: -0.03em; color: var(--verde); line-height: 1.1; }
+.pl-nome { font-size: 15px; font-weight: 700; color: var(--suave); }
+.pl-preco { display: flex; align-items: baseline; gap: 4px; margin-top: 4px; }
+.pl-preco b { font-size: 30px; font-weight: 900; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.pl-preco span { color: var(--apagado); font-size: 15px; }
+.pl-ganha { text-align: right; font-size: 12px; color: var(--apagado); line-height: 1.2; }
+.pl-ganha b { display: block; color: var(--verde); font-size: 18px; font-weight: 900; }
+.pl-itens { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--suave); }
+.pl-itens li { display: flex; gap: 8px; align-items: baseline; }
+.pl-itens li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--verde); flex-shrink: 0; transform: translateY(-2px); }
+.menu a { padding: 0 2px; text-align: center; }

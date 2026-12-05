@@ -1,5 +1,5 @@
 /* NIOGEN | docs/parceiro/pocket.js | 10/11/2026 — Claude Code (docs/Prompt_pocket_parceiro_101126_2025.md)
- * Pocket do Parceiro. Rotas por hash: #entrar · #seja · #inicio · #vendas · #enviar · #pagamentos · #eu.
+ * Pocket do Parceiro. Rotas por hash: #entrar · #seja · #inicio · #vendas · #planos (0498) · #enviar · #pagamentos · #eu.
  * Login (05/12/2026, 0497) = LINK FIXO do parceiro (?c=<chave>) que o admin manda pelo WhatsApp: a cada abertura sem sessão, a edge
  * function parceiro-acesso confere a chave e devolve um token de uso único que este arquivo troca pela sessão (verifyOtp).
  * A chave fica guardada no aparelho (localStorage niogen-pocket-chave) para reentrar sozinho se a sessão cair; "Sair" apaga.
@@ -326,6 +326,96 @@
     }));
   }
 
+  // ================================================================ Planos e cidades (0498)
+  // Uma chamada (parceiro_tabela): cidades da área [uf, cidade, cluster] e planos vigentes com a comissão do parceiro.
+  // A tabela de preço depende do cluster da cidade; a tela nunca mostra "cluster" nem "BTU" — só a cidade e os preços.
+  let TAB = null;
+  const pl = { cid: null, port: 'varejo', filtro: '' };
+  const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const reais = (v) => (v == null ? '' : moeda(v));
+  async function telaPlanos() {
+    render('<div class="carregando">Carregando…</div>', 'planos');
+    try { if (!RES) await carregarResumo(); if (RES.status !== 'ativo') return telaStatus(); if (!TAB) TAB = await rpc('parceiro_tabela'); }
+    catch (e) { return erroCarga(e); }
+    const cidades = TAB.cidades || [];
+    if (!pl.cid && TAB.cidade_parceiro) {
+      const alvo = semAcento(String(TAB.cidade_parceiro).replace(/\s*[-/]\s*[A-Za-z]{2}$/, '').replace(/\s+[A-Z]{2}$/, ''));
+      pl.cid = cidades.find((c) => semAcento(c[1]) === alvo) || null;
+    }
+    const ufs = [...new Set(cidades.map((c) => c[0]))];
+    render(`<div id="pl-raiz" class="pl-raiz"><h1>Planos da Nio</h1>
+      <label class="campo"><span>Cidade do cliente</span>
+        <input type="search" id="pl-busca" placeholder="Digite a cidade" autocomplete="off" autocapitalize="words" enterkeyhint="search" value="${pl.cid ? esc(pl.cid[1]) : ''}"></label>
+      <div class="lista" id="pl-sugest" hidden></div>
+      <div id="pl-corpo" class="lista" style="gap:12px">${corpoPlanos()}</div>
+      <div style="margin-top:8px"><h2 style="margin:0">Cidades atendidas</h2>
+        <p class="sub">${numero(cidades.length)} cidades em ${ufs.length} estados. Toque numa cidade para ver os preços dela.</p></div>
+      <label class="campo"><span class="sr">Procurar</span><input type="search" id="cid-filtro" placeholder="Procurar cidade ou estado (ex.: MG)" autocomplete="off" value="${esc(pl.filtro)}"></label>
+      <div class="lista" id="cid-lista">${listaCidades()}</div></div>`, 'planos');
+    const $busca = document.getElementById('pl-busca');
+    const $sug = document.getElementById('pl-sugest');
+    $busca.addEventListener('input', () => {
+      const q = semAcento($busca.value);
+      if (q.length < 2) { $sug.hidden = true; $sug.innerHTML = ''; return; }
+      const achou = cidades.filter((c) => semAcento(c[1]).includes(q)).sort((a, b) => (semAcento(a[1]).startsWith(q) ? 0 : 1) - (semAcento(b[1]).startsWith(q) ? 0 : 1)).slice(0, 8);
+      $sug.hidden = false;
+      $sug.innerHTML = achou.length ? achou.map((c) => `<button type="button" class="opcao sug" data-cid="${cidades.indexOf(c)}"><span class="o-txt"><span class="o-nome">${esc(c[1])}</span><span class="o-det">${esc(c[0])}</span></span></button>`).join('')
+        : '<div class="faixa amarelo"><div><b>Cidade fora da lista</b><span>A Nio não vende nesta cidade, ou o nome está diferente. Confira em Cidades atendidas, abaixo.</span></div></div>';
+    });
+    $busca.addEventListener('focus', () => $busca.select());
+    const escolher = (i) => { pl.cid = cidades[i]; $sug.hidden = true; telaPlanos().then(() => window.scrollTo(0, 0)); };
+    // o clique fica no invólucro desta tela (nasce de novo a cada desenho): nada acumula em $tela
+    document.getElementById('pl-raiz').addEventListener('click', (ev) => {
+      const c = ev.target.closest('[data-cid]');
+      if (c) { escolher(Number(c.dataset.cid)); return; }
+      const s = ev.target.closest('[data-port]');
+      if (s) { pl.port = s.dataset.port; document.getElementById('pl-corpo').innerHTML = corpoPlanos(); }
+    });
+    const $f = document.getElementById('cid-filtro');
+    $f.addEventListener('input', () => { pl.filtro = $f.value; document.getElementById('cid-lista').innerHTML = listaCidades(); });
+
+    function corpoPlanos() {
+      if (!pl.cid) return '<div class="vazio">Escolha a cidade do cliente para ver os planos e quanto você ganha em cada um.</div>';
+      const [uf, nome, cluster] = pl.cid;
+      const doCluster = (TAB.planos || []).filter((p) => p.cluster === cluster);
+      const temEmp = doCluster.some((p) => p.portfolio === 'empresas');
+      if (pl.port === 'empresas' && !temEmp) pl.port = 'varejo';
+      const lista = doCluster.filter((p) => p.portfolio === pl.port);
+      const hab = lista[0] ? (lista[0].taxa_a_vista ? `Habilitação de ${reais(lista[0].habilitacao)} à vista na 1ª fatura.`
+        : `Habilitação de ${reais(lista[0].habilitacao)} isenta ficando ${lista[0].isencao_meses} meses (cancelou antes, paga o proporcional aos meses restantes).`) : '';
+      return `<div class="linha centro"><b style="font-size:18px">${esc(nome)} · ${esc(uf)}</b></div>
+        ${temEmp ? `<div class="seg" role="group" aria-label="Tipo de cliente">
+          <button type="button" class="seg-bt${pl.port === 'varejo' ? ' ativo' : ''}" data-port="varejo" aria-pressed="${pl.port === 'varejo'}">Para casa</button>
+          <button type="button" class="seg-bt${pl.port === 'empresas' ? ' ativo' : ''}" data-port="empresas" aria-pressed="${pl.port === 'empresas'}">Para empresa</button></div>` : ''}
+        ${lista.length ? lista.map((p) => {
+          const itens = [p.wifi, p.chip ? `Chip de celular: ${p.chip}` : null, ...(p.inclusos || [])].filter(Boolean);
+          return `<div class="cartao plano">
+            <div class="linha"><span class="pl-vel">${esc(p.velocidade || '')}</span>${p.comissao != null ? `<span class="pl-ganha">você ganha<b>${esc(moeda(p.comissao))}</b></span>` : ''}</div>
+            <div class="pl-nome">${esc(p.nome)}</div>
+            <div class="pl-preco"><b>${esc(moeda(p.preco))}</b><span>/mês</span></div>
+            <div class="sub">${p.preco_cartao != null && Number(p.preco_cartao) !== Number(p.preco) ? `Boleto ou débito. No cartão: <b style="color:var(--texto)">${esc(moeda(p.preco_cartao))}</b>/mês` : 'Mesmo preço no boleto, débito ou cartão'}</div>
+            ${itens.length ? `<ul class="pl-itens">${itens.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+          </div>`;
+        }).join('') : '<div class="vazio">Sem plano vigente para esta cidade agora.</div>'}
+        ${hab ? `<p class="sub">${esc(hab)}${pl.port === 'empresas' ? ' Planos para MEI e empresas (CNPJ).' : ''}</p>` : ''}
+        <div class="faixa amarelo">${ICO.alerta}<div><b>A cidade na lista não garante a rua</b><span>Quem confirma a cobertura é o CEP e o número, no Enviar venda.</span></div></div>
+        <a class="bt" href="#enviar">${ICO.mais}Enviar uma venda</a>`;
+    }
+    function listaCidades() {
+      const q = semAcento(pl.filtro);
+      const porUf = {};
+      cidades.forEach((c, i) => {
+        if (q && !(semAcento(c[1]).includes(q) || semAcento(c[0]) === q)) return;
+        (porUf[c[0]] = porUf[c[0]] || []).push(i);
+      });
+      const chaves = Object.keys(porUf);
+      if (!chaves.length) return '<div class="vazio">Nenhuma cidade com esse nome.</div>';
+      const abrir = !!q || chaves.length === 1;
+      return chaves.map((uf) => `<details class="gaveta"${abrir ? ' open' : ''}><summary><span>${esc(uf)} <span class="sub">· ${porUf[uf].length} ${porUf[uf].length === 1 ? 'cidade' : 'cidades'}</span></span></summary>
+        <div><div class="chips">${porUf[uf].map((i) => `<button type="button" class="chip${pl.cid === cidades[i] ? ' ativo' : ''}" data-cid="${i}">${esc(cidades[i][1])}</button>`).join('')}</div></div></details>`).join('');
+    }
+  }
+
   // ================================================================ Enviar venda
   function limparEnvio() {
     Object.assign(envio, { passo: 1, inicio: null, end: {}, cons: null, cli: {}, planos: null, plano: null, forma: 'boleto', obs: '', pref: '', enviando: false, ok: null });
@@ -608,6 +698,7 @@
     if (h === 'seja') return telaSeja();
     if (!sessao) return telaEntrar();
     if (h === 'vendas') return telaVendas();
+    if (h === 'planos') return telaPlanos();
     if (h === 'enviar') return telaEnviar();
     if (h === 'pagamentos') return telaPagamentos();
     if (h === 'eu') return telaEu();
