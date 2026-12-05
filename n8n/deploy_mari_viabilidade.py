@@ -17,6 +17,9 @@
 #
 #  "mari_credito" (a cada 1 min, 7h–23h — 0138): conversa com a autorização do titular gravada (mari_credito_pendentes) → crédito
 #   pelo operador (acao 'iniciar', autorizado, endereço padrão, celular do WhatsApp + e-mail do cliente) → mari_credito_gravar.
+#  0492 (P169, 04/12): portal "sem viabilidade" → nó "5d · Onde fica (mancha)" acha a coordenada do endereço (a fachada do DFV
+#   quando ela está lá; senão a vizinha da mesma rua no DFV; senão o CEP no OpenStreetMap — só o CEP sai daqui) e manda em
+#   p_saida.geo: o mari_viab_gravar decide com a MANCHA da Nio na mesma gravação (elegivel_mancha · mancha_semi).
 # Uso: python n8n/deploy_mari_viabilidade.py [--dup | --cred] build | criar | estrutura | ativar | desativar | exportar | rodar
 #      (--dup = o workflow mari_duplicidade)
 
@@ -62,6 +65,24 @@ if (sc && sc !== 200 && sc !== 202) {
   fim = true; saida = { resultado: 'nao_classificado', motivo: 'o portal demorou mais que o n8n espera' };
 }
 return [{ json: { fim, ocupado, conversa_id: alvo.conversa_id, job_id: b.job_id || $json.job_id || null, saida, erro, volta } }];
+"""
+
+
+def _js_onde():
+    import deploy_mancha_nio as mn
+    return mn.JS_GEO + r"""
+// 0492 (P169): só quando o portal disse "sem viabilidade" — a coordenada vai para p_saida.geo (a mancha decide no banco)
+const j = $input.first().json;
+const est = $('4 · Estado').last().json;
+let geo = null;
+if (est && est.saida && est.saida.resultado === 'sem_viabilidade') {
+  const b = (j.statusCode === 200 && j.body && typeof j.body === 'object') ? j.body : {};
+  const f = b.fachada, v = b.regra_200m && b.regra_200m.vizinha_mais_proxima;
+  if (f && f.lat && f.lon) geo = { lat: Number(f.lat), lon: Number(f.lon), origem: 'dfv' };
+  else if (v && v.lat && v.lon) geo = { lat: Number(v.lat), lon: Number(v.lon), origem: 'rua' };
+  else { try { geo = await geoCep(this.helpers, $('2 · Supabase pendentes').first().json.cep); } catch (e) { geo = null; } }
+}
+return [{ json: Object.assign({}, j, { _geo: geo }) }];
 """
 
 
@@ -132,8 +153,11 @@ def build(ids):
         http('5c · DFV', EDGE_DFV,
              f"={{{{ JSON.stringify({{ cep: {a}.cep, numero: {a}.numero, complemento: {a}.complemento, uf: {a}.uf, municipio: {a}.municipio }}) }}}}",
              1380, -100, full=True, timeout=20000, onError='continueRegularOutput')
+        add('5d · Onde fica (mancha)', 'n8n-nodes-base.code', 2, {'jsCode': _js_onde().strip()}, 1490, -100,
+            onError='continueRegularOutput')
         http('8 · Supabase gravar', f'{dm.SB}/rest/v1/rpc/mari_viab_gravar',
-             "={{ JSON.stringify({ p_conversa: $('4 · Estado').last().json.conversa_id, p_saida: $('4 · Estado').last().json.saida, "
+             "={{ JSON.stringify({ p_conversa: $('4 · Estado').last().json.conversa_id, "
+             "p_saida: Object.assign({}, $('4 · Estado').last().json.saida, $json._geo ? { geo: $json._geo } : {}), "
              "p_dfv: ($json.statusCode === 200 && $json.body && typeof $json.body === 'object') ? $json.body : null, "
              "p_erro: $('4 · Estado').last().json.erro }) }}", 1600, 0, retryOnFail=True, maxTries=2, waitBetweenTries=5000)
 
@@ -141,7 +165,7 @@ def build(ids):
                 ('2 · Supabase pendentes', '3 · Pedir ao portal'), ('3 · Pedir ao portal', '4 · Estado'),
                 ('4 · Estado', '5 · Terminou?'), ('6 · Espera 12 s', '7 · Status'), ('7 · Status', '4 · Estado')]
     if not (DUP or CRED):
-        ligacoes.append(('5c · DFV', '8 · Supabase gravar'))
+        ligacoes += [('5c · DFV', '5d · Onde fica (mancha)'), ('5d · Onde fica (mancha)', '8 · Supabase gravar')]
     conns = {}
     for o, d in ligacoes:
         conns.setdefault(o, {'main': [[]]})['main'][0].append({'node': d, 'type': 'main', 'index': 0})

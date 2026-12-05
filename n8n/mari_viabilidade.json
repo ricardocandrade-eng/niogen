@@ -277,13 +277,27 @@
     },
     {
       "parameters": {
+        "jsCode": "const GEO_ERROS = [];   // amostra das falhas (fonte: mensagem), para o resumo\nasync function geoCep(helpers, cep) {\n  cep = String(cep || '').replace(/\\D/g, '');\n  if (cep.length !== 8) return null;\n  const ua = { 'User-Agent': 'niogen-mancha/1.0', 'Accept-Language': 'pt-BR' };\n  // 1ª fonte: AwesomeAPI (CEP brasileiro, centro do logradouro) — achou 12 de 12 no resgate de 04/12; OSM e BrasilAPI, 2 de 12\n  try {\n    const w = await helpers.httpRequest({ method: 'GET', url: 'https://cep.awesomeapi.com.br/json/' + cep, timeout: 8000, json: true });\n    if (w && w.lat && w.lng) return { lat: Number(w.lat), lon: Number(w.lng), origem: 'cep', fonte: 'awesomeapi' };\n  } catch (e) { if (GEO_ERROS.length < 5) GEO_ERROS.push(String(e.message || e).slice(0, 120)); /* tenta a outra fonte */ }\n  try {\n    const r = await helpers.httpRequest({ method: 'GET', url: 'https://nominatim.openstreetmap.org/search', headers: ua, timeout: 8000, json: true,\n      qs: { postalcode: cep.slice(0, 5) + '-' + cep.slice(5), country: 'Brazil', format: 'json', limit: 1 } });\n    const a = Array.isArray(r) ? r[0] : null;\n    if (a && a.lat && a.lon) return { lat: Number(a.lat), lon: Number(a.lon), origem: 'cep', fonte: 'osm' };\n  } catch (e) { if (GEO_ERROS.length < 5) GEO_ERROS.push(String(e.message || e).slice(0, 120)); /* tenta a outra fonte */ }\n  try {\n    const b = await helpers.httpRequest({ method: 'GET', url: 'https://brasilapi.com.br/api/cep/v2/' + cep, timeout: 8000, json: true });\n    const c = b && b.location && b.location.coordinates;\n    if (c && c.latitude && c.longitude) return { lat: Number(c.latitude), lon: Number(c.longitude), origem: 'cep', fonte: 'brasilapi' };\n  } catch (e) { /* sem coordenada: a mancha não decide */ }\n  return null;\n}\n\n// 0492 (P169): só quando o portal disse \"sem viabilidade\" — a coordenada vai para p_saida.geo (a mancha decide no banco)\nconst j = $input.first().json;\nconst est = $('4 · Estado').last().json;\nlet geo = null;\nif (est && est.saida && est.saida.resultado === 'sem_viabilidade') {\n  const b = (j.statusCode === 200 && j.body && typeof j.body === 'object') ? j.body : {};\n  const f = b.fachada, v = b.regra_200m && b.regra_200m.vizinha_mais_proxima;\n  if (f && f.lat && f.lon) geo = { lat: Number(f.lat), lon: Number(f.lon), origem: 'dfv' };\n  else if (v && v.lat && v.lon) geo = { lat: Number(v.lat), lon: Number(v.lon), origem: 'rua' };\n  else { try { geo = await geoCep(this.helpers, $('2 · Supabase pendentes').first().json.cep); } catch (e) { geo = null; } }\n}\nreturn [{ json: Object.assign({}, j, { _geo: geo }) }];"
+      },
+      "name": "5d · Onde fica (mancha)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1490,
+        -100
+      ],
+      "id": "db700aff-bed6-5564-ab62-53e98d513532",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
         "method": "POST",
         "url": "https://zlrfwbkblytnokuexjti.supabase.co/rest/v1/rpc/mari_viab_gravar",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "supabaseApi",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ p_conversa: $('4 · Estado').last().json.conversa_id, p_saida: $('4 · Estado').last().json.saida, p_dfv: ($json.statusCode === 200 && $json.body && typeof $json.body === 'object') ? $json.body : null, p_erro: $('4 · Estado').last().json.erro }) }}",
+        "jsonBody": "={{ JSON.stringify({ p_conversa: $('4 · Estado').last().json.conversa_id, p_saida: Object.assign({}, $('4 · Estado').last().json.saida, $json._geo ? { geo: $json._geo } : {}), p_dfv: ($json.statusCode === 200 && $json.body && typeof $json.body === 'object') ? $json.body : null, p_erro: $('4 · Estado').last().json.erro }) }}",
         "options": {
           "timeout": 30000
         }
@@ -386,6 +400,17 @@
       ]
     },
     "5c · DFV": {
+      "main": [
+        [
+          {
+            "node": "5d · Onde fica (mancha)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5d · Onde fica (mancha)": {
       "main": [
         [
           {

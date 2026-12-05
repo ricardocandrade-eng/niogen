@@ -297,7 +297,10 @@ if (V4) {
     + (['viavel', 'posse'].includes(nv) ? '' : ' (fluxo normal: planos e cobertura pela cidade — nunca diga nem insinue que o endereço não é atendido)'));
   // 12/11 (0133, Ricardo): a decisão do operador, igual à tela Cobertura (portal decide, DFV resgata) — Bloco 9 do prompt.
   if (V7) {
-    const cd = conv.cobertura_decisao || (conv.cep && conv.numero ? 'consultando' : 'sem_endereco');
+    // 04/12 (0492, P169): dentro da mancha da Nio (célula livre ou semi bloqueada) = o mesmo comportamento dos 200 m — fluxo normal,
+    // nunca comentar; quem pede a liberação (ou confere a célula semi) é o nosso time. O modelo vê elegivel_200m (o Bloco 9 do prompt não muda).
+    const cd0 = conv.cobertura_decisao || (conv.cep && conv.numero ? 'consultando' : 'sem_endereco');
+    const cd = ['elegivel_mancha', 'mancha_semi'].includes(cd0) ? 'elegivel_200m' : cd0;
     const det = conv.cobertura_detalhe || {};
     const unid = cd === 'unidade_fora_lista' && Array.isArray(det.unidades) ? det.unidades.slice(0, 12).map((u) => (typeof u === 'string' ? u : (u && (u.texto || u.nome)) || '')).filter(Boolean) : [];
     L.push(`cobertura_decisao (uso interno, nunca citar portal/sistema/consulta): ${cd}`

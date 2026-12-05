@@ -1340,6 +1340,8 @@ if (motivo) {
     const VIAB = {
       viavel: `✅ Viabilidade: VIÁVEL${vel} (portal) — ${ender}`,
       elegivel_200m: `⚠️ Viabilidade: só pelos 200 m (portal sem viabilidade, DFV com fachada viável) — ${ender}`,
+      elegivel_mancha: `⚠️ Viabilidade: dentro da mancha da Nio (portal sem viabilidade, DFV sem nada a 200 m, célula livre) — ${ender}`,   // 0492
+      mancha_semi: `⚠️ Viabilidade: célula SEMI BLOQUEADA da mancha da Nio (portal sem viabilidade) — ${ender}`,
       unidade_fora_lista: `⚠️ Viabilidade: unidade fora da lista do portal — ${ender}`,
       sem_cobertura: `❌ Viabilidade: SEM cobertura (portal e DFV) — ${ender}`,
       indefinida: `❔ Viabilidade: o portal não decidiu — ${ender}`,
@@ -1380,6 +1382,8 @@ if (motivo) {
     else if (c.nio_pedido_aberto === 'sim' || cr === 'pedido_em_andamento') fazer = 'NÃO abrir outro pedido: conferir no portal o pedido que já existe no CPF (recompra = multa R$ 500).';
     else if (dec === 'sem_cobertura') fazer = 'Conferir o CEP e o número com o cliente; se estiverem certos, encerrar pela Saída (sem cobertura).';
     else if (dec === 'elegivel_200m') fazer = 'Na Cobertura: conferir os 200 m no mapa e pedir a liberação ANTES de abrir o pedido.';
+    else if (dec === 'elegivel_mancha') fazer = 'Ficha › Viabilidade: conferir o ponto no mapa da mancha (colar a coordenada do Maps) e pedir a liberação pelo formulário (motivo "dentro da mancha") ANTES de abrir o pedido.';   // 0492
+    else if (dec === 'mancha_semi') fazer = 'Ficha › Viabilidade: abrir a pendência "célula semi bloqueada" (Revisar em 2 dias) e conferir com a Nio — não descartar.';
     else if (dec === 'unidade_fora_lista') fazer = 'Na Cobertura: escolher a unidade certa ou pedir o cadastro pelo formulário.';
     else if (cr === 'negado_antifraude') fazer = 'Antifraude (a Nio vê Nio no endereço): NÃO consultar outro CPF. Confirmar com o cliente se a Nio é dele/da casa (→ Já é cliente Nio) ou de outro morador (→ defesa na Nio); gravar em ficha › Crédito.';
     else if (cr === 'negado_debito') fazer = 'Débito na Nio: NÃO consultar outro CPF de cara. Ver no portal o valor da negociação (a Nio dá desconto) e oferecer quitar hoje; pagou → consultar o crédito de novo (ficha › Crédito) e fazer o pedido. Não quis → outra pessoa da casa como titular.';
