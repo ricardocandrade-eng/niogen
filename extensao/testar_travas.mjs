@@ -133,6 +133,20 @@ caso('oferta com preço errado para', !T.casarOferta(cartoes, { nomes: ['Nio Fib
 caso('endereço pelo número exato', T.alvoEndereco(['Rua A, 520 - Centro', 'Rua A, 52 - Centro'], '52').alvo === 'Rua A, 52 - Centro');
 caso('endereço único', T.alvoEndereco(['Rua A - Centro'], '').alvo === 'Rua A - Centro');
 caso('endereço sem número claro para', !T.alvoEndereco(['Rua A, 10', 'Rua B, 20'], '30').ok);
+// 0.13.2 (05/12, CEP 36705-120): a mesma rua cadastrada duas vezes — a rua da venda desempata
+const LEOP = ['Rua Professora Conceicao S M Castro, 95 - Arthur Leao, Leopoldina - MG',
+  'Rua Professora Conceição Soares Monteiro Castro, 95 - Arthur Leão, Leopoldina - MG'];
+const RUA_LEOP = 'Rua Professora Conceição Soares Monteiro Castro';
+caso('dois com o número, sem rua: para como antes', !T.alvoEndereco(LEOP, '95').ok);
+caso('dois com o número, rua desempata', T.alvoEndereco(LEOP, '95', RUA_LEOP).alvo === LEOP[1]);
+caso('rua desempata entre ruas diferentes', T.alvoEndereco(['Rua Álvaro Cruz, 99 - Centro', 'Rua Alvaro Coelho De Andrade Lemos, 99 - Centro'], '99', 'Rua Alvaro Coelho de Andrade Lemos').alvo === 'Rua Alvaro Coelho De Andrade Lemos, 99 - Centro');
+caso('dois com o número e nenhum da rua: para', !T.alvoEndereco(['Rua A, 10', 'Rua B, 10'], '10', 'Rua C').ok);
+caso('duas iguais da mesma rua: para (nunca adivinha)', !T.alvoEndereco(['Rua A, 10 - Centro', 'Rua A, 10 - Fundos'], '10', 'Rua A').ok);
+caso('um só com o número segue mesmo com rua abreviada', T.alvoEndereco(['Rua Prof C S M Castro, 95', 'Rua B, 20'], '95', RUA_LEOP).alvo === 'Rua Prof C S M Castro, 95');
+caso('Avenida × Rua não decide', T.mesmaRua('Avenida Corcovado, 10', 'Rua Corcovado') === true);
+caso('Travessa × Rua é outra rua', T.mesmaRua('Travessa Corcovado, 10', 'Rua Corcovado') === false);
+caso('Dr. por extenso', T.mesmaRua('R. Dr. João Pinheiro, 99', 'Rua Doutor João Pinheiro') === true);
+caso('sem número: a rua escolhe a única dela', T.alvoEndereco(['Rua A - Centro', 'Rua B - Centro'], 'S/N', 'Rua B').alvo === 'Rua B - Centro');
 caso('complemento 403 → Apartamento 403', T.alvoComplemento(['Apartamento 1403', 'Apartamento 403'], '403').alvo === 'Apartamento 403');
 caso('complemento fora da lista para', !T.alvoComplemento(['Apartamento 101'], '205').ok);
 caso('complemento com blocos sem bloco para', !T.alvoComplemento(['Bloco 1 - Apartamento 205', 'Bloco 2 - Apartamento 205'], '205').ok);

@@ -147,13 +147,65 @@
     return { ok: false, situacao, motivo };
   }
   /** endereço do CEP: o da lista com o número exato, ou o único. */
-  function alvoEndereco(opcoes, numero) {
-    const num = String(numero || '').trim();
-    if (num && !/^(s\/?n|sem numero)$/i.test(norm(num))) {
-      const com = opcoes.filter((o) => temNumero(o, num));
-      if (com.length === 1) return { ok: true, alvo: com[0] };
-      if (com.length > 1) return { ok: false, motivo: `${com.length} endereços com o número ${num} — escolha você` };
+  // 0.13.2 (05/12 — Ricardo: "ela sempre para nessa etapa e eu preciso marcar manualmente"): a mesma rua cadastrada duas vezes no
+  // portal ("Rua Professora Conceicao S M Castro, 95" e "Rua Professora Conceição Soares Monteiro Castro, 95"). A extensão desempatava
+  // só pelo número; o operador (credito.py, mesma_rua/opcao_da_rua, caso Helton 14/11) já desempatava pela rua. Port fiel de lá.
+  const RUA_TIPO = { RUA: 'RUA', R: 'RUA', AV: 'AVENIDA', AVE: 'AVENIDA', AVENIDA: 'AVENIDA', TV: 'TRAVESSA', TRAV: 'TRAVESSA',
+    TRAVESSA: 'TRAVESSA', AL: 'ALAMEDA', ALAMEDA: 'ALAMEDA', PC: 'PRACA', PCA: 'PRACA', PRACA: 'PRACA',
+    EST: 'ESTRADA', ESTR: 'ESTRADA', ESTRADA: 'ESTRADA', ROD: 'RODOVIA', RODOVIA: 'RODOVIA', BC: 'BECO',
+    BECO: 'BECO', LGO: 'LARGO', LARGO: 'LARGO', LADEIRA: 'LADEIRA', LD: 'LADEIRA', VIELA: 'VIELA', VLA: 'VIELA',
+    PASSAGEM: 'PASSAGEM', PSG: 'PASSAGEM', SERVIDAO: 'SERVIDAO', VIA: 'VIA', ACESSO: 'ACESSO', RODOANEL: 'RODOANEL',
+    CAMINHO: 'CAMINHO', TRECHO: 'TRECHO', QUADRA: 'QUADRA', Q: 'QUADRA', BOULEVARD: 'BOULEVARD', BLV: 'BOULEVARD',
+    MARGINAL: 'MARGINAL' };
+  const RUA_ABREV = { DR: 'DOUTOR', DRA: 'DOUTORA', PROF: 'PROFESSOR', PROFA: 'PROFESSORA', CEL: 'CORONEL', STA: 'SANTA',
+    STO: 'SANTO', S: 'SAO', PE: 'PADRE', PDE: 'PADRE', GAL: 'GENERAL', GEN: 'GENERAL', MAL: 'MARECHAL',
+    ENG: 'ENGENHEIRO', DEP: 'DEPUTADO', SEN: 'SENADOR', VER: 'VEREADOR', PRES: 'PRESIDENTE', CAP: 'CAPITAO',
+    TEN: 'TENENTE', SGT: 'SARGENTO', MONS: 'MONSENHOR', ALM: 'ALMIRANTE', BRIG: 'BRIGADEIRO', VISC: 'VISCONDE',
+    CONS: 'CONSELHEIRO', CDE: 'CONDE', JD: 'JARDIM', VL: 'VILA', NSA: 'NOSSA', NS: 'NOSSA', N: 'NOSSA',
+    SRA: 'SENHORA', GOV: 'GOVERNADOR', MIN: 'MINISTRO', DES: 'DESEMBARGADOR', IRM: 'IRMA', FR: 'FREI', D: 'DOM' };
+  const RUA_LIGA = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E']);
+  /** 'Rua Dr. João Pinheiro, 99 - Centro' → { tipo: 'RUA', nome: ['DOUTOR','JOAO','PINHEIRO'] } (só o que vem antes da 1ª vírgula ou ' - '). */
+  function ruaPartes(t) {
+    let x = semAcento(t).toUpperCase().split(/,|\s-\s/)[0].replace(/\(.*?\)/g, ' ');
+    let toks = x.replace(/[^A-Z0-9]+/g, ' ').split(' ').filter(Boolean);
+    let tipo = null;
+    while (toks.length > 1 && RUA_TIPO[toks[0]]) { tipo = tipo || RUA_TIPO[toks[0]]; toks = toks.slice(1); }
+    toks = toks.map((w) => RUA_ABREV[w] || w).filter((w) => !RUA_LIGA.has(w));
+    return { tipo, nome: toks };
+  }
+  /** true = mesma rua · false = outra rua · null = não dá para dizer (um lado vazio). Rua × Avenida não decide (ViaCEP × base da Nio). */
+  function mesmaRua(a, b) {
+    const pa = ruaPartes(a), pb = ruaPartes(b);
+    if (!pa.nome.length || !pb.nome.length) return null;
+    if (pa.tipo && pb.tipo && pa.tipo !== pb.tipo && !(new Set([pa.tipo, pb.tipo]).size === 2 && [pa.tipo, pb.tipo].every((x) => x === 'RUA' || x === 'AVENIDA'))) return false;
+    if (pa.nome.join(' ') === pb.nome.join(' ')) return true;
+    const [curto, longo] = pa.nome.length <= pb.nome.length ? [pa.nome, pb.nome] : [pb.nome, pa.nome];
+    if (curto.length >= 2 && curto[curto.length - 1] === longo[longo.length - 1]) {
+      let i = 0;
+      for (const w of longo) if (i < curto.length && w === curto[i]) i += 1;
+      if (i === curto.length) return true;
     }
+    return false;
+  }
+  function alvoEndereco(opcoes, numero, rua) {
+    const num = String(numero || '').trim();
+    const r = String(rua || '').trim();
+    const comNumero = num && !/^(s\/?n|sem numero)$/i.test(norm(num));
+    let cands = comNumero ? opcoes.filter((o) => temNumero(o, num)) : opcoes.slice();
+    if (r && cands.length > 1) {
+      // mais de uma com o número: fica só a da rua do cliente; nunca escolhe outra rua para passar
+      const daRua = cands.filter((o) => mesmaRua(o, r) === true);
+      if (daRua.length) cands = daRua;
+      if (cands.length > 1) {
+        const igual = cands.filter((o) => ruaPartes(o).nome.join(' ') === ruaPartes(r).nome.join(' '));
+        if (igual.length === 1) cands = igual;
+      }
+    }
+    // a rua só DESEMPATA: onde antes seguia (uma só com o número), segue igual — o nome abreviado do portal pode não bater com o do ViaCEP
+    if (comNumero) {
+      if (cands.length === 1) return { ok: true, alvo: cands[0] };
+      if (cands.length > 1) return { ok: false, motivo: `${cands.length} endereços com o número ${num}${r ? ' na rua do cliente' : ''} — escolha você` };
+    } else if (r && cands.length === 1 && opcoes.length > 1) return { ok: true, alvo: cands[0] };
     if (opcoes.length === 1) return { ok: true, alvo: opcoes[0] };
     return { ok: false, motivo: 'CEP com mais de um endereço e nenhum com o número da venda — escolha você' };
   }
@@ -310,7 +362,7 @@
   };
 
   raiz.NIOGEN_TRAVAS = { norm, textoBotao, LISTA_NEGRA, BOTOES, POPUP, naListaNegra, popupSeguro, conferirClique, classificarPopup, MOTIVO_POPUP,
-    temNumero, escolherOpcao, alvoComplemento, alvoEndereco, formaDaVenda, lerOferta, casarOferta, megas, preco,
+    temNumero, escolherOpcao, alvoComplemento, alvoEndereco, ruaPartes, mesmaRua, formaDaVenda, lerOferta, casarOferta, megas, preco,
     regrasRede, idsRegras, redeBloqueada, redigir, so, creditoPelasFormas, resultadoDoPopup, lerOS, periodoDoTexto, diaDoCalendario, FORMA_RADIO, formaNaOS,
     campoDeTexto, complementoLido };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

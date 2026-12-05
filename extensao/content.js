@@ -663,7 +663,7 @@
     if (ref && ref.popup) throw new Parada('popup', 'Sem viabilidade ou endereço não encontrado — o portal mostrou um aviso.', { popup: `${ref.popup.titulo} — ${ref.popup.texto}`.slice(0, 600) });
     const { lis } = opcoesEndereco();
     if (lis.length) {
-      const r = T.alvoEndereco(lis.map((l) => (l.innerText || '').trim()), e.numero);
+      const r = T.alvoEndereco(lis.map((l) => (l.innerText || '').trim()), e.numero, e.logradouro);   // 0.13.2: a rua desempata
       if (!r.ok) throw new Parada('popup', r.motivo, { lista: lis.map((l) => (l.innerText || '').trim()).slice(0, 30) });
       await conduzirClique(lis.find((l) => (l.innerText || '').trim() === r.alvo), 'opcao', { texto: r.alvo });
       await espera(1200);

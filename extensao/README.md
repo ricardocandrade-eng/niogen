@@ -11,6 +11,19 @@ a biometria e o pagamento são da pessoa. Prompt 28 · regra 5 do `CLAUDE.md` (r
 4. Abra `https://pap.niointernet.com.br/administrativo/…` logado no portal e clique no ícone **N** da extensão (painel lateral).
 5. Atualizar = `git pull` + recarregar a extensão em `chrome://extensions` + F5 no portal.
 
+## 0.13.2 (05/12/2026) — a rua da venda desempata o endereço da Etapa 2
+
+Ricardo: "ela sempre para nessa etapa e eu preciso marcar manualmente" (CEP 36705-120, a mesma rua cadastrada duas vezes no portal,
+abreviada e por extenso, as duas com o número 95).
+
+- A extensão escolhia o endereço da lista só pelo **número**; com duas opções com o número, parava. Agora a **rua da venda**
+  (`viabilidade.logradouro`) desempata, com a mesma comparação do operador (`mesma_rua`/`opcao_da_rua` do `credito.py`,
+  portada para `travas.js` como `ruaPartes`/`mesmaRua`).
+- A rua só desempata: onde antes seguia, segue igual. Continua parando com duas opções da mesma rua e do mesmo número, ou com
+  nenhuma da rua do cliente — nunca escolhe outra rua para a consulta passar.
+- O complemento não muda: unidade fora da lista nunca é trocada (a extensão grava o pedido).
+- `testar_travas.mjs`: 163 casos (10 novos).
+
 ## 0.13.1 (03/12/2026) — viabilidade e crédito gravam sozinhos também à mão
 
 Ricardo: "os botões de viabilidade e crédito? Eu preciso apertar? Por que o próprio portal já não diz o resultado?"
