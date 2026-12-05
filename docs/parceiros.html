@@ -337,6 +337,7 @@
   const gParc = document.getElementById('gaveta-parc');
   const raiz = document.getElementById('parc-raiz');
   let idAtual = null, abertos = new Set(['dados']), formStatus = null, formLink = false, extra = { lanc: null };
+  const VIAB = {};  // 0500: resumo das consultas de cobertura do Pocket por parceiro (undefined = não lido · 'lendo' · null · {…})
   const LINKS = {}; // 0497: link fixo do Pocket por parceiro (undefined = não lido · 'lendo' · null = sem link · { chave, … })
   const parcAtual = () => P.find((x) => x.id === idAtual);
 
@@ -391,6 +392,7 @@
         ${bloco('acesso', 'Acesso ao Pocket', LINKS[p.id] && LINKS[p.id].chave ? `link fixo · usado ${LINKS[p.id].usos} vez(es)` : p.auth_user_id ? 'com login' : 'sem acesso ainda', () => blocoAcesso(p))}
         ${bloco('largada', 'Largada e ajuda de custo', `${Number(p.largada_valor) > 0 ? `largada ${moeda(p.largada_valor)} · saldo ${moeda(saldoLargada(p))}` : 'sem largada'}${garantiaAte(p.id) && garantiaAte(p.id) >= mesISO() ? ' · garantia ativa' : ''}`, () => blocoLargada(p))}
         ${bloco('comissao', 'Comissão por plano', `${COM.filter((x) => x.parceiro_id === p.id).length} plano(s) com valor próprio`, () => blocoComissao(p))}
+        ${bloco('consultas', 'Consultas de cobertura (Pocket)', VIAB[p.id] && VIAB[p.id].dias ? `${VIAB[p.id].hoje} hoje de ${VIAB[p.id].limite_dia} · ${VIAB[p.id].viaveis_sem_venda} viável(is) sem venda em ${VIAB[p.id].dias} dias` : 'últimos 30 dias', () => blocoConsultas(p))}
         ${bloco('indicadores', 'Indicadores', ind.pct_reprovadas == null ? 'sem vendas enviadas' : `${String(ind.pct_reprovadas).replace('.', ',')} % reprovadas`, () => blocoIndicadores(ind))}
         ${bloco('pontos', 'Extrato de pontos', `${NG.fmtNum(pt.pontos || 0)} no mês${pt.degrau_pontos != null ? ` · degrau ${NG.fmtNum(pt.degrau_pontos)}` : ''}`, () => blocoPontos(p, pt))}
         ${bloco('pagamentos', 'Pagamentos do parceiro', `${PAG.filter((g) => g.parceiro_id === p.id && g.status === 'previsto').length} previstos`, () => blocoPagamentos(p))}
@@ -524,6 +526,33 @@
   }
 
   // ----- Indicadores -----
+  // ----- Consultas de cobertura do Pocket (0500) -----
+  // Cada "Ver se tem Nio" do parceiro fica em parceiro_viab_consultas (0499). Aqui: quantas fez, as cores e os endereços VIÁVEIS
+  // (DFV com a fachada) que não viraram venda do parceiro — sinal de uso do Pocket para outros fins.
+  function lerViab(p) {
+    VIAB[p.id] = 'lendo';
+    NG.sb.rpc('parceiro_viab_resumo', { p_parceiro: p.id, p_dias: 30 }).then(({ data, error }) => {
+      VIAB[p.id] = error ? null : data || null;
+      if (error) NG.toast(`Consultas não lidas: ${NG.msgErro(error)}`, 'bad');
+      if (idAtual === p.id) renderParc();
+    });
+  }
+  function blocoConsultas(p) {
+    if (VIAB[p.id] === undefined) lerViab(p);
+    const v = VIAB[p.id];
+    if (v === 'lendo') return '<span class="carregando">Carregando…</span>';
+    if (!v) return '<span class="nota-campo">Sem dados.</span>';
+    const tab = v.lista && v.lista.length ? `<div class="rolagem-s"><table class="tab"><thead><tr><th>Quando</th><th>Endereço</th><th>CEP</th></tr></thead><tbody>${v.lista.map((x) => `<tr>
+        <td>${esc(NG.fmtDataHora(x.em))}</td><td>${esc([x.logradouro, x.numero, x.complemento].filter(Boolean).join(', '))}${x.bairro ? ` <span class="apagado">· ${esc(x.bairro)}</span>` : ''}</td>
+        <td>${esc(String(x.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2'))}</td></tr>`).join('')}</tbody></table></div>` : '<span class="nota-campo">Nenhum endereço viável sem venda no período.</span>';
+    return `${linha('Hoje', `${NG.fmtNum(v.hoje)} de ${NG.fmtNum(v.limite_dia)} endereços (limite em Configurações › Parceiros)`)}
+      ${linha(`Últimos ${v.dias} dias`, `${NG.fmtNum(v.enderecos)} endereços · ${NG.fmtNum(v.verdes)} viáveis · ${NG.fmtNum(v.amarelos)} a confirmar · ${NG.fmtNum(v.vermelhos)} sem cobertura`)}
+      ${linha('Viraram venda', NG.fmtNum(v.viraram_venda))}
+      ${linha('Viáveis sem venda', `<b>${NG.fmtNum(v.viaveis_sem_venda)}</b>`)}
+      ${tab}
+      <span class="nota-campo">Viável sem venda = o DFV achou a fachada e o parceiro não enviou venda desse endereço (até 30 dias depois da consulta). Muitos casos assim podem ser consulta para outros fins.</span>`;
+  }
+
   function blocoIndicadores(i) {
     if (!i || !i.parceiro_id) return '<span class="nota-campo">Sem dados.</span>';
     const pc = (x) => (x == null ? '—' : String(x).replace('.', ',') + ' %');

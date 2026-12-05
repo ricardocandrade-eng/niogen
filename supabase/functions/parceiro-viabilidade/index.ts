@@ -3,6 +3,7 @@
 // inviável; 200 m ou dentro da mancha = o backoffice confirma; localização do celular não — muitos parceiros vendem pela internet).
 // POST { cep, numero, complemento?, cidade, uf, bairro? } com o JWT do parceiro:
 //   1. confere que quem chama é parceiro ATIVO (o login do JWT por auth.getUser → parceiros.auth_user_id, status ativo);
+//   1b. 0500: confere o limite de endereços por dia (parceiro_viab_cota) — passou, devolve {limite_excedido} sem ir ao DFV;
 //   2. pergunta ao DFV pela dfv-consulta (a mesma da tela e da Mari; chamada server-to-server com a service role) — sai só CEP,
 //      número, complemento, cidade e UF;
 //   3. só quando o CEP não tem nenhuma fachada viável: o ponto do CEP (AwesomeAPI, centro do logradouro — o mesmo 1º geocodificador
@@ -54,6 +55,14 @@ Deno.serve(async (req) => {
     const bairro = String(b.bairro ?? '').trim().slice(0, 80);
     if (cep.length !== 8 || !numero) return json({ error: 'Informe CEP e número.' }, 400);
 
+    // 0500: limite de endereços por dia (repetir o mesmo endereço não gasta) — passou, nem pergunta ao DFV
+    const { data: cota, error: eQ } = await adm.rpc('parceiro_viab_cota', { p_parceiro: par.id, p_cep: cep, p_numero: numero });
+    if (!eQ && cota && cota.pode === false) {
+      console.log(JSON.stringify({ parceiro: par.id, limite: cota.limite, usadas: cota.usadas }));
+      return json({ limite_excedido: true, cota: { usadas: cota.usadas, limite: cota.limite },
+        mensagem: `Você já consultou ${cota.limite} endereços hoje, o limite do dia. Amanhã libera de novo. Se for um cliente de verdade, fale com a gente.` });
+    }
+
     // 2. DFV (resumo — nunca a lista de fachadas do CEP)
     let dfv: Record<string, unknown> | null = null;
     let erroDfv = '';
@@ -89,7 +98,7 @@ Deno.serve(async (req) => {
     }
 
     // 4. grava (o veredito é do banco) e devolve a consulta do Pocket
-    const { error: eR } = await adm.rpc('parceiro_viab_registrar', {
+    const { data: reg, error: eR } = await adm.rpc('parceiro_viab_registrar', {
       p_parceiro: par.id, p_cep: cep, p_numero: numero, p_complemento: complemento || null,
       p_dfv: dfv ?? (erroDfv ? { erro: erroDfv } : null), p_geo: geo,
     });
@@ -99,7 +108,7 @@ Deno.serve(async (req) => {
     if (eC) { console.log(JSON.stringify({ parceiro: par.id, erro_consulta: eC.message })); return json({ error: eC.message }, 400); }
     console.log(JSON.stringify({ parceiro: par.id, veredito: cons?.veredito, motivo: cons?.motivo, dfv: dfv?.fonte ?? null,
       geo: !!geo, erro_dfv: erroDfv || undefined, erro_registro: eR?.message, ms: Date.now() - t0 }));
-    return json(cons);
+    return json({ ...cons, cota: reg?.cota ?? null });
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e) }, 500);
   }

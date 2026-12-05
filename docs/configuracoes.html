@@ -817,7 +817,8 @@ Guardar?`)) return;
             ${campo('SLA da conferência, em horas', 'sla', c.sla_conferencia_horas, 'step="1" min="1" required')}
             ${campo('Máximo de tentativas sem resposta', 'max_t', c.conferencia_max_tentativas, 'step="1" min="1" required')}
             ${campo('Dia da apuração da ajuda de custo', 'dia_ap', c.dia_apuracao, 'step="1" min="1" max="28" required')}
-            ${campo('Envios por parceiro em 24 h', 'envios', c.envios_por_dia, 'step="1" min="1" required')}</div></div>
+            ${campo('Envios por parceiro em 24 h', 'envios', c.envios_por_dia, 'step="1" min="1" required')}
+            ${campo('Consultas de cobertura por parceiro por dia', 'consultas', c.consultas_por_dia, 'step="1" min="1" required', '(endereços diferentes no "Ver se tem Nio")')}</div></div>
         ${ehAdmin ? '<div class="cfg-acoes"><button type="submit" class="btn btn-acc">Salvar configuração do programa</button></div>' : ''}
       </form>
 
@@ -893,11 +894,11 @@ Guardar?`)) return;
       garantia_gatilho_pontos: n('g_gat'), garantia_piso: n('g_piso'), garantia_meses: intOuNull('g_meses'), garantia_min_pontos: n('g_min'),
       largada_valor_padrao: n('lg_valor'), largada_abatimento_padrao: n('lg_abat'),
       sla_conferencia_horas: intOuNull('sla'), conferencia_max_tentativas: intOuNull('max_t'), dia_apuracao: intOuNull('dia_ap'),
-      envios_por_dia: intOuNull('envios'),
+      envios_por_dia: intOuNull('envios'), consultas_por_dia: intOuNull('consultas'),
     };
     if ([obj.largada_valor_padrao, obj.largada_abatimento_padrao].some((x) => x == null || Number.isNaN(x))
-      || [obj.garantia_gatilho_pontos, obj.garantia_piso, obj.garantia_meses, obj.garantia_min_pontos, obj.sla_conferencia_horas, obj.conferencia_max_tentativas, obj.dia_apuracao, obj.envios_por_dia].some((x) => x == null || Number.isNaN(x))) {
-      NG.toast('Confira os números: garantia, largada, SLA, tentativas, dia da apuração e envios por dia são obrigatórios.', 'bad'); return;
+      || [obj.garantia_gatilho_pontos, obj.garantia_piso, obj.garantia_meses, obj.garantia_min_pontos, obj.sla_conferencia_horas, obj.conferencia_max_tentativas, obj.dia_apuracao, obj.envios_por_dia, obj.consultas_por_dia].some((x) => x == null || Number.isNaN(x))) {
+      NG.toast('Confira os números: garantia, largada, SLA, tentativas, dia da apuração, envios e consultas por dia são obrigatórios.', 'bad'); return;
     }
     const bt = ev.target.querySelector('[type=submit]');
     bt.disabled = true;

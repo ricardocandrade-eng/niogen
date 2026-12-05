@@ -1,5 +1,5 @@
 /* NIOGEN | docs/parceiro/pocket.js | 10/11/2026 — Claude Code (docs/Prompt_pocket_parceiro_101126_2025.md)
- * Pocket do Parceiro. Rotas por hash: #entrar · #seja · #inicio · #vendas · #planos (0498) · #enviar · #pagamentos · #eu.
+ * Pocket do Parceiro. Rotas por hash: #entrar · #seja · #inicio · #vendas · #planos (0498) · #enviar · #consulta (botão fixo) · #pagamentos · #eu.
  * Login (05/12/2026, 0497) = LINK FIXO do parceiro (?c=<chave>) que o admin manda pelo WhatsApp: a cada abertura sem sessão, a edge
  * function parceiro-acesso confere a chave e devolve um token de uso único que este arquivo troca pela sessão (verifyOtp).
  * A chave fica guardada no aparelho (localStorage niogen-pocket-chave) para reentrar sozinho se a sessão cair; "Sair" apaga.
@@ -18,6 +18,7 @@
   const TZ = 'America/Sao_Paulo';
   const $tela = document.getElementById('tela');
   const $menu = document.getElementById('menu');
+  const $fab = document.getElementById('fab');   // botão fixo "Ver se tem Nio" (05/12)
   const $app = document.querySelector('.app');
 
   // ---------- utilidades ----------
@@ -74,6 +75,7 @@
     const logado = !!RES && RES.status === 'ativo';
     $menu.hidden = !logado || !aba;
     $app.classList.toggle('sem-menu', $menu.hidden);
+    if ($fab) $fab.hidden = $menu.hidden || aba === 'consulta';
     $menu.querySelectorAll('a').forEach((a) => a.classList.toggle('ativo', a.dataset.tab === aba));
   }
   function render(html, aba) { $tela.innerHTML = html; menu(aba); window.scrollTo(0, 0); }
@@ -477,9 +479,18 @@
     return passoPlano();
   }
 
-  function passoEndereco() {
-    const e = envio.end;
-    render(`${voltar('Enviar venda', 'inicio')}${barraPassos(1)}<div class="sub" style="font-size:15px">Passo 1 de 3 · Endereço do cliente</div>
+  // Consulta avulsa (botão fixo "Ver se tem Nio", 05/12): o mesmo formulário do passo 1, com estado próprio
+  const consulta = { end: {}, cons: null };
+  async function telaConsulta() {
+    if (!RES) { try { await carregarResumo(); } catch (e) { return erroCarga(e); } }
+    if (RES.status !== 'ativo') return telaStatus();
+    return passoEndereco(consulta, 'consulta');
+  }
+  function passoEndereco(st = envio, modo = 'enviar') {
+    const avulsa = modo === 'consulta';
+    const e = st.end;
+    render(`${avulsa ? `${voltar('Ver se tem Nio', 'inicio')}<div class="sub" style="font-size:15px">Confira a cobertura da Nio no endereço do cliente antes de oferecer.</div>`
+      : `${voltar('Enviar venda', 'inicio')}${barraPassos(1)}<div class="sub" style="font-size:15px">Passo 1 de 3 · Endereço do cliente</div>`}
       <form id="f-end" class="lista" novalidate style="gap:14px">
         <div class="campo"><label for="e-cep">CEP</label><input id="e-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="${esc(e.cep || '')}"></div>
         <div class="grade2">
@@ -488,13 +499,13 @@
         </div>
         <div id="e-rua" class="sub">${e.cidade ? esc([e.logradouro, e.bairro, e.cidade].filter(Boolean).join(' · ')) : 'Digite o CEP: a rua e o bairro aparecem aqui.'}</div>
         <div class="campo" id="e-bairro-c" ${e.cidade ? '' : 'hidden'}><label for="e-bairro">Bairro</label><input id="e-bairro" autocomplete="off" value="${esc(e.bairro || '')}"></div>
-        <div id="e-res">${envio.cons ? resEndereco(envio.cons) : ''}</div>
+        <div id="e-res">${st.cons ? resEndereco(st.cons, e) : ''}</div>
       </form>
-      <div class="acoes"><div class="nota">Depois: dados do cliente e plano. A gente liga para ele, faz o pedido e a biometria.</div>
+      <div class="acoes"><div class="nota">${avulsa ? 'Tem Nio? Você já pode enviar a venda deste endereço.' : 'Depois: dados do cliente e plano. A gente liga para ele, faz o pedido e a biometria.'}</div>
         <button type="button" class="bt sec" id="e-ver">Ver se tem Nio</button>
-        <button type="button" class="bt" id="e-seguir" ${envio.cons && envio.cons.pode_seguir ? '' : 'hidden'}>Continuar</button></div>`, null);
+        <button type="button" class="bt" id="e-seguir" ${st.cons && st.cons.pode_seguir && !st.cons.limite_excedido ? '' : 'hidden'}>${avulsa ? `${ICO.mais}Enviar venda deste endereço` : 'Continuar'}</button></div>`, avulsa ? 'consulta' : null);
     const cep = document.getElementById('e-cep'), num = document.getElementById('e-num'), comp = document.getElementById('e-comp'), bairro = document.getElementById('e-bairro');
-    const invalida = () => { envio.cons = null; document.getElementById('e-res').innerHTML = ''; document.getElementById('e-seguir').hidden = true; };
+    const invalida = () => { st.cons = null; document.getElementById('e-res').innerHTML = ''; document.getElementById('e-seguir').hidden = true; };
     cep.addEventListener('input', async () => {
       const s = dig(cep.value).slice(0, 8);
       cep.value = s.length > 5 ? `${s.slice(0, 5)}-${s.slice(5)}` : s;
@@ -504,49 +515,58 @@
       try {
         const j = await fetch(`https://viacep.com.br/ws/${s}/json/`).then((r) => r.json());
         if (j.erro) throw new Error('CEP não encontrado');
-        Object.assign(envio.end, { cep: s, logradouro: j.logradouro || '', bairro: j.bairro || '', cidade: j.localidade || '', uf: j.uf || 'MG' });
+        Object.assign(st.end, { cep: s, logradouro: j.logradouro || '', bairro: j.bairro || '', cidade: j.localidade || '', uf: j.uf || 'MG' });
         document.getElementById('e-rua').textContent = [j.logradouro, j.bairro, `${j.localidade}/${j.uf}`].filter(Boolean).join(' · ');
         document.getElementById('e-bairro-c').hidden = false;
         bairro.value = j.bairro || '';
         if (!num.value) num.focus();
       } catch (err) {
-        envio.end.cidade = '';
+        st.end.cidade = '';
         document.getElementById('e-rua').textContent = 'Não achamos este CEP. Confira os números.';
       }
     });
     [num, comp, bairro].forEach((el) => el.addEventListener('input', invalida));
     document.getElementById('e-ver').addEventListener('click', async (ev) => {
       const b = ev.currentTarget;
-      envio.end.numero = num.value.trim(); envio.end.complemento = comp.value.trim(); envio.end.bairro = bairro.value.trim();
-      if (dig(cep.value).length !== 8 || !envio.end.cidade) { toast('Digite um CEP válido.', 'bad'); cep.focus(); return; }
-      if (!envio.end.numero) { toast('Falta o número da casa.', 'bad'); num.focus(); return; }
+      st.end.numero = num.value.trim(); st.end.complemento = comp.value.trim(); st.end.bairro = bairro.value.trim();
+      if (dig(cep.value).length !== 8 || !st.end.cidade) { toast('Digite um CEP válido.', 'bad'); cep.focus(); return; }
+      if (!st.end.numero) { toast('Falta o número da casa.', 'bad'); num.focus(); return; }
       b.disabled = true; b.textContent = 'Conferindo…';
       try {
-        envio.cons = await consultarNio();
-        document.getElementById('e-res').innerHTML = resEndereco(envio.cons);
-        document.getElementById('e-seguir').hidden = !envio.cons.pode_seguir;
+        st.cons = await consultarNio(st.end);
+        document.getElementById('e-res').innerHTML = resEndereco(st.cons, st.end);
+        document.getElementById('e-seguir').hidden = !st.cons.pode_seguir || !!st.cons.limite_excedido;
       } catch (e) { toast(erroTxt(e), 'bad'); }
       b.disabled = false; b.textContent = 'Ver se tem Nio';
     });
-    document.getElementById('e-seguir').addEventListener('click', () => { envio.passo = 2; envio.planos = null; telaEnviar(); });
+    document.getElementById('e-seguir').addEventListener('click', () => {
+      if (!avulsa) { envio.passo = 2; envio.planos = null; telaEnviar(); return; }
+      // da consulta avulsa para o Enviar venda: leva o endereço e a consulta, começa no passo 2 (cliente)
+      limparEnvio();
+      Object.assign(envio, { end: { ...st.end }, cons: st.cons, passo: 2, inicio: Date.now() });
+      st.end = {}; st.cons = null;
+      location.hash = '#enviar';
+    });
     if (!e.cep) setTimeout(() => cep.focus(), 50);
   }
   // 0499: DFV ao vivo + mancha da Nio pela edge function parceiro-viabilidade; se ela falhar, a consulta do banco (fica "confirmar")
-  async function consultarNio() {
-    const e = envio.end;
+  async function consultarNio(e = envio.end) {
     try {
       const { data, error } = await sb.functions.invoke('parceiro-viabilidade', { body: {
         cep: e.cep, numero: e.numero, complemento: e.complemento || null, cidade: e.cidade, uf: e.uf, bairro: e.bairro || null } });
-      if (!error && data && typeof data.pode_seguir === 'boolean') return data;
+      if (!error && data && (typeof data.pode_seguir === 'boolean' || data.limite_excedido)) return data;
     } catch (err) { /* segue para a consulta de reserva */ }
     return rpc('parceiro_consultar_endereco', { p_cep: e.cep, p_numero: e.numero, p_complemento: e.complemento || null,
       p_cidade: e.cidade, p_uf: e.uf, p_bairro: e.bairro || null });
   }
-  function resEndereco(c) {
-    const lugar = [envio.end.logradouro, envio.end.bairro, envio.end.cidade].filter(Boolean).join(' · ');
-    if (c.pode_seguir && c.cobertura === 'tem') return faixa('verde', 'Tem Nio neste endereço', `${lugar}. Ninguém está atendendo este endereço. Pode seguir.`);
-    if (c.pode_seguir) return faixa('amarelo', 'Pode enviar: o backoffice confirma a cobertura', c.mensagem);
-    return faixa('vermelho', 'Não dá para enviar', c.mensagem);
+  function resEndereco(c, e = envio.end) {
+    const lugar = [e.logradouro, e.bairro, e.cidade].filter(Boolean).join(' · ');
+    // 0500: quantas consultas do dia já foram (endereços diferentes; repetir o mesmo não gasta)
+    const cota = c.cota && c.cota.limite ? `<div class="nota" style="margin-top:6px">Consultas hoje: ${esc(String(c.cota.usadas))} de ${esc(String(c.cota.limite))}. Use só para clientes de verdade.</div>` : '';
+    if (c.limite_excedido) return faixa('vermelho', 'Limite de consultas do dia', c.mensagem);
+    if (c.pode_seguir && c.cobertura === 'tem') return faixa('verde', 'Tem Nio neste endereço', `${lugar}. Ninguém está atendendo este endereço. Pode seguir.`) + cota;
+    if (c.pode_seguir) return faixa('amarelo', 'Pode enviar: o backoffice confirma a cobertura', c.mensagem) + cota;
+    return faixa('vermelho', 'Não dá para enviar', c.mensagem) + cota;
   }
 
   function passoCliente() {
@@ -754,6 +774,7 @@
     if (h === 'vendas') return telaVendas();
     if (h === 'planos') return telaPlanos();
     if (h === 'enviar') return telaEnviar();
+    if (h === 'consulta') return telaConsulta();
     if (h === 'pagamentos') return telaPagamentos();
     if (h === 'eu') return telaEu();
     if (h === 'entrar') { location.hash = '#inicio'; return; }
