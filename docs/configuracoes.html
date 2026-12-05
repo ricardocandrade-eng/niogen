@@ -577,10 +577,49 @@ Guardar?`)) return;
         <div class="kpi"><span class="rot">Sem venda no NIOGEN</span><span class="val">${NG.fmtNum(r.sem_venda)}</span></div>
       </div>
       ${sem.length ? `<details><summary class="painel-sub" style="cursor:pointer">Pedidos sem venda no NIOGEN (${NG.fmtNum(r.sem_venda)}${r.sem_venda > sem.length ? `, mostrando ${sem.length}` : ''})</summary>
-        <div class="chips" style="margin-top:8px">${sem.map((p) => `<span class="chip mono">${esc(p)}</span>`).join('')}</div></details>` : ''}`;
+        <div class="chips" style="margin-top:8px">${sem.map((p) => `<span class="chip mono">${esc(p)}</span>`).join('')}</div></details>` : ''}
+      <div id="conc"></div>`;
+    concResumo = r;
+    carregarConc();
   }
 
-  previa.addEventListener('click', (ev) => {
+  // 0493: conciliação OSAB × NIOGEN — o que o OSAB corrigiu (snapshot da importação) e o que está aberto agora (osab_conciliacao)
+  const CONC_TIPO = { sem_venda: 'Pedido sem venda', fora_da_osab: 'Venda fora do OSAB', data_venda: 'Dia da venda', pagamento: 'Pagamento' };
+  const CONC_CAMPO = { forma_pagamento: 'pagamento' };
+  let concResumo = null;
+  async function carregarConc() {
+    const el = document.getElementById('conc'); if (!el) return;
+    const c = (concResumo && concResumo.conciliacao) || null;
+    const { data, error } = await NG.sb.from('osab_conciliacao').select('id, tipo, pedido, texto, ciente_em')
+      .is('resolvida_em', null).order('tipo').order('pedido');
+    if (error) { el.innerHTML = `<p class="vazio">${esc(NG.msgErro(error))}</p>`; return; }
+    const abertas = data || [];
+    const pedem = abertas.filter((x) => !x.ciente_em).length;
+    const corr = (c && c.corrigidas_lista) || [];
+    el.innerHTML = `<h3 class="painel-sub" style="margin-top:18px">Conciliação OSAB × NIOGEN</h3>
+      <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+        ${c ? `<div class="kpi"><span class="rot">Batem</span><span class="val ok">${NG.fmtNum(c.batem)}</span></div>
+        <div class="kpi"><span class="rot">O OSAB corrigiu</span><span class="val">${NG.fmtNum(c.corrigidas)}</span></div>` : ''}
+        <div class="kpi ${pedem ? 'bad' : ''}"><span class="rot">Pedem conferência (agora)</span><span class="val">${NG.fmtNum(pedem)}</span></div>
+      </div>
+      ${corr.length ? `<details><summary class="painel-sub" style="cursor:pointer">Corrigidas por este OSAB (${NG.fmtNum(corr.length)})</summary>
+        <ul style="margin:8px 0 0 18px">${corr.map((x) => `<li>Pedido <span class="mono">${esc(x.pedido)}</span>: ${esc(CONC_CAMPO[x.campo] || x.campo)} ${esc(x.de || '—')} → <b>${esc(x.para)}</b></li>`).join('')}</ul></details>` : ''}
+      ${abertas.length ? `<table class="tab" style="margin-top:10px"><thead><tr><th>Tipo</th><th>Pedido</th><th>O que fazer</th><th></th></tr></thead><tbody>
+        ${abertas.map((x) => `<tr><td>${esc(CONC_TIPO[x.tipo] || x.tipo)}</td><td class="mono">${esc(x.pedido)}</td><td>${esc(x.texto)}</td>
+          <td>${x.ciente_em ? '<span class="pill ativo">ciente</span>' : `<button type="button" class="btn btn-sm" data-conc-ciente="${esc(String(x.id))}">Ciente</button>`}</td></tr>`).join('')}
+      </tbody></table>` : '<p class="vazio">Nada aberto: o último OSAB bate com o NIOGEN.</p>'}`;
+  }
+
+  previa.addEventListener('click', async (ev) => {
+    const bc = ev.target.closest('[data-conc-ciente]');
+    if (bc) {
+      bc.disabled = true;
+      const { data, error } = await NG.sb.rpc('osab_conciliacao_ciente', { p_id: Number(bc.dataset.concCiente) });
+      if (error) { NG.toast(NG.msgErro(error), 'bad'); bc.disabled = false; return; }
+      NG.toast((data && data.resumo) || 'Ciente', 'ok');
+      carregarConc();
+      return;
+    }
     if (ev.target.closest('[data-cancelar]')) { atual = null; NG.gaveta.fechar(); }
     const b = ev.target.closest('[data-aplicar]');
     if (b && atual) aplicar(b);
