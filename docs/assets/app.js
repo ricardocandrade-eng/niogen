@@ -1097,12 +1097,22 @@
     const regua = Math.max(8, Math.round(100 * s));
     const leg = { atendente: 'coordenada colada', dfv: 'fachada do DFV', rua: 'vizinha no DFV', cep: 'CEP (provável)', tela: 'CEP (provável)', resgate: 'CEP (provável)' }[p.origem] || p.origem;
     const u = String(uf || '').toUpperCase();
-    return `<div class="ng-mapa"><div class="ng-mapa-t"><b>Mapa da mancha</b><a href="${esc(OCUP_URL + (/^[A-Z]{2}$/.test(u) ? `?uf=${u}` : ''))}" target="_blank" rel="noopener noreferrer" title="Mapa completo da Nio (Performance Canais)">ver grande ↗</a></div>
+    return `<div class="ng-mapa"><div class="ng-mapa-t"><b>Mapa da mancha</b><a href="${esc(OCUP_URL)}" target="_blank" rel="noopener noreferrer" data-ng-copiar="${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}" data-ng-uf="${esc(u)}" title="Abre o mapa da Nio e copia a coordenada do ponto: lá, escolha a UF e cole na busca (o mapa da Nio não aceita a posição no link). Mapa completo da Nio (Performance Canais)">ver grande ↗</a></div>
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mapa da mancha da Nio em volta do endereço"><rect width="${W}" height="${H}" fill="#1A2029"/>${polys}
         <circle cx="${W / 2}" cy="${H / 2}" r="6" fill="#F4706B" stroke="#FFFFFF" stroke-width="2"/>
         <line x1="10" y1="${H - 10}" x2="${10 + regua}" y2="${H - 10}" stroke="#AEB7C2" stroke-width="2"/><text x="${14 + regua}" y="${H - 6}" fill="#AEB7C2" font-size="10">100 m</text></svg>
       <small>● pino = ${esc(leg)} · cor = ocupação · preto = bloqueada${(r.viz || []).length ? '' : ' · nenhuma célula a 700 m'}</small></div>`;
   }
+
+  // 05/12 (Ricardo: "ver grande" deveria abrir na área exata): o mapa da Nio não lê posição no link (só a busca por texto e a UF
+  // na lista) — o clique copia "lat, lon" e avisa o que fazer lá.
+  document.addEventListener('click', (ev) => {
+    const a = ev.target.closest && ev.target.closest('[data-ng-copiar]');
+    if (!a) return;
+    const uf = a.dataset.ngUf ? ` escolha ${a.dataset.ngUf} na lista e` : ' escolha a UF na lista e';
+    const aviso = () => toast(`Coordenada copiada (${a.dataset.ngCopiar}). No mapa da Nio,${uf} cole na busca de endereço.`, 'ok');
+    try { navigator.clipboard.writeText(a.dataset.ngCopiar).then(aviso, () => {}); } catch (e) { /* sem área de transferência: só abre */ }
+  });
 
   // Portal disse "sem viabilidade": o que o DFV muda. {chave, rot, cor, txt, motivoForms} — o texto é o mesmo nas duas telas.
   // chave: 'conferir_fachada' (DFV tem esta fachada) · 'elegivel_200m' · 'sem_cobertura' · 'sem_dfv' (DFV não respondeu: investigar)

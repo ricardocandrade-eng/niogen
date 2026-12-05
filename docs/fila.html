@@ -35,10 +35,10 @@
 <link rel="stylesheet" href="assets/app.css?v=051226-vf">
 <script src="config.js?v=121126-8"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-mancha"></script>
+<script src="assets/app.js?v=051226-resgate"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
-<script src="assets/ficha.js?v=041226-par2"></script>
+<script src="assets/ficha.js?v=051226-resgate"></script>
 <script src="assets/pulso.js?v=181126-2"></script>
 <script src="assets/atendimento.js?v=211126-1"></script>
 </head>
@@ -347,7 +347,7 @@
         <div><span class="mv-dono apagado">GED360</span></div><div><span class="lv-pill">${p.alerta ? 'agora' : 'hoje'}</span></div>
         <div class="lv-act"><button type="button" class="btn btn-sm" data-visto="${esc(p.chave)}">Visto</button></div></div>`);
   // 0153 (etapa 1a): ninguém parado em silêncio. Cada linha diz o que travou e o que fazer; "Abrir" leva ao cliente.
-  const CONF_SIT = { janela_fechada: '📵 Janela fechada', acao_falhou: 'Chatwoot não obedeceu', fora_niogen: 'Fora do NIOGEN', dono_parado: 'Parada com dono', handoff_parado: 'Ninguém pegou', pos_venda: 'Pós-venda', cancelar_nio: 'Cancelar na Nio', silencio_qualificado: 'Sem resposta', silencio_com_pedido: 'Sem resposta · com pedido', volta_hoje: 'Hora de voltar', docs_prazo: 'Documentos à Nio', os_excecao: 'OS na Nio', os_agenda: 'Agenda da Nio', conferir_rua: 'Portal: outra rua', conferir_unidade: 'Unidade a confirmar', retomada_ligar: 'Retomada · ligar', conta_nao_fecha: 'A conta não fecha', retorno_agora: '🔔 Retorno combinado', retorno_sugerido: '📅 Pediu retorno' };
+  const CONF_SIT = { janela_fechada: '📵 Janela fechada', acao_falhou: 'Chatwoot não obedeceu', fora_niogen: 'Fora do NIOGEN', dono_parado: 'Parada com dono', handoff_parado: 'Ninguém pegou', pos_venda: 'Pós-venda', cancelar_nio: 'Cancelar na Nio', silencio_qualificado: 'Sem resposta', silencio_com_pedido: 'Sem resposta · com pedido', volta_hoje: 'Hora de voltar', docs_prazo: 'Documentos à Nio', os_excecao: 'OS na Nio', os_agenda: 'Agenda da Nio', conferir_rua: 'Portal: outra rua', conferir_unidade: 'Unidade a confirmar', retomada_ligar: 'Retomada · ligar', conta_nao_fecha: 'A conta não fecha', retorno_agora: '🔔 Retorno combinado', retorno_sugerido: '📅 Pediu retorno', mancha_resgate: '🔥 Dentro da mancha' };
   // 19/11 (0315, Ricardo: "fico com a impressão que o trabalho nunca acaba e eles ficam ali parados há dias"): a "Retomada · ligar"
   // só saía escrevendo na conversa ou no D7. Agora: 📞 Ligar (discador) · Atendeu (registra e abre o cliente) · Não atendeu · Pular
   // (motivo). Os três passam pela porta (retomada_ligacao) e tiram a linha; o D7 segue na data se o cliente não responder.
@@ -401,7 +401,7 @@
     : c.tipo === 'retorno_sugerido'
       ? `<button type="button" class="btn btn-sm" data-cf-rtok="${esc(c.chave)}" title="Marca o retorno no dia e hora sugeridos: o 🔔 aparece aqui 15 min antes. Hora errada? Abra o cliente e use ⋯ › 📅 Retornar em…">Marcar</button><button type="button" class="btn btn-sm btn-ghost" data-cf-rtx="${esc(c.chave)}" title="Não era pedido de retorno: a sugestão some">Descartar</button>`
       : '';
-  const confBts = (c) => `${rtBts(c)}${c.tipo === 'retomada_ligar' && c.conversa_id ? rlBts(c) : ''}${saidaBts(c)}${c.tipo === 'acao_falhou' ? `<button type="button" class="btn btn-sm" data-cf-retentar="${esc(c.chave)}" title="${esc(NG.ajuda.conf_tentar)}">Repetir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-dispensar="${esc(c.chave)}" title="${esc(NG.ajuda.conf_dispensar)}">Dispensar</button>` : ''}${c.tipo === 'cancelar_nio' ? `<button type="button" class="btn btn-sm" data-cf-cancelei="${esc(c.venda_id)}" title="${esc(NG.ajuda.conf_cancelei)}">Cancelei no portal</button>` : ''}${c.tipo === 'silencio_qualificado' && c.venda_id ? `<button type="button" class="btn btn-sm btn-ghost" data-cf-semresp="${esc(c.venda_id)}" title="${esc(NG.ajuda.conf_semresp)}">Saída · Sem resposta</button>` : ''}${c.tipo === 'fora_niogen' ? `<button type="button" class="btn btn-sm btn-ghost" data-cf-visto="${esc(c.conversa_id)}" title="${esc(NG.ajuda.conf_visto)}">Visto</button>` : ''}${c.tipo === 'conferir_rua' ? `<button type="button" class="btn btn-sm" data-cf-abrir="${esc(c.venda_id || `c:${c.conversa_id}`)}" data-cf-etapa="viab" title="Abre o cliente já no painel de Viabilidade: Consultar agora e, se der viável, Gravar na ficha">Abrir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-rua="${esc(c.conversa_id)}" title="A rua foi conferida no portal (consulta refeita com a rua certa ou liberação pedida): a linha sai do Conferir">Conferi</button>` : ''}${c.tipo === 'conferir_unidade' ? `<button type="button" class="btn btn-sm" data-cf-abrir="${esc(c.venda_id || `c:${c.conversa_id}`)}" data-cf-etapa="viab" title="Abre o cliente no painel de Viabilidade: toque na unidade do cliente (a consulta refaz) ou peça o cadastro à Nio">Abrir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-unidade="${esc(c.conversa_id)}" title="A unidade foi confirmada com o cliente ou o cadastro foi pedido à Nio: a linha sai do Conferir">Conferi</button>` : ''}`;
+  const confBts = (c) => `${rtBts(c)}${c.tipo === 'retomada_ligar' && c.conversa_id ? rlBts(c) : ''}${saidaBts(c)}${c.tipo === 'acao_falhou' ? `<button type="button" class="btn btn-sm" data-cf-retentar="${esc(c.chave)}" title="${esc(NG.ajuda.conf_tentar)}">Repetir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-dispensar="${esc(c.chave)}" title="${esc(NG.ajuda.conf_dispensar)}">Dispensar</button>` : ''}${c.tipo === 'cancelar_nio' ? `<button type="button" class="btn btn-sm" data-cf-cancelei="${esc(c.venda_id)}" title="${esc(NG.ajuda.conf_cancelei)}">Cancelei no portal</button>` : ''}${c.tipo === 'silencio_qualificado' && c.venda_id ? `<button type="button" class="btn btn-sm btn-ghost" data-cf-semresp="${esc(c.venda_id)}" title="${esc(NG.ajuda.conf_semresp)}">Saída · Sem resposta</button>` : ''}${c.tipo === 'fora_niogen' ? `<button type="button" class="btn btn-sm btn-ghost" data-cf-visto="${esc(c.conversa_id)}" title="${esc(NG.ajuda.conf_visto)}">Visto</button>` : ''}${c.tipo === 'conferir_rua' ? `<button type="button" class="btn btn-sm" data-cf-abrir="${esc(c.venda_id || `c:${c.conversa_id}`)}" data-cf-etapa="viab" title="Abre o cliente já no painel de Viabilidade: Consultar agora e, se der viável, Gravar na ficha">Abrir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-rua="${esc(c.conversa_id)}" title="A rua foi conferida no portal (consulta refeita com a rua certa ou liberação pedida): a linha sai do Conferir">Conferi</button>` : ''}${c.tipo === 'conferir_unidade' ? `<button type="button" class="btn btn-sm" data-cf-abrir="${esc(c.venda_id || `c:${c.conversa_id}`)}" data-cf-etapa="viab" title="Abre o cliente no painel de Viabilidade: toque na unidade do cliente (a consulta refaz) ou peça o cadastro à Nio">Abrir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-unidade="${esc(c.conversa_id)}" title="A unidade foi confirmada com o cliente ou o cadastro foi pedido à Nio: a linha sai do Conferir">Conferi</button>` : ''}${c.tipo === 'mancha_resgate' ? `<button type="button" class="btn btn-sm" data-cf-abrir="${esc(c.venda_id || `c:${c.conversa_id}`)}" data-cf-etapa="viab" title="Abre o cliente no painel de Viabilidade. Cole a coordenada do Maps: fora da mancha ou em célula bloqueada, a tarefa fecha sozinha">Abrir</button><button type="button" class="btn btn-sm btn-ghost" data-cf-resgate="${esc(c.chave)}" title="O endereço está fora da mancha (conferido no mapa): a tarefa sai do Conferir e da Live. O lead segue na Saída">Fora da mancha</button>` : ''}`;
   // 0271: "Cancelar na Nio" com 24 h úteis vencidas (texto começa com VENCIDO) também acende.
   const confUrg = (c) => (c.tipo === 'retorno_agora') || c.tipo === 'acao_falhou' || (c.tipo === 'cancelar_nio' && /^VENCIDO/.test(c.texto || '')) || (c.tipo === 'docs_prazo' && /ATRASADOS/.test(c.texto || '')) || ((c.tipo === 'conferir_rua' || c.tipo === 'conferir_unidade') && /VENCIDO/.test(c.texto || '')) || (c.tipo === 'os_agenda' && /cancelou|sem técnico/i.test(c.texto || ''));
   const confLinha = (c) => {
@@ -915,6 +915,7 @@
     if (b.dataset.cfSemresp && !confirm('Registrar a Saída · Sem resposta desta venda? Se o cliente escrever de novo, ela volta.')) return;
     if (b.dataset.cfDevolver !== undefined && !confirm('Devolver esta conversa para a Mari? Ela retoma, sem dono.')) return;
     if (b.dataset.cfReabrir !== undefined && !confirm('Reabrir este lead? Sai da Saída e volta para o time.')) return;
+    if (b.dataset.cfResgate && !confirm('Fechar a tarefa do resgate? O endereço fica como fora da mancha e o lead segue na Saída.')) return;   // 0496
     b.disabled = true;
     const vOuNulo = (x) => x || null;
     // 0318: as saídas novas do Conferir
@@ -935,6 +936,7 @@
       : b.dataset.cfRtx ? ['retorno_fechar', { p_retorno: b.dataset.cfRtx, p_como: 'descartar', p_motivo: b.dataset.motivo || null }]
       : b.dataset.cfRua ? ['cobertura_rua_conferida', { p_conversa: b.dataset.cfRua }]
       : b.dataset.cfUnidade ? ['cobertura_unidade_conferida', { p_conversa: b.dataset.cfUnidade }]
+      : b.dataset.cfResgate ? ['mancha_resgate_decidir', { p_id: Number(b.dataset.cfResgate), p_estado: 'descartado', p_nota: 'fora da mancha (conferido no Conferir)' }]
       : b.dataset.cfDescartar ? ['lead_sair', { p_conversa: b.dataset.cfDescartar, p_venda: b.dataset.venda || null, p_motivo: 'sem_resposta', p_obs: 'Descartado na Live (Fila Vero sem caixa)' }]
         : ['conversa_alerta_visto', { p_conversa: b.dataset.cfVisto }];
     const { data, error } = await NG.sb.rpc(fn, arg);
@@ -1014,7 +1016,7 @@
     if (jfb) { ev.stopPropagation(); vendaJanela(jfb); return; }
     const rl = ev.target.closest('[data-rl]');
     if (rl) { ev.stopPropagation(); retomadaLigacao(rl); return; }
-    const cf = ev.target.closest('[data-cf-retentar], [data-cf-dispensar], [data-cf-visto], [data-cf-abrir], [data-cf-cancelei], [data-cf-semresp], [data-cf-rua], [data-cf-unidade], [data-cf-descartar], [data-cf-devolver], [data-cf-nada], [data-cf-reabrir], [data-cf-adiar], [data-cf-osvisto], [data-cf-osciente], [data-cf-contavisto], [data-cf-docs], [data-cf-rtfeito], [data-cf-rtx], [data-cf-rtok]');
+    const cf = ev.target.closest('[data-cf-retentar], [data-cf-dispensar], [data-cf-visto], [data-cf-abrir], [data-cf-cancelei], [data-cf-semresp], [data-cf-rua], [data-cf-unidade], [data-cf-resgate], [data-cf-descartar], [data-cf-devolver], [data-cf-nada], [data-cf-reabrir], [data-cf-adiar], [data-cf-osvisto], [data-cf-osciente], [data-cf-contavisto], [data-cf-docs], [data-cf-rtfeito], [data-cf-rtx], [data-cf-rtok]');
     if (cf) { ev.stopPropagation(); conferir(cf); return; }
     const bc = ev.target.closest('[data-casar]');
     if (bc) { ev.stopPropagation(); casar(bc); return; }

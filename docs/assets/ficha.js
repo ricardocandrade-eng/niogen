@@ -3605,6 +3605,7 @@ Registrar?`)) return;
         const { data, error } = await NG.sb.rpc('mancha_coordenada', { p_conversa: d.conversaId || null, p_venda: d.soConversa ? null : d.v.id,
           p_lat: m[0], p_lon: m[1], p_origem: 'atendente' });
         if (error) NG.toast(NG.msgErro(error), 'bad');
+        else if (data && data.resgate_fechado) NG.toast('Tarefa do resgate fechada: a coordenada confirmada está fora da mancha. O lead segue na Saída.', 'ok');   // 0496
         else if (data && data.mudou) { NG.toast(`Decisão refeita pela coordenada: ${data.decisao === 'elegivel_mancha' ? 'dentro da mancha' : data.decisao === 'mancha_semi' ? 'célula semi bloqueada' : 'sem cobertura'}`, 'ok'); await recarregar(); }
       }
       carregarManchaFicha(true);
