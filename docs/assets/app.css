@@ -3872,6 +3872,31 @@ button.fc-id:hover { color: inherit; }
 .ng-coord-st.warn { color: #F2CC6B; }
 .ng-coord-st.bad { color: #FF8A8A; }
 .fc-sv-espera { margin: 6px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #2A3F5C; background: rgba(88, 150, 230, .08); font-size: 13px; color: #E9EDF3; line-height: 1.45; }
+/* 04/12 (P169, 0492 — artefato "Ficha › Viabilidade"): passos numerados + mini-mapa à esquerda, cartão à direita, Diagnóstico no pé */
+.fc-vf { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin: 6px 0; align-items: start; }
+.fc-vf-esq, .fc-vf-dir { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.fc-vf-dir > .fc-sv-o, .fc-vf-dir > .fc-sv-espera, .fc-vf-dir > .ng-coord { margin: 0; }
+.fc-vf-passos { list-style: none; margin: 0; padding: 0; border: 1px solid #1D232B; border-radius: 8px; overflow: hidden; }
+.fc-vf-passos li { display: grid; grid-template-columns: 22px 78px auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 7px 10px; }
+.fc-vf-passos li + li { border-top: 1px solid #1A2028; }
+.fc-vf-n { width: 20px; height: 20px; border-radius: 50%; background: #1A2028; color: #AEB7C2; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.fc-vf-k { font-size: 12px; font-weight: 600; color: #8D97A3; text-transform: uppercase; letter-spacing: .04em; }
+.fc-vf-passos small { font-size: 12px; color: #AEB7C2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fc-vf-of { margin: 8px 0 4px; font-size: 11px; font-weight: 700; color: #8D97A3; text-transform: uppercase; letter-spacing: .06em; }
+.fc-sv-o > .fc-pill { margin-bottom: 4px; }
+.fc-vf-mais { margin: 4px 0; font-size: 12.5px; }
+.fc-vf-mais > summary { cursor: pointer; color: #8FB8F0; }
+.fc-vf-ml { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; padding: 3px 0; color: #E9EDF3; }
+.fc-vf-ml > span:first-child { color: #8D97A3; }
+.fc-vf-diag { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; padding: 8px 10px; border: 1px dashed #2A323D; border-radius: 8px; font-size: 12.5px; color: #E9EDF3; }
+.fc-vf-dk { font-size: 11px; font-weight: 700; color: #8D97A3; text-transform: uppercase; letter-spacing: .06em; }
+.fc-vf-dt { flex: 1 1 260px; min-width: 0; }
+.ng-mapa { border: 1px solid #1D232B; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ng-mapa-t { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: #8D97A3; text-transform: uppercase; letter-spacing: .06em; }
+.ng-mapa-t a { text-transform: none; letter-spacing: 0; font-size: 12px; color: #8FB8F0; }
+.ng-mapa svg { width: 100%; height: auto; display: block; border-radius: 6px; }
+.ng-mapa small { font-size: 11px; color: #8D97A3; }
+@media (max-width: 720px) { .fc-vf { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .fc-sv-l { grid-template-columns: 56px auto; } .fc-sv-l small { grid-column: 1 / -1; white-space: normal; } }
 
 /* 20/11 (Ricardo: gravar na ficha o que o cliente manda no chat, sem copiar e colar) */

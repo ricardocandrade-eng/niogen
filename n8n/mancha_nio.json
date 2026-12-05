@@ -1,0 +1,152 @@
+{
+  "name": "mancha_nio",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "niogen-mancha-nio-resgate",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "name": "r1 · rota do resgate",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        480
+      ],
+      "id": "7b88feb2-645b-5abd-af04-37dd9d69915d",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "uDwozyxJcB1mghWw",
+          "name": "MARI_TESTE_SECRET"
+        }
+      },
+      "webhookId": "9531038b-5cd6-5dfc-a034-c517409074c6"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://zlrfwbkblytnokuexjti.supabase.co/rest/v1/rpc/mancha_resgate_candidatos",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_dias: Number(($json.body || {}).dias) || 60 }) }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "name": "r2 · Candidatos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        480
+      ],
+      "id": "b9424e33-57a4-53c9-acef-3b74976fada0",
+      "credentials": {
+        "supabaseApi": {
+          "id": "p59RBqdhm80tQqJq",
+          "name": "Supabase Nio (service role)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const GEO_ERROS = [];   // amostra das falhas (fonte: mensagem), para o resumo\nasync function geoCep(helpers, cep) {\n  cep = String(cep || '').replace(/\\D/g, '');\n  if (cep.length !== 8) return null;\n  const ua = { 'User-Agent': 'niogen-mancha/1.0', 'Accept-Language': 'pt-BR' };\n  // 1ª fonte: AwesomeAPI (CEP brasileiro, centro do logradouro) — achou 12 de 12 no resgate de 04/12; OSM e BrasilAPI, 2 de 12\n  try {\n    const w = await helpers.httpRequest({ method: 'GET', url: 'https://cep.awesomeapi.com.br/json/' + cep, timeout: 8000, json: true });\n    if (w && w.lat && w.lng) return { lat: Number(w.lat), lon: Number(w.lng), origem: 'cep', fonte: 'awesomeapi' };\n  } catch (e) { if (GEO_ERROS.length < 5) GEO_ERROS.push(String(e.message || e).slice(0, 120)); /* tenta a outra fonte */ }\n  try {\n    const r = await helpers.httpRequest({ method: 'GET', url: 'https://nominatim.openstreetmap.org/search', headers: ua, timeout: 8000, json: true,\n      qs: { postalcode: cep.slice(0, 5) + '-' + cep.slice(5), country: 'Brazil', format: 'json', limit: 1 } });\n    const a = Array.isArray(r) ? r[0] : null;\n    if (a && a.lat && a.lon) return { lat: Number(a.lat), lon: Number(a.lon), origem: 'cep', fonte: 'osm' };\n  } catch (e) { if (GEO_ERROS.length < 5) GEO_ERROS.push(String(e.message || e).slice(0, 120)); /* tenta a outra fonte */ }\n  try {\n    const b = await helpers.httpRequest({ method: 'GET', url: 'https://brasilapi.com.br/api/cep/v2/' + cep, timeout: 8000, json: true });\n    const c = b && b.location && b.location.coordinates;\n    if (c && c.latitude && c.longitude) return { lat: Number(c.latitude), lon: Number(c.longitude), origem: 'cep', fonte: 'brasilapi' };\n  } catch (e) { /* sem coordenada: a mancha não decide */ }\n  return null;\n}\n\n// Resgate: cada candidato → coordenada pelo CEP (1 por segundo, regra do OpenStreetMap) → mancha_resgate_gravar\nconst lista = $('r2 · Candidatos').first().json.body || [];\nconst itens = [];\nconst cache = {};\nfor (const c of lista) {\n  const cep = String(c.cep || '').replace(/\\D/g, '');\n  if (!(cep in cache)) { cache[cep] = await geoCep(this.helpers, cep); await new Promise(r => setTimeout(r, 1100)); }\n  const g = cache[cep];\n  itens.push({ conversa_id: c.conversa_id || null, venda_id: c.venda_id || null, saida_em: c.saida_em || null,\n               lat: g ? g.lat : null, lon: g ? g.lon : null, origem: 'resgate' });\n}\nreturn [{ json: { p_itens: itens, candidatos: lista.length, ceps: Object.keys(cache).length,\n                  sem_ponto: Object.values(cache).filter(v => !v).length, erros: GEO_ERROS } }];"
+      },
+      "name": "r3 · Onde fica (CEP)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        480
+      ],
+      "id": "4fb279ce-deef-5be5-88c1-6b35141a6a17"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://zlrfwbkblytnokuexjti.supabase.co/rest/v1/rpc/mancha_resgate_gravar",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_itens: $json.p_itens }) }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "name": "r4 · Gravar o resgate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        480
+      ],
+      "id": "82d30d39-2c27-5b3b-9402-e315aefde630",
+      "credentials": {
+        "supabaseApi": {
+          "id": "p59RBqdhm80tQqJq",
+          "name": "Supabase Nio (service role)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "r1 · rota do resgate": {
+      "main": [
+        [
+          {
+            "node": "r2 · Candidatos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "r2 · Candidatos": {
+      "main": [
+        [
+          {
+            "node": "r3 · Onde fica (CEP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "r3 · Onde fica (CEP)": {
+      "main": [
+        [
+          {
+            "node": "r4 · Gravar o resgate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "timezone": "America/Sao_Paulo",
+    "errorWorkflow": "Nsb1dcL3HWQpKSav"
+  },
+  "active": true
+}

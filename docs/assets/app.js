@@ -898,6 +898,8 @@
     const fach = r.fachada || null;
     const obs = motivo === 'cadastro'
       ? `Pedido de cadastro da unidade "${e.complemento || '—'}". Portal PAP (viabilidade${quando ? `, ${quando}` : ''}): a unidade não está na lista do endereço${s.opcoes && s.opcoes.lista ? ` (${s.opcoes.lista.length} unidades cadastradas)` : ''}. Enviado pelo NIOGEN (Dharma Telecom).`
+      : motivo === 'mancha'   // 0492 (P169): portal sem viabilidade, DFV sem nada a 200 m, endereço dentro de uma célula livre
+        ? `Pedido de liberação: endereço dentro da mancha da Nio${manchaCelula(o.mancha) ? ` (célula ${manchaCelula(o.mancha)})` : ''}. Portal PAP (viabilidade${quando ? `, ${quando}` : ''}): sem viabilidade neste número. DFV (painel Sudeste): nenhuma fachada viável a 200 m. Mancha (Performance Canais): ${(o.mancha || {}).situacao === 'conferir_no_mapa' ? `a ${fmtNum(Math.round((o.mancha || {}).livre_perto_m || 0))} m da borda de célula que vende` : 'célula sem restrição de vendas'}${(o.mancha || {}).celula && o.mancha.celula.ocupacao != null ? `, ocupação ${Math.round(Number(o.mancha.celula.ocupacao) * 100)}%` : ''}. Enviado pelo NIOGEN (Dharma Telecom).`
       : motivo === 'fachada'
         ? `Pedido de liberação/cadastro da fachada. Portal PAP (viabilidade${quando ? `, ${quando}` : ''}): sem viabilidade neste número. DFV (painel Sudeste): esta fachada consta como viável${fach ? ` (${fach.logradouro || ''}, ${fach.numero || e.numero || ''}${fach.celula ? ` · célula ${fach.celula}` : ''})` : ''}. Enviado pelo NIOGEN (Dharma Telecom).`
         : `Pedido de liberação pela regra dos 200 m. Portal PAP (viabilidade${quando ? `, ${quando}` : ''}): sem viabilidade neste número. DFV (painel Sudeste): ${viz.length ? `fachada viável mais próxima no CEP: nº ${viz[0].n}` : 'fachadas viáveis no CEP'}. Enviado pelo NIOGEN (Dharma Telecom).`;
@@ -994,6 +996,8 @@
     const [txt, cor] = coordStatus(chave, inp.value, coord);
     st.textContent = txt;
     st.className = `ng-coord-st ${cor}`;
+    // 0492 (P169): a tela que mostra a mancha ouve a coordenada colada (refaz o ponto e grava pela função do banco)
+    document.dispatchEvent(new CustomEvent('ng-coord', { detail: { chave, coord } }));
     if (FORMS_NIO.e.coordenada) document.querySelectorAll('a[data-forms-nio]').forEach((a) => {
       try { const u = new URL(a.href); if (coord) u.searchParams.set(`entry.${FORMS_NIO.e.coordenada}`, coord); else u.searchParams.delete(`entry.${FORMS_NIO.e.coordenada}`); a.href = u.toString(); } catch (_) { /* link sem URL */ }
     });
@@ -1007,6 +1011,99 @@
     inp.value = coord;
     try { await navigator.clipboard.writeText(coord); toast('Coordenada copiada.', 'ok'); } catch (_) { inp.select(); toast('Selecionada — Ctrl+C para copiar.', 'ok'); }
   });
+  // ---- Mancha da Nio (0492, P169, 04/12) — as células da rede da Nio (CSV do Time de Performance Canais, importado toda madrugada
+  // pelo n8n "mancha_nio"). A mancha NÃO é viabilidade: só diz se vale pedir a liberação quando o portal disse não e o DFV não tem
+  // nada a 200 m. O ponto do endereço, nesta ordem: coordenada colada pelo atendente (confirmada) → fachada do DFV (confirmada) →
+  // a que o robô gravou → o CEP no OpenStreetMap (provável; só o CEP sai daqui). O mini-mapa lê só a célula e as vizinhas (700 m).
+  const OCUP_URL = 'https://timercs.github.io/kmz/ocup.html';
+  const MANCHA_ST = {
+    livre: ['✓ célula livre', 'ok'], conferir_no_mapa: ['na borda: conferir no mapa', 'warn'], semi: ['célula semi bloqueada', 'warn'],
+    bloqueada: ['✕ célula bloqueada', 'bad'], fora: ['✕ fora da mancha', 'bad'], sem_carga: ['mancha não carregada aqui', 'mute'],
+    sem_ponto: ['sem coordenada', 'mute'] };
+  function manchaCelula(m) {
+    const c = (m && (m.celula || m.proxima)) || null;
+    return c ? String(c.nome || c.celula || '').trim() : '';
+  }
+  function manchaRotulo(m) {   // [rótulo, cor, detalhe]
+    if (!m) return ['consultando…', 'mute', ''];
+    const [rot, cls] = MANCHA_ST[m.situacao] || [String(m.situacao || '—'), 'mute'];
+    const ocup = m.celula && m.celula.ocupacao != null ? `ocupação ${Math.round(Number(m.celula.ocupacao) * 100)}%` : '';
+    const det = m.situacao === 'fora' ? `${fmtNum(Math.round(m.distancia_m || 0))} m da célula mais próxima`
+      : m.situacao === 'conferir_no_mapa' ? `${fmtNum(Math.round(m.livre_perto_m || 0))} m da borda de uma célula que vende`
+        : [manchaCelula(m), ocup].filter(Boolean).join(' · ');
+    return [rot, cls, det];
+  }
+  const manchaSelo = (m) => (m && m.precisao === 'provavel' && !['sem_ponto', 'sem_carga'].includes(m.situacao)
+    ? '<span class="fc-pill warn" title="O pino veio só do CEP: cole a coordenada da casa (Maps) para confirmar">provável · confirme com a coordenada do Maps</span>' : '');
+  const geoMem = new Map();
+  async function geoCep(cep) {
+    const c = soDigitos(cep);
+    if (c.length !== 8) return null;
+    if (geoMem.has(c)) return geoMem.get(c);
+    let g = null;
+    try {   // 1ª fonte: AwesomeAPI (CEP brasileiro; 12 de 12 no teste de 04/12, contra 2 de 12 do OSM e da BrasilAPI)
+      const w = await (await fetch(`https://cep.awesomeapi.com.br/json/${c}`)).json();
+      if (w && w.lat && w.lng) g = { lat: Number(w.lat), lon: Number(w.lng), origem: 'tela' };
+    } catch (_) { /* tenta a outra fonte */ }
+    if (!g) try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ postalcode: `${c.slice(0, 5)}-${c.slice(5)}`, country: 'Brazil', format: 'json', limit: '1' })}`,
+        { headers: { 'Accept-Language': 'pt-BR' } });
+      const a = (await r.json())[0];
+      if (a && a.lat && a.lon) g = { lat: Number(a.lat), lon: Number(a.lon), origem: 'tela' };
+    } catch (_) { /* tenta a outra fonte */ }
+    if (!g) {
+      try {
+        const b = await (await fetch(`https://brasilapi.com.br/api/cep/v2/${c}`)).json();
+        const k = b && b.location && b.location.coordinates;
+        if (k && k.latitude && k.longitude) g = { lat: Number(k.latitude), lon: Number(k.longitude), origem: 'tela' };
+      } catch (_) { /* sem coordenada: a mancha não decide */ }
+    }
+    geoMem.set(c, g);
+    return g;
+  }
+  // o: { end: {cep, numero, uf}, dfv, gravada: cobertura_detalhe.mancha } → { m, viz, p }
+  async function manchaConsultar(o) {
+    const e = o.end || {};
+    let p = null;
+    const colada = coordLer(e).split(',').map((x) => coordNum(x.trim()));
+    if (colada.length === 2 && colada[0] != null && colada[1] != null) p = { lat: colada[0], lon: colada[1], origem: 'atendente', precisao: 'confirmada' };
+    const f = (o.dfv && o.dfv.fonte !== 'base_congelada' && o.dfv.fachada) || null;
+    if (!p && f && coordNum(f.lat) != null && coordNum(f.lon) != null) p = { lat: coordNum(f.lat), lon: coordNum(f.lon), origem: 'dfv', precisao: 'confirmada' };
+    const g = o.gravada;
+    if (!p && g && g.lat != null && g.lon != null) p = { lat: Number(g.lat), lon: Number(g.lon), origem: g.origem || 'cep', precisao: g.precisao || 'provavel' };
+    if (!p) { const x = await geoCep(e.cep); if (x) p = { ...x, precisao: 'provavel' }; }
+    if (!p) return { m: { situacao: 'sem_ponto' }, viz: [], p: null };
+    const [a, b] = await Promise.all([sb.rpc('mancha_ponto', { p_lat: p.lat, p_lon: p.lon }),
+      sb.rpc('mancha_vizinhas', { p_lat: p.lat, p_lon: p.lon, p_raio_m: 700 })]);
+    if (a.error) throw a.error;
+    return { m: { ...(a.data || {}), origem: p.origem, precisao: p.precisao, lat: p.lat, lon: p.lon }, viz: (b && b.data) || [], p };
+  }
+  // mini-mapa em SVG: a célula do ponto e as vizinhas, cor = ocupação (preto = bloqueada), pino no centro, régua de 100 m
+  function manchaMapa(r, uf) {
+    const p = r && r.p;
+    if (!p) return '';
+    const W = 400, H = 190;
+    const kx = Math.cos(p.lat * Math.PI / 180);
+    let half = 350;   // metros do centro à borda (horizontal); cresce até caber a célula do ponto, no máximo 1,5 km
+    const cont = (r.viz || []).find((c) => c.contem);
+    if (cont) (cont.pontos || []).forEach(([lo, la]) => { half = Math.max(half, Math.abs((lo - p.lon) * 111320 * kx) * 1.3, Math.abs((la - p.lat) * 110574) * 1.3 * W / H); });
+    half = Math.min(half, 1500);
+    const s = (W / 2) / half;
+    const X = (lo) => (W / 2 + (lo - p.lon) * 111320 * kx * s).toFixed(1);
+    const Y = (la) => (H / 2 - (la - p.lat) * 110574 * s).toFixed(1);
+    const cor = (c) => (c.status === 'bloqueada' ? '#05070A' : c.status === 'semi' ? '#E8A33C'
+      : Number(c.ocupacao) >= 0.9 ? '#E07B39' : Number(c.ocupacao) >= 0.7 ? '#D9C24A' : '#3FA66B');
+    const polys = (r.viz || []).slice().sort((a, b) => (a.contem ? 1 : 0) - (b.contem ? 1 : 0)).map((c) => `<polygon points="${(c.pontos || []).map(([lo, la]) => `${X(lo)},${Y(la)}`).join(' ')}" fill="${cor(c)}" fill-opacity="${c.status === 'bloqueada' ? 0.9 : c.contem ? 0.6 : 0.32}" stroke="${c.contem ? '#E9EDF3' : c.status === 'bloqueada' ? '#AEB7C2' : '#5B6673'}" stroke-width="${c.contem ? 1.6 : 0.8}"${c.status === 'bloqueada' ? ' stroke-dasharray="4 3"' : ''}><title>${esc(c.nome || '')} · ${esc(c.status)}${c.ocupacao != null ? ` · ocupação ${Math.round(Number(c.ocupacao) * 100)}%` : ''}</title></polygon>`).join('');
+    const regua = Math.max(8, Math.round(100 * s));
+    const leg = { atendente: 'coordenada colada', dfv: 'fachada do DFV', rua: 'vizinha no DFV', cep: 'CEP (provável)', tela: 'CEP (provável)', resgate: 'CEP (provável)' }[p.origem] || p.origem;
+    const u = String(uf || '').toUpperCase();
+    return `<div class="ng-mapa"><div class="ng-mapa-t"><b>Mapa da mancha</b><a href="${esc(OCUP_URL + (/^[A-Z]{2}$/.test(u) ? `?uf=${u}` : ''))}" target="_blank" rel="noopener noreferrer" title="Mapa completo da Nio (Performance Canais)">ver grande ↗</a></div>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Mapa da mancha da Nio em volta do endereço"><rect width="${W}" height="${H}" fill="#1A2029"/>${polys}
+        <circle cx="${W / 2}" cy="${H / 2}" r="6" fill="#F4706B" stroke="#FFFFFF" stroke-width="2"/>
+        <line x1="10" y1="${H - 10}" x2="${10 + regua}" y2="${H - 10}" stroke="#AEB7C2" stroke-width="2"/><text x="${14 + regua}" y="${H - 6}" fill="#AEB7C2" font-size="10">100 m</text></svg>
+      <small>● pino = ${esc(leg)} · cor = ocupação · preto = bloqueada${(r.viz || []).length ? '' : ' · nenhuma célula a 700 m'}</small></div>`;
+  }
+
   // Portal disse "sem viabilidade": o que o DFV muda. {chave, rot, cor, txt, motivoForms} — o texto é o mesmo nas duas telas.
   // chave: 'conferir_fachada' (DFV tem esta fachada) · 'elegivel_200m' · 'sem_cobertura' · 'sem_dfv' (DFV não respondeu: investigar)
   // 20/11 (Ricardo: "Portal: Sem viabilidade · DFV: Fachada viável e em seguida as orientações"): passos[] = o que fazer, em ordem.
@@ -1022,9 +1119,18 @@
         txt: 'O portal respondeu <b>"Viabilidade parcial · Endereço com tratamento especial · Será necessário efetuar o cadastro do endereço"</b>. Não é sem cobertura: <b>peça o cadastro à Nio pelo formulário</b> (já abre preenchido — falta a coordenada do mapa e a foto da fachada).',
         passos: [liberar, marcar, acompanhar] };
     }
-    d.passos = d.chave === 'conferir_fachada' ? [`Confira se a rua que o portal consultou${ruaP ? ` (${ruaP})` : ''} é a do cliente. Não é → consulte de novo com a rua certa.`, liberar, marcar, acompanhar]
+    const mc = (o && o.mancha) || {};
+    d.passos = d.chave === 'elegivel_mancha' ? [
+      mc.situacao === 'conferir_no_mapa' ? `O ponto está a ${fmtNum(Math.round(mc.livre_perto_m || 0))} m da borda de uma célula que vende: abra o endereço no Maps, ache a casa e cole a coordenada (e tire a foto da fachada).`
+        : 'Abrir o endereço no Maps e copiar a coordenada da casa (e a foto da fachada).',
+      'Pedir liberação (formulário): já vem preenchido, motivo "dentro da mancha".',
+      'Tocar "Enviei o pedido à Nio". Liberou → consultar o portal de novo.']
+      : d.chave === 'mancha_semi' ? ['Abrir pendência: "célula semi bloqueada", Revisar em 2 dias.', 'Avisar o cliente uma vez: estamos confirmando com a Nio.']
+      : d.chave === 'conferir_fachada' ? [`Confira se a rua que o portal consultou${ruaP ? ` (${ruaP})` : ''} é a do cliente. Não é → consulte de novo com a rua certa.`, liberar, marcar, acompanhar]
       : d.chave === 'elegivel_200m' ? ['Confira no mapa (Cobertura) se a casa viável mais perto fica a até 200 m do cliente.', liberar, marcar, acompanhar]
-        : d.chave === 'sem_cobertura' ? ['Confira o CEP e o número com o cliente e consulte de novo.', 'Se estiverem certos: Saída › Fachada não atendida.']
+        : d.chave === 'sem_cobertura' ? ['Confira o CEP e o número com o cliente e consulte de novo.',
+          ...(mc.situacao === 'bloqueada' || mc.situacao === 'fora' ? [`Mancha da Nio: ${mc.situacao === 'bloqueada' ? 'célula bloqueada' : 'fora da mancha'} — não há o que pedir.`] : []),
+          'Se estiverem certos: Registrar a Saída › Fachada não atendida.', 'Se o cliente tiver outro endereço, consultar o novo.']
           : ['Abra a Cobertura e confira no mapa da Nio (DFV) se há casa viável perto.', 'Não encerre antes disso.'];
     return d;
   }
@@ -1035,6 +1141,16 @@
       txt: `O portal diz <b>sem viabilidade</b>, mas o DFV tem <b>esta fachada como viável</b>${ruaD ? ` (${esc(ruaD)})` : ''}. ${ruaP ? `O portal consultou <b>${esc(ruaP)}</b> — ` : ''}confira se é a rua do cliente: se não for, consulte de novo escolhendo a rua certa; se for, <b>peça a liberação da fachada à Nio pelo formulário</b> (já abre preenchido — falta só a coordenada do mapa e a foto da fachada) e acompanhe a resposta da Nio.` };
     if (ver === 'elegivel') return { chave: 'elegivel_200m', cor: 'warn', motivoForms: 'liberacao', rot: 'Elegível pelos 200 m',
       txt: 'O portal diz <b>sem viabilidade</b>, mas o DFV tem <b>fachadas viáveis neste CEP</b>: a Nio instala até 200 m da última casa viável. Confira a distância no mapa e <b>peça a liberação pelo formulário</b> (já abre preenchido — falta a coordenada e a foto da fachada).' };
+    // 0492 (P169): DFV sem nada perto → a MANCHA da Nio decide se vale pedir liberação (o.mancha = resultado do mancha_ponto)
+    const mc = (o && o.mancha) || null;
+    const sit = mc && mc.situacao;
+    if ((ver === 'sem' || ver === null) && (sit === 'livre' || sit === 'conferir_no_mapa')) {
+      const cel = manchaCelula(mc);
+      return { chave: 'elegivel_mancha', cor: 'warn', motivoForms: 'mancha', rot: 'Não perca: endereço dentro da mancha da Nio',
+        txt: `O portal diz <b>sem viabilidade</b> e o DFV não tem casa viável a 200 m, mas o endereço ${sit === 'livre' ? `cai numa <b>célula livre</b> da mancha da Nio${cel ? ` (${esc(cel)})` : ''}` : `fica a <b>${fmtNum(Math.round(mc.livre_perto_m || 0))} m da borda</b> de uma célula que vende — confira o ponto exato no mapa`}. Não é viabilidade: <b>peça a liberação pelo formulário</b> (motivo "dentro da mancha").` };
+    }
+    if ((ver === 'sem' || ver === null) && sit === 'semi') return { chave: 'mancha_semi', cor: 'warn', rot: 'Célula semi bloqueada: conferir com a Nio',
+      txt: `O portal diz <b>sem viabilidade</b> e o endereço cai numa <b>célula semi bloqueada</b> da mancha da Nio${manchaCelula(mc) ? ` (${esc(manchaCelula(mc))})` : ''}. Não descarte: abra a pendência para conferir com a Nio.` };
     if (ver === 'sem') return { chave: 'sem_cobertura', cor: 'bad', rot: 'Sem cobertura',
       txt: 'O portal diz sem viabilidade e o DFV não tem nenhuma fachada viável neste CEP. Confira o CEP e o número com o cliente antes de encerrar.' };
     return { chave: 'sem_dfv', cor: 'warn', rot: 'Sem viabilidade no portal — investigue',
@@ -2270,7 +2386,7 @@
     CHATWOOT_NIO_ACCOUNT, linkChatwoot, carregarCaixas, carregarCaixasConversas, numeroConversa, chipNumero, chipNumeroConversa,   // 0467: número da conversa (1265 / 0150)
     QUEM_DESTRAVA, RESULTADO_PENDENCIA, pendencia, diaCurto,   // 0064: "Em espera"
     DFV_OPCOES, DFV_OK, TEXTOS_DFV, DFV_MAPA, DFV_RESULTADO, DFV_ROTULO, dadosDfv, dfvValido, seloDfv, dfvCampos, dfvLer, ligarLinkDfv,
-    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
+    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n

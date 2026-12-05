@@ -30,10 +30,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=021226-1">
+<link rel="stylesheet" href="assets/app.css?v=041226-mancha">
 <script src="config.js?v=111126-20"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-busca4"></script>
+<script src="assets/app.js?v=041226-mancha"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/novavenda.js?v=041226-0490"></script>
 <style>
@@ -81,6 +81,7 @@
   .cob2-step { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
   .cob2-num { width: 26px; height: 26px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
   .cob2-num.ok { background: var(--ok-bg); color: var(--ok-fg); } .cob2-num.warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .cob-mancha { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; align-items: flex-start; } .cob-mancha .ng-mapa { align-self: stretch; }
   .cob2-num.bad { background: var(--bad-bg); color: var(--bad-fg); } .cob2-num.info { background: var(--info-bg); color: var(--info-fg); }
   .cob2-num.info { animation: cob2-pulso 1.4s ease-in-out infinite; }
   @keyframes cob2-pulso { 50% { opacity: .55; } }
@@ -203,7 +204,7 @@
     <header class="cab cob2-cab">
       <div>
         <h1><span class="cob2-dot"></span>Consulta de cobertura</h1>
-        <div class="sub">Portal decide · DFV resgata nos 200 m · crédito do CPF — sem abrir pedido</div>
+        <div class="sub">Portal decide · DFV resgata nos 200 m · mancha resgata o resto · crédito do CPF</div>
       </div>
       <div class="cob2-ops" aria-label="Status dos operadores">
         <span class="cob2-ops-lbl">Operadores</span>
@@ -338,6 +339,7 @@
   let dfv = null;          // {estado: 'rodando'|'pronto'|'erro', r, ms}
   let portal = null;       // {estado: 'rodando'|'pronto'|'erro', s, ms, erro, naoInstalado}
   let cred = null;         // {estado: 'rodando', s} | {estado: 'pronto', r} | {estado: 'erro', erro} | {estado: 'fora'}
+  let mancha = null;       // 0492 (P169): {estado: 'rodando'|'pronto'|'erro', m, viz, p} — só quando o portal e o DFV dizem não
   let acoesDec = [], acoesCred = [];
   ['cep', 'numero'].forEach((n) => F[n].addEventListener('input', () => { opcaoEndereco = ''; }));
   const endereco = () => ({ cep: NG.soDigitos(F.cep.value), numero: F.numero.value.trim(), complemento: F.complemento.value.trim() });
@@ -430,7 +432,7 @@
     return r.total_fachadas_no_cep ? 'elegivel' : 'sem';
   }
 
-  // ------------------------------------------------------------ passos Portal → DFV → Crédito + status no cabeçalho
+  // ------------------------------------------------------------ passos Portal → DFV → Mancha → Crédito + status no cabeçalho
   const ETAPA_CRED = { 1: 'identificação PDV', 2: 'viabilidade do endereço', 3: 'Receita Federal e duplicidade de pedido', 4: 'contato', 5: 'lendo o crédito' };
   const passo = (n, cor, titulo, sub, linha2, selo, seloCor, foto) => `
     <li class="cob2-step"><span class="cob2-num ${cor}">${n}</span>
@@ -474,27 +476,37 @@
         p2 = passo(2, cor, 'DFV', 'fachadas próximas', `${onde ? `${esc(onde)} · ` : ''}${esc(txt)} · ${seg(dfv.ms)}`, rot, cor);
       }
     }
-    // 3 · Crédito (só admin/backoffice)
+    // 3 · Mancha Nio (0492): só quando o portal e o DFV dizem não
+    let pM;
+    if (!precisaMancha()) pM = passo(3, '', 'Mancha Nio', 'células da Nio', podeCredito ? 'só quando o portal e o DFV dizem não' : 'só admin e backoffice', '—', 'dim');
+    else if (!mancha || mancha.estado === 'rodando') pM = passo(3, 'info', 'Mancha Nio', 'células da Nio', 'achando o ponto do endereço…', 'consultando…', 'info');
+    else if (mancha.estado === 'erro') pM = passo(3, 'warn', 'Mancha Nio', 'células da Nio', esc(mancha.erro), 'Indisponível', 'warn');
+    else {
+      const [rot, cls, det] = NG.manchaRotulo(mancha.m);
+      const c = cls === 'mute' ? 'dim' : cls;
+      pM = passo(3, c === 'dim' ? '' : c, 'Mancha Nio', mancha.m.precisao === 'provavel' ? 'ponto provável (CEP)' : 'ponto confirmado', esc(det || '—'), rot, c);
+    }
+    // 4 · Crédito (só admin/backoffice)
     let p3 = '';
     if (podeCredito) {
-      if (!cred) p3 = passo(3, '', 'Crédito', 'CPF do cliente', 'só sob pedido · CPF + contato + autorização na faixa acima', '—', 'dim');
+      if (!cred) p3 = passo(4, '', 'Crédito', 'CPF do cliente', 'só sob pedido · CPF + contato + autorização na faixa acima', '—', 'dim');
       else if (cred.estado === 'rodando') {
         const st = cred.s || {}, n = st.etapa_atual || 0;
         const txt = st.estado === 'fila' ? `na fila (posição ${st.posicao_fila || 1})` : n ? `etapa ${n} de 5 · ${ETAPA_CRED[n] || st.etapa_nome || ''}` : 'abrindo o portal da Nio';
-        p3 = passo(3, 'info', 'Crédito', cred.padrao ? 'CPF (endereço padrão)' : 'CPF do cliente', `${esc(txt)}… · leva ~30–40 s, pode seguir trabalhando`, 'consultando…', 'info');
-      } else if (cred.estado === 'fora') p3 = passo(3, 'bad', 'Crédito', 'CPF do cliente', 'operador de crédito fora do ar — consulte direto no portal PAP', 'Operador fora', 'bad');
-      else if (cred.estado === 'erro') p3 = passo(3, 'warn', 'Crédito', 'CPF do cliente', esc(cred.erro), 'Indisponível', 'warn');
+        p3 = passo(4, 'info', 'Crédito', cred.padrao ? 'CPF (endereço padrão)' : 'CPF do cliente', `${esc(txt)}… · leva ~30–40 s, pode seguir trabalhando`, 'consultando…', 'info');
+      } else if (cred.estado === 'fora') p3 = passo(4, 'bad', 'Crédito', 'CPF do cliente', 'operador de crédito fora do ar — consulte direto no portal PAP', 'Operador fora', 'bad');
+      else if (cred.estado === 'erro') p3 = passo(4, 'warn', 'Crédito', 'CPF do cliente', esc(cred.erro), 'Indisponível', 'warn');
       else {
         const r = cred.r, formas = r.formas_liberadas || [];
         let [rot, cor] = ROT[r.resultado] || [r.resultado, 'warn'];
         if (r.resultado === 'aprovado_parcial') rot = `Aprovado — ${formas.map((x) => FORMA[x] || x).join(', ')}`;
         const padrao = (r.endereco || {}).origem === 'padrao';
         const quando = r.consultado_em ? NG.fmtHora(r.consultado_em) : '';
-        p3 = passo(3, cor, 'Crédito', padrao ? 'CPF (endereço padrão)' : 'CPF do cliente',
+        p3 = passo(4, cor, 'Crédito', padrao ? 'CPF (endereço padrão)' : 'CPF do cliente',
           `${esc(r.cpf_mascara || '')}${quando ? ` · ${esc(quando)}${r.cache ? ' (cache)' : ''}` : ''}${r.ms && !r.cache ? ` · ${Math.round(r.ms / 1000)} s` : ''}`, rot, cor, fotoBt('cred'));
       }
     }
-    stepsEl.innerHTML = p1 + p2 + p3;
+    stepsEl.innerHTML = p1 + p2 + pM + p3;
     desenharStatus();
   }
   function desenharStatus() {
@@ -529,7 +541,22 @@
   // ------------------------------------------------------------ Forms "Tratamento nacional de endereço - NIO" já preenchido
   // (11/11 ~23h20, pedido do Ricardo). 20/11 (L-219): a montagem mora em NG.formsNioUrl (a Ficha usa a mesma; CEP 00000-000).
   const formsUrl = (base, motivo) => NG.formsNioUrl(base, motivo, { end: endComViaCep(), portal: (portal && portal.s) || {},
-    dfv: dfv && dfv.estado === 'pronto' ? dfv.r : null, email: eu.email || '' });
+    dfv: dfv && dfv.estado === 'pronto' ? dfv.r : null, email: eu.email || '', mancha: mancha && mancha.estado === 'pronto' ? mancha.m : null });
+  // 0492 (P169): a mancha da Nio entra quando o portal disse "sem viabilidade" e o DFV não tem nada a 200 m (ou não respondeu).
+  // Não é viabilidade: célula livre = Pedir liberação (motivo "dentro da mancha"); semi bloqueada = conferir com a Nio.
+  const precisaMancha = () => { const s = (portal || {}).s || {};
+    return !!(podeCredito && portal && portal.estado === 'pronto' && s.resultado === 'sem_viabilidade' && !s.cadastro_endereco
+      && dfv && dfv.estado !== 'rodando' && ['sem', null].includes(dfvVeredito())); };
+  function rodarMancha() {
+    if (mancha || !precisaMancha()) return;
+    const minha = rodada;
+    mancha = { estado: 'rodando' };
+    NG.manchaConsultar({ end: endComViaCep(), dfv: dfv && dfv.estado === 'pronto' ? dfv.r : null })
+      .then((r) => { if (minha !== rodada) return; mancha = { estado: 'pronto', ...r }; desenharDecisao(); },
+        (err) => { if (minha !== rodada) return; mancha = { estado: 'erro', erro: NG.msgErro(err) }; desenharDecisao(); });
+  }
+  let manchaT = null;   // colou a coordenada da casa: o ponto passa a ser o dela (confirmado)
+  document.addEventListener('ng-coord', () => { if (!mancha) return; clearTimeout(manchaT); manchaT = setTimeout(() => { mancha = null; rodarMancha(); desenharDecisao(); }, 900); });
   const titulo = (t) => String(t || '').toLowerCase().replace(/(^|[\s(-])([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase()).replace(/ (De|Da|Do|Das|Dos|E)(?= )/g, (m) => m.toLowerCase());
   const BT = {
     pedido: '<button type="button" class="btn btn-acc" data-criar>＋ Abrir pedido com este endereço</button>',
@@ -592,7 +619,12 @@
       lc = `Crédito: ${rot}${(rr.endereco || {}).origem === 'padrao' ? ' (endereço padrão)' : ''}${rr.popup && rr.popup.texto ? ` — portal: "${String(rr.popup.texto).trim()}"` : ''}`;
     }
     const conc = decEl.hidden ? '' : ((decEl.querySelector('.cob-pill') || {}).textContent || '').trim();
-    const linhas = [`📍 *${end}*`, lp, ld, lc, conc ? `➡️ *${conc}*` : ''].filter(Boolean);
+    let lm = '';   // 0492: o trecho da mancha
+    if (mancha && mancha.estado === 'pronto') {
+      const [rot, , det] = NG.manchaRotulo(mancha.m);
+      lm = `Mancha Nio: ${rot}${det ? ` (${det})` : ''}${mancha.m.precisao === 'provavel' ? ' · ponto provável (CEP)' : ''}`;
+    }
+    const linhas = [`📍 *${end}*`, lp, ld, lm, lc, conc ? `➡️ *${conc}*` : ''].filter(Boolean);
     return linhas.join('\n');
   }
   function desenharDiag() {
@@ -642,6 +674,7 @@
     return `${NG.fmtNum(lista.length)} unidades${nB > 1 ? ` em ${nB} blocos` : ''}`;
   }
   function desenharDecisao() {
+    rodarMancha();
     desenharPassos();
     const p = portal || {};
     const s = p.s || {};
@@ -677,9 +710,13 @@
       // o formulário vem primeiro (pedir a liberação da fachada), com o link para acompanhar a resposta da Nio.
       const ruaP = String((s.endereco && s.endereco.resolvido) || '').split(',')[0].trim();
       const ruaD = dfv && dfv.r && dfv.r.fachada ? dfv.r.fachada.logradouro : '';
-      const dz = NG.semViabDecisao(v, { ruaPortal: ruaP, ruaDfv: ruaD, cadastro: !!s.cadastro_endereco });   // 20/11: "Viabilidade parcial"
-      html = caixa(dz.rot, dz.cor, dz.txt, v ? `${carPortal} · ${carDfv}` : carPortal);
+      const mm = mancha && mancha.estado === 'pronto' ? mancha : null;
+      const dz = NG.semViabDecisao(v, { ruaPortal: ruaP, ruaDfv: ruaD, cadastro: !!s.cadastro_endereco, mancha: mm ? mm.m : null });   // 20/11: "Viabilidade parcial"
+      html = caixa(dz.rot, dz.cor, dz.txt, v ? `${carPortal} · ${carDfv}` : carPortal)
+        + (mm && mm.p ? `<div class="cob-mancha">${NG.manchaSelo(mm.m)}${NG.manchaMapa(mm, endComViaCep().uf)}</div>` : '');   // 0492: o mini-mapa da mancha
       acoesDec = dz.chave === 'cadastro_endereco' ? [BT.liberacao('fachada'), BT.acompanhar(), BT.mapa]
+        : dz.chave === 'elegivel_mancha' ? [BT.liberacao('mancha'), BT.acompanhar(), BT.padrao]
+        : dz.chave === 'mancha_semi' ? [BT.padrao]
         : dz.chave === 'conferir_fachada' ? [BT.liberacao('fachada'), '<button type="button" class="btn" data-repetir>Tentar o portal de novo</button>', BT.mapa, BT.acompanhar()]
         : dz.chave === 'elegivel_200m' ? [BT.liberacao('liberacao'), BT.mapa, BT.acompanhar(), BT.padrao]
           : dz.chave === 'sem_cobertura' ? [BT.padrao]
@@ -813,6 +850,7 @@
     F.cep.value = `${e.cep.slice(0, 5)}-${e.cep.slice(5)}`;
     const minha = ++rodada;
     ultimo = e;
+    mancha = null;
     verTodasUnid = false;
     if (!rodandoCred) { cred = null; acoesCred = []; credEl.hidden = true; }
     resEnd.dataset.base = `CEP ${F.cep.value}${e.numero ? ` · nº ${e.numero}` : ''}${e.complemento ? ` · ${e.complemento}` : ''}`;
@@ -827,6 +865,7 @@
   function novaConsulta() {
     rodada++;
     portal = dfv = null;
+    mancha = null;
     if (!rodandoCred) { cred = null; acoesCred = []; credEl.hidden = true; }
     opcaoEndereco = '';
     form.reset();

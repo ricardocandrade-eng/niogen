@@ -3541,22 +3541,28 @@ Registrar?`)) return;
     if (!d) return null;
     if (d.soConversa) {
       const c = d.conv || {};
-      return c.espera_ate && /liberação da Nio|retorno do form/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em } : null;
+      return c.espera_ate && /liberação da Nio|retorno do form|semi bloqueada/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em, semi: /semi bloqueada/i.test(c.espera_motivo || '') } : null;
     }
     const p = d.pendAberta;
-    return p && p.motivo === 'viabilidade_confirmar' ? { ate: p.revisar_em, desde: p.aberta_em, id: p.id } : null;
+    return p && p.motivo === 'viabilidade_confirmar' ? { ate: p.revisar_em, desde: p.aberta_em, id: p.id, semi: /semi bloqueada/i.test(p.descricao || '') } : null;
   }
   async function liberacaoAcao(acao) {
     if (!d || !ehBO()) return;
     const ate = NG.somaDias(NG.diaSP(), 2);
     const le = liberacaoEspera();
+    if (acao === 'semi') {   // 0492 (P169): célula semi bloqueada → pendência "conferir com a Nio", revisar em 2 dias (sem descarte)
+      if (d.soConversa) { await rodarEsperaConversa(ate, SEMI_ROT); return; }
+      await rpcPendencia('pendencia_abrir', { p_venda: d.v.id, p_motivo: 'viabilidade_confirmar', p_descricao: 'Célula semi bloqueada da mancha da Nio: conferir com a Nio', p_revisar_em: ate },
+        `Pendência aberta · revisão em ${NG.diaCurto(ate)}`);
+      return;
+    }
     if (d.soConversa) {
       if (acao === 'liberou') { if (await rodarEsperaConversa(null, null)) rodarOp('viab'); return; }
       await rodarEsperaConversa(ate, LIB_MOTIVO);   // pedido e "mais 2 dias"
       return;
     }
     if (acao === 'pedido') {
-      await rpcPendencia('pendencia_abrir', { p_venda: d.v.id, p_motivo: 'viabilidade_confirmar', p_descricao: 'Formulário de liberação da fachada enviado à Nio', p_revisar_em: ate },
+      await rpcPendencia('pendencia_abrir', { p_venda: d.v.id, p_motivo: 'viabilidade_confirmar', p_descricao: svUlt === 'elegivel_mancha' ? 'Formulário de liberação enviado à Nio (endereço dentro da mancha da Nio)' : 'Formulário de liberação da fachada enviado à Nio', p_revisar_em: ate },
         `Aguardando a Nio · revisão em ${NG.diaCurto(ate)}`);
     } else if (acao === 'mais' && le) {
       await rpcPendencia('pendencia_adiar', { p_id: le.id, p_novo_revisar_em: ate, p_nota: 'Nio ainda não respondeu a liberação' }, `Revisão em ${NG.diaCurto(ate)}`);
@@ -3564,7 +3570,46 @@ Registrar?`)) return;
       if (await rpcPendencia('pendencia_encerrar', { p_id: le.id, p_resultado: 'destravou', p_nota: 'A Nio liberou a fachada' }, 'Pendência encerrada · consultando o portal')) rodarOp('viab');
     }
   }
-  const SV_DFV = { viavel: ['Fachada viável', 'ok'], elegivel: ['Fachadas viáveis no CEP (200 m)', 'warn'], sem: ['Nenhuma viável no CEP', 'bad'] };
+  const SV_DFV = { viavel: ['Fachada viável', 'ok'], elegivel: ['Fachadas viáveis no CEP (200 m)', 'warn'], sem: ['Nenhuma viável a 200 m', 'bad'] };
+  // 04/12 (P169, 0492 — artefato "Ficha › Viabilidade"): no formato da Cobertura — passos numerados à esquerda (1 Portal · 2 DFV ·
+  // 3 Mancha Nio · 4 Crédito, cada um com selo) e o mini-mapa da mancha embaixo; o cartão do resultado à direita com "O que fazer"
+  // numerado; "Mais dados do DFV e da célula" recolhido; a faixa Diagnóstico (copiável) no pé. A mancha só é consultada quando o DFV
+  // não resgatou (nada a 200 m) e nunca é viabilidade: dentro de célula livre = Pedir liberação; semi bloqueada = pendência.
+  const SEMI_ROT = 'Célula semi bloqueada: conferir com a Nio';
+  let svUlt = null;   // a última decisão mostrada (o "Enviei o pedido" da venda leva o motivo "mancha" na pendência)
+  function carregarManchaFicha(forcar) {
+    if (!d || !ehBO()) return;
+    const e = endForms();
+    if (NG.soDigitos(e.cep).length !== 8) return;
+    const x = fc.dfv;
+    const r = x && x.estado === 'pronto' ? x.r : null;
+    const gravada = (((d.conv || {}).cobertura_detalhe) || {}).mancha || null;
+    const chave = `${e.cep}|${String(e.numero || '').toUpperCase()}`;
+    if (!forcar && fc.mancha && fc.mancha.chave === chave) return;
+    const alvo = idAtual;
+    fc.mancha = { chave, estado: 'rodando' };
+    NG.manchaConsultar({ end: e, dfv: r, gravada }).then((res) => { if (idAtual === alvo && d) { fc.mancha = { chave, estado: 'pronto', ...res }; render(); } },
+      (err) => { if (idAtual === alvo && d) { fc.mancha = { chave, estado: 'erro', erro: NG.msgErro(err) }; render(); } });
+  }
+  // a coordenada colada na ficha: a conversa grava pela função do banco (mancha_coordenada refaz a decisão só com o portal "sem
+  // viabilidade" e o lead em andamento) e a mancha é consultada de novo
+  let svCoordT = null;
+  document.addEventListener('ng-coord', (ev) => {
+    if (!d || !ehBO() || !fc.mancha) return;
+    const e = endForms();
+    if (ev.detail.chave !== `ng-coord:${NG.soDigitos(e.cep)}|${String(e.numero || '').trim().toUpperCase()}`) return;
+    clearTimeout(svCoordT);
+    svCoordT = setTimeout(async () => {
+      const m = String(ev.detail.coord || '').split(',').map((s) => Number(s.trim()));
+      if (m.length === 2 && Number.isFinite(m[0]) && Number.isFinite(m[1]) && (d.conversaId || (d.v && d.v.id))) {
+        const { data, error } = await NG.sb.rpc('mancha_coordenada', { p_conversa: d.conversaId || null, p_venda: d.soConversa ? null : d.v.id,
+          p_lat: m[0], p_lon: m[1], p_origem: 'atendente' });
+        if (error) NG.toast(NG.msgErro(error), 'bad');
+        else if (data && data.mudou) { NG.toast(`Decisão refeita pela coordenada: ${data.decisao === 'elegivel_mancha' ? 'dentro da mancha' : data.decisao === 'mancha_semi' ? 'célula semi bloqueada' : 'sem cobertura'}`, 'ok'); await recarregar(); }
+      }
+      carregarManchaFicha(true);
+    }, 900);
+  });
   // s: o que o operador leu (ou {} quando o "sem viabilidade" veio gravado) · m: {quando} para a linha do portal
   function semViabFicha(s, m) {
     const x = fc.dfv;
@@ -3574,34 +3619,71 @@ Registrar?`)) return;
     const ruaP = String((s.endereco && s.endereco.resolvido) || '').split(',')[0].trim();
     const ruaD = r && r.fachada ? `${r.fachada.logradouro || ''}${r.fachada.numero ? `, ${r.fachada.numero}` : ''}` : '';
     const parcial = !!s.cadastro_endereco;
-    const dz = NG.semViabDecisao(ver, { ruaPortal: ruaP, ruaDfv: ruaD, cadastro: parcial });
-    const e = dfvEnd() || {};
+    // a mancha entra quando o DFV não resgatou (nada a 200 m, ou o DFV não respondeu)
+    const usaMancha = ver !== undefined && !['viavel', 'elegivel'].includes(ver) && !parcial;
+    if (usaMancha) carregarManchaFicha();
+    const mm = usaMancha && fc.mancha && fc.mancha.estado === 'pronto' ? fc.mancha : null;
+    const mc = mm ? mm.m : null;
+    const dz = NG.semViabDecisao(ver, { ruaPortal: ruaP, ruaDfv: ruaD, cadastro: parcial, mancha: mc });
+    svUlt = dz.chave;
+    const e = endForms();
     const quando = s.consultado_em ? NG.fmtHora(s.consultado_em) : (m && m.quando) || '';
-    // as duas linhas, como na Cobertura
+    // os quatro passos, como na Cobertura
     const [dRot, dCls] = ver === undefined ? ['consultando…', 'mute'] : SV_DFV[ver] || ['não respondeu', 'warn'];
-    const linhas = `<div class="fc-sv">
-      <div class="fc-sv-l"><span class="fc-sv-k">Portal</span><span class="fc-pill ${parcial ? 'warn' : 'bad'}">${parcial ? 'Viabilidade parcial' : 'Sem viabilidade'}</span><small>${esc([parcial ? 'a Nio precisa cadastrar o endereço' : '', ruaP ? `consultou ${ruaP}` : '', quando].filter(Boolean).join(' · '))}</small></div>
-      <div class="fc-sv-l"><span class="fc-sv-k">DFV</span><span class="fc-pill ${dCls}">${esc(dRot)}</span><small>${esc(ver === 'viavel' ? ruaD : ver === 'elegivel' && r ? `${r.total_fachadas_no_cep} viáveis no CEP` : '')}</small></div></div>`;
-    if (ver === undefined && !parcial) return { ver, html: linhas };
+    const [mRot, mCls, mDet] = !usaMancha ? [ver === undefined ? 'espera o DFV' : 'não precisou', 'mute', ver === undefined ? '' : 'o DFV já resgata']
+      : !fc.mancha || fc.mancha.estado === 'rodando' ? ['consultando…', 'mute', '']
+        : fc.mancha.estado === 'erro' ? ['não respondeu', 'warn', fc.mancha.erro] : NG.manchaRotulo(mc);
+    const cc = d.soConversa ? d.conv || {} : d.v || {};
+    const cr = cc.credito_resultado;
+    const [cRot, cCls] = !cr ? ['não consultado', 'mute'] : [CRED_ROT[cr] || NG.CREDITO[cr] || cr, /^aprovado|so_cartao/.test(cr) ? 'ok' : cr === 'pendente' ? 'warn' : 'bad'];
+    const P = (n, k, rot, cls, det) => `<li><span class="fc-vf-n">${n}</span><span class="fc-vf-k">${k}</span><span class="fc-pill ${cls}">${esc(rot)}</span>${det ? `<small>${esc(det)}</small>` : ''}</li>`;
+    const passosV = `<ol class="fc-vf-passos">
+      ${P(1, 'Portal', parcial ? 'Viabilidade parcial' : '✕ sem viabilidade', parcial ? 'warn' : 'bad', [parcial ? 'a Nio precisa cadastrar o endereço' : '', ruaP ? `consultou ${ruaP}` : '', quando].filter(Boolean).join(' · '))}
+      ${P(2, 'DFV', dRot, dCls, ver === 'viavel' ? ruaD : ver === 'elegivel' && r ? `${r.total_fachadas_no_cep} viáveis no CEP` : '')}
+      ${P(3, 'Mancha Nio', mRot, mCls, mDet)}
+      ${P(4, 'Crédito', cRot, cCls, '')}</ol>`;
+    const mapa = mm ? NG.manchaMapa(mm, e.uf) : '';
+    const diag = `Portal: ✕ sem viabilidade · DFV: ${ver === 'viavel' ? '✓ fachada viável' : ver === 'elegivel' ? '✓ viáveis a 200 m' : ver === 'sem' ? 'nenhuma a 200 m' : ver === undefined ? 'consultando' : 'não respondeu'}`
+      + `${usaMancha ? ` · Mancha: ${mc ? `${NG.manchaRotulo(mc)[0]}${manchaCel(mc)}` : 'consultando'}` : ''} → ${dz.chave === 'elegivel_mancha' || dz.motivoForms ? 'Pedir liberação' : dz.chave === 'mancha_semi' ? 'Abrir pendência' : dz.chave === 'sem_cobertura' ? 'Saída (Fachada não atendida)' : 'Investigar'}`;
+    const esq = `<div class="fc-vf-esq">${passosV}${mapa}</div>`;
+    if (ver === undefined && !parcial) return { ver, html: `<div class="fc-vf">${esq}</div>` };
     const le = liberacaoEspera();
-    const url = dz.motivoForms && lkForms.lib ? NG.formsNioUrl(lkForms.lib, dz.motivoForms, { end: endForms(), portal: s, dfv: r, email: lkForms.email }) : null;
+    const url = dz.motivoForms && lkForms.lib ? NG.formsNioUrl(lkForms.lib, dz.motivoForms, { end: e, portal: s, dfv: r, email: lkForms.email, mancha: mc }) : null;
     const cob = e.cep ? `cobertura.html?${new URLSearchParams({ cep: e.cep, numero: e.numero || '', complemento: e.complemento || '' })}` : 'cobertura.html';
-    const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(NG.urlRespostaNio(lkForms.acomp, endForms().cep, endForms().numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
-    const aCob = dz.chave !== 'sem_cobertura' ? `<a class="btn btn-sm" href="${esc(cob)}" target="_blank" rel="noopener" title="Mesma consulta na tela Cobertura: mapa dos 200 m e fachadas do CEP">Ver na Cobertura ↗</a>` : '';
+    const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(NG.urlRespostaNio(lkForms.acomp, e.cep, e.numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
+    const aCob = `<a class="btn btn-sm" href="${esc(cob)}" target="_blank" rel="noopener" title="Mesma consulta na tela Cobertura: mapa dos 200 m, fachadas do CEP e a mancha">Consultar outro endereço ↗</a>`;
     const B = (acao, txt, acc) => `<button type="button" class="btn btn-sm${acc ? ' btn-acc' : ''}" data-f="lib-acao" data-acao="${acao}">${esc(txt)}</button>`;
-    let corpo;
+    let cartao;
+    let botoes;
     if (le) {   // o estado: aguardando a Nio
-      corpo = `<div class="fc-sv-espera"><b>⏳ ${esc(FORM_ROT)}</b> — pedido enviado ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Enquanto isso o lead fica na Live 2.0 para você conferir a resposta da Nio; a Mari não cobra o cliente.</div>
-        <div class="fc-op-bts">${aAcomp}${B('liberou', 'A Nio liberou → consultar o portal', true)}${B('mais', 'Ainda não respondeu: +2 dias')}</div>
+      cartao = `<div class="fc-sv-espera"><b>⏳ ${esc(le.semi ? SEMI_ROT : FORM_ROT)}</b> — ${le.semi ? 'pendência aberta' : 'pedido enviado'} ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Enquanto isso o lead fica na Live 2.0 para você conferir a resposta da Nio; a Mari não cobra o cliente.</div>
         <span class="nota-campo">A Nio recusou? Saída › Fachada não atendida.</span>`;
+      botoes = `${aAcomp}${B('liberou', 'A Nio liberou → consultar o portal', true)}${B('mais', 'Ainda não respondeu: +2 dias')}`;
     } else {
       const passos = (dz.passos || []).map((t) => `<li>${esc(t)}</li>`).join('');
-      corpo = `<div class="fc-sv-o ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(dz.rot)}</b><ol>${passos}</ol></div>
-        ${dz.motivoForms ? NG.coordBloco({ end: e, portal: s, dfv: r }) : ''}
-        <div class="fc-op-bts">${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">1 · Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', '2 · Enviei o pedido à Nio') : ''}${aAcomp}${aCob}</div>`;
+      cartao = `<div class="fc-sv-o ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(dz.rot)}</b>${dz.chave === 'elegivel_mancha' || dz.chave === 'mancha_semi' ? NG.manchaSelo(mc) : ''}
+          <div class="fc-vf-of">O que fazer</div><ol>${passos}</ol></div>
+        ${dz.motivoForms ? NG.coordBloco({ end: e, portal: s, dfv: r }) : ''}`;
+      botoes = `${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', 'Enviei o pedido à Nio') : ''}${dz.chave === 'mancha_semi' ? B('semi', 'Abrir pendência', true) : ''}${aAcomp}${aCob}`;
     }
-    return { ver, html: linhas + corpo };
+    // mais dados (recolhido): DFV e a célula da mancha
+    const L = dfvLeitura();
+    const cel = mc && (mc.celula || mc.proxima);
+    const linhasMais = [
+      r ? ['Clientes Nio', L && L.f ? nioTxt(L) : 'número fora da lista de viáveis do CEP'] : null,
+      r && r.classificacao ? ['Classificação', r.classificacao] : null,
+      r && r.celula ? ['Célula (DFV)', r.celula] : null,
+      r && r.faixa_credito_bairro ? ['Crédito no bairro', r.faixa_credito_bairro] : null,
+      cel ? ['Célula (mancha)', [cel.nome, cel.status_texto || cel.status, cel.ocupacao != null ? `ocupação ${Math.round(Number(cel.ocupacao) * 100)}%` : '', cel.hp != null ? `${cel.hp} HP` : '', cel.cidade].filter(Boolean).join(' · ')] : null,
+      mc && mc.lat != null ? ['Ponto', `${Number(mc.lat).toFixed(6)}, ${Number(mc.lon).toFixed(6)} · ${mc.precisao === 'confirmada' ? 'confirmado' : 'provável'} (${{ atendente: 'coordenada colada', dfv: 'fachada do DFV', rua: 'vizinha no DFV', cep: 'CEP', tela: 'CEP', resgate: 'CEP' }[mc.origem] || mc.origem})`] : null,
+      cel && cel.importado_em ? ['Mancha carregada', NG.fmtData(cel.importado_em)] : null,
+    ].filter(Boolean);
+    const mais = linhasMais.length ? `<details class="fc-vf-mais"><summary>Mais dados do DFV e da célula</summary>${linhasMais.map(([k, v]) => `<div class="fc-vf-ml"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</details>` : '';
+    const pe = `<div class="fc-vf-diag"><span class="fc-vf-dk">Diagnóstico</span><span class="fc-vf-dt">${esc(diag)}</span><button type="button" class="btn btn-sm" data-f="vf-diag" data-txt="${esc(diag)}">Copiar</button></div>
+      <div class="fc-op-bts">${botoes}</div>`;
+    return { ver, html: `<div class="fc-vf">${esq}<div class="fc-vf-dir">${cartao}</div></div>${mais}${pe}` };
   }
+  const manchaCel = (mc) => (NG.manchaCelula(mc) && ['livre', 'semi', 'bloqueada'].includes(mc.situacao) ? ` (${NG.manchaCelula(mc)})` : '');
   // "Sem viabilidade" já gravado (pela Mari, pela extensão ou à mão), sem consulta nova nesta ficha: o mesmo cruzamento com o DFV.
   function semViabGravada(cond, s) {
     if (!cond || !ehBO() || (fc.op.viab && fc.op.viab.estado === 'pronto')) return '';
@@ -3861,6 +3943,7 @@ Registrar?`)) return;
       const dec = c.cobertura_decisao;
       const rc = c.rua_conferir_em && c.rua_conferir ? c.rua_conferir : null;
       const DEC = { viavel: ['Viável', 'ok'], elegivel_200m: ['Portal disse não', 'warn'], sem_cobertura: ['Sem cobertura', 'bad'],
+        elegivel_mancha: ['Dentro da mancha da Nio', 'warn'], mancha_semi: ['Célula semi bloqueada', 'warn'],
         unidade_fora_lista: ['Unidade fora da lista do portal', 'warn'], indefinida: ['O portal não decidiu', 'warn'] };
       const [rot, cls] = DEC[dec] || (r ? [NG.VIAB_NIO[r] || r, r === 'viavel' ? 'ok' : 'warn'] : ['Ainda não consultada', 'mute']);
       const quando = c.cobertura_em || c.nio_viab_em;
@@ -3868,12 +3951,14 @@ Registrar?`)) return;
       const fazer = rc ? `O portal consultou <b>${esc(String(rc.portal || '?').split(',')[0])}</b>, não a rua do cliente (<b>${esc(rc.esperada || convLogr(c) || '?')}</b>). Consulte de novo — o robô agora escolhe a rua certa.`
         : dec === 'viavel' ? 'Nada a fazer: a viabilidade já está gravada.'
           : dec === 'elegivel_200m' ? 'O portal disse não, mas o mapa da Nio tem casa viável perto. Consulte de novo; se manter, peça a liberação (até 200 m).'
+            : dec === 'elegivel_mancha' ? 'O portal disse não e o DFV não tem casa viável a 200 m, mas o endereço está dentro da mancha da Nio: peça a liberação (formulário, motivo "dentro da mancha").'
+              : dec === 'mancha_semi' ? 'O portal disse não e o endereço cai numa célula semi bloqueada da mancha da Nio: abra a pendência para conferir com a Nio (não descarte).'
             : dec === 'unidade_fora_lista' ? 'Confirme a unidade (apto, bloco, casa A/B) com o cliente e consulte de novo.'
               : !dec ? 'Ainda não consultado no portal.' : 'Consulte de novo no portal.';
       corpo = `<div class="fc2-v-res"><span class="fc-pill ${cls}">${esc(rot)}</span>${c.nio_viab_velocidade && dec === 'viavel' ? `<b>até ${esc(c.nio_viab_velocidade)}</b>` : ''}${quando ? `<small class="apagado">${esc(NG.fmtDataHora(quando))}</small>` : ''}</div>
         <div class="fc2-v-end" title="${esc(endTxt)}">${esc(endTxt || '—')}</div>
         <div class="fc2-v-fazer ${rc || (dec && dec !== 'viavel') ? 'warn' : ''}">${fazer}</div>
-        ${semViabGravada(!!liberacaoEspera() || (dec !== 'viavel' && (r === 'sem_viabilidade' || ['elegivel_200m', 'sem_cobertura'].includes(dec))), rc ? { endereco: { resolvido: rc.portal } } : {})}
+        ${semViabGravada(!!liberacaoEspera() || (dec !== 'viavel' && (r === 'sem_viabilidade' || ['elegivel_200m', 'elegivel_mancha', 'mancha_semi', 'sem_cobertura'].includes(dec))), rc ? { endereco: { resolvido: rc.portal } } : {})}
         ${opPainel('viab')}${dec === 'viavel' ? corrigirViabConv() : regMaoConv('viab')}${dfvBloco()}`;
     } else if (p.k === 'viab') {
       const r = conv ? d.conv.nio_viab_resultado : v.nio_viab_resultado;
@@ -5430,6 +5515,7 @@ Registrar?`)) return;
     if (a === 'fc-etapa') { const k = b.dataset.k; fc.etapa = fc.etapa === k || b.closest('.fc-pop') ? null : k; fc.etapaX = !fc.etapa; if (fc.etapa) { fc.passo = false; fc.ver = null; fc.conf = false; fc.pend = false; } render(); return; }
     if (a === 'fc-op') { rodarOp(b.dataset.t); return; }
     if (a === 'ligar-conv') { b.disabled = true; ligarConversa(b.dataset.conv).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
+    if (a === 'vf-diag') { copiar(b.dataset.txt || '', 'Diagnóstico copiado.'); return; }
     if (a === 'lib-acao') { b.disabled = true; liberacaoAcao(b.dataset.acao).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
     if (a === 'fc-os-ler') { abrirOsModal(); return; }
     if (a === 'fc-op-reg') {
