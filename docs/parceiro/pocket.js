@@ -1,7 +1,10 @@
 /* NIOGEN | docs/parceiro/pocket.js | 10/11/2026 — Claude Code (docs/Prompt_pocket_parceiro_101126_2025.md)
  * Pocket do Parceiro. Rotas por hash: #entrar · #seja · #inicio · #vendas · #enviar · #pagamentos · #eu.
- * Login v1 = link de acesso de uso único (?acesso=<token_hash>) que o admin manda pelo WhatsApp (edge function parceiro-acesso);
- * a sessão fica guardada e se renova sozinha (refresh token). Sessão própria (storageKey niogen-pocket): não mistura com o NIOGEN.
+ * Login (05/12/2026, 0497) = LINK FIXO do parceiro (?c=<chave>) que o admin manda pelo WhatsApp: a cada abertura sem sessão, a edge
+ * function parceiro-acesso confere a chave e devolve um token de uso único que este arquivo troca pela sessão (verifyOtp).
+ * A chave fica guardada no aparelho (localStorage niogen-pocket-chave) para reentrar sozinho se a sessão cair; "Sair" apaga.
+ * O link antigo de uso único (?acesso=<token_hash>) continua aceito. A sessão fica guardada e se renova sozinha (refresh token).
+ * Sessão própria (storageKey niogen-pocket): não mistura com o NIOGEN.
  * Dados: só RPCs SECURITY DEFINER do parceiro (parceiro_resumo, parceiro_minhas_vendas, parceiro_meus_pagamentos,
  * parceiro_consultar_endereco, parceiro_planos, parceiro_enviar_venda, parceiro_reenviar_venda, parceiro_termo_vigente,
  * parceiro_aceitar_termo, parceiro_material, parceiro_cadastrar). Texto: frases curtas, número grande, nada de sigla.
@@ -83,7 +86,7 @@
     await carregarContato();
     render(`<div style="padding-top:24px"><div class="rot">Parceiro PAP</div><h1 style="margin-top:6px">Venda Nio Internet e ganhe por cada cliente instalado.</h1><p class="sub" style="margin-top:6px">Você indica quem quer internet boa. A gente cuida do resto.</p></div>
       ${msg ? faixa('amarelo', msg.titulo, msg.texto) : ''}
-      <div class="cartao"><b>Já é parceiro?</b><p class="sub">O seu acesso chega pelo nosso WhatsApp${CONTATO ? `, <b>${esc(fmtTel(CONTATO))}</b>` : ''}. Toque no link da mensagem para entrar. Ele vale uma vez só.</p></div>
+      <div class="cartao"><b>Já é parceiro?</b><p class="sub">O seu acesso chega pelo nosso WhatsApp${CONTATO ? `, <b>${esc(fmtTel(CONTATO))}</b>` : ''}. Toque no link da mensagem para entrar. Ele é só seu: guarde a mensagem e use o mesmo link sempre que precisar entrar.</p></div>
       <div class="acoes"><a class="bt" href="#seja">Quero ser parceiro</a></div>`, null);
   }
 
@@ -584,7 +587,7 @@
       ${(material || []).map((m) => `<details class="gaveta"><summary>${esc(m.titulo || m.chave)}</summary><div class="md">${md(m.markdown)}</div></details>`).join('')}
       <div class="acoes">${zap ? `<a class="bt zap" href="${esc(zap)}" target="_blank" rel="noopener">${ICO.zap}Falar com a gente</a>` : ''}
         <button type="button" class="bt sec peq" id="sair">Sair deste celular</button></div>`, 'eu');
-    document.getElementById('sair').addEventListener('click', async () => { await sb.auth.signOut(); RES = null; VENDAS = null; PAGS = null; location.hash = '#entrar'; rota(); });
+    document.getElementById('sair').addEventListener('click', async () => { chaveGuardada(null); await sb.auth.signOut(); RES = null; VENDAS = null; PAGS = null; location.hash = '#entrar'; rota(); });
   }
 
   function erroCarga(e) {
@@ -612,9 +615,50 @@
     return telaInicio();
   }
 
+  // link fixo (0497): a chave do parceiro, guardada no aparelho
+  const LS_CHAVE = 'niogen-pocket-chave';
+  function chaveGuardada(valor) {
+    try {
+      if (valor === undefined) return localStorage.getItem(LS_CHAVE);
+      if (valor) localStorage.setItem(LS_CHAVE, valor); else localStorage.removeItem(LS_CHAVE);
+    } catch (e) { /* navegador sem armazenamento: segue só com o link */ }
+    return null;
+  }
+  // troca a chave do link fixo por uma sessão nova. Devolve null (entrou) ou a mensagem para a tela Entrar.
+  async function entrarPelaChave(chave) {
+    render('<div class="carregando">Entrando…</div>', null);
+    const { data, error } = await sb.functions.invoke('parceiro-acesso', { body: { chave } });
+    let codigo = data && data.codigo;
+    if (error && error.context && typeof error.context.json === 'function') { try { codigo = (await error.context.json()).codigo || codigo; } catch (e) { /* sem corpo */ } }
+    if (codigo === 'link_invalido') {
+      chaveGuardada(null);
+      return { titulo: 'Este link não vale mais', texto: 'Ele foi trocado ou desativado. Peça o seu link novo pelo nosso WhatsApp.' };
+    }
+    if (error || !data || !data.token_hash) return { titulo: 'Não deu para entrar agora', texto: 'Confira a internet e toque no link de novo.' };
+    await sb.auth.signOut({ scope: 'local' }).catch(() => {});
+    const r = await sb.auth.verifyOtp({ token_hash: data.token_hash, type: 'magiclink' });
+    if (r.error || !r.data || !r.data.session) return { titulo: 'Não deu para entrar agora', texto: 'Toque no link de novo.' };
+    sessao = r.data.session;
+    chaveGuardada(chave);
+    return null;
+  }
+
   async function iniciar() {
     const qs = new URLSearchParams(location.search);
     const token = qs.get('acesso');
+    const chaveUrl = (qs.get('c') || '').trim().toLowerCase() || null;
+    if (!token) {
+      const { data } = await sb.auth.getSession();
+      sessao = data ? data.session : null;
+      // sem sessão, ou link de outra chave (outro parceiro, link trocado): entra pela chave. O ?c= fica na barra de endereço,
+      // para o atalho da tela inicial (iPhone) também levar a chave.
+      const chave = chaveUrl || chaveGuardada();
+      if (chave && (!sessao || (chaveUrl && chaveUrl !== chaveGuardada()))) {
+        const msg = await entrarPelaChave(chave);
+        if (msg) { sessao = null; await telaEntrar(msg); return ligarRotas(false); }
+      }
+      return ligarRotas(true);
+    }
     if (token) {
       history.replaceState(null, '', location.pathname + '#inicio');
       render('<div class="carregando">Entrando…</div>', null);
@@ -622,20 +666,22 @@
       const { data, error } = await sb.auth.verifyOtp({ token_hash: token, type: 'magiclink' });
       if (error || !data || !data.session) {
         sessao = null;
-        return telaEntrar({ titulo: 'Este link não vale mais', texto: 'Ele vale uma vez só e por pouco tempo. Peça um novo pelo nosso WhatsApp.' });
+        await telaEntrar({ titulo: 'Este link não vale mais', texto: 'Era um link antigo, de uso único. Peça o seu link fixo pelo nosso WhatsApp.' });
+        return ligarRotas(false);
       }
       sessao = data.session;
-    } else {
-      const { data } = await sb.auth.getSession();
-      sessao = data ? data.session : null;
     }
+    return ligarRotas(true);
+  }
+
+  function ligarRotas(abrir) {
     sb.auth.onAuthStateChange((_ev, s) => { sessao = s; });
     window.addEventListener('hashchange', () => {
       const h = location.hash.replace('#', '');
       if (h !== 'enviar' && (envio.ok || envio.passo === 1)) { if (envio.ok) limparEnvio(); }
       rota();
     });
-    rota();
+    if (abrir) rota();
   }
 
   if ('serviceWorker' in navigator) {

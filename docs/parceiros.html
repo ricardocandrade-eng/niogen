@@ -5,7 +5,7 @@
      status com motivo, forma de pagamento e incentivos, comissão por plano, indicadores, extrato de pontos com ajuste, pagamentos, vendas).
      Admin escreve; backoffice só vê (o RLS já barra e a tela esconde os botões). Layout: docs/PADRAO_TELAS_NIOGEN_041126_1225.md. Nenhum número sugerido.
      10/11 (Pocket do Parceiro, 0115): só quinzenal (sai a forma de pagamento e o incentivo); bloco "Acesso ao Pocket" com Enviar acesso (edge function
-     parceiro-acesso → link de uso único aberto no WhatsApp do Ricardo); bloco "Largada e ajuda de custo" (largada valor/pago em/abatimento, garantia
+     parceiro-acesso → desde 05/12 (0497) LINK FIXO por parceiro: Enviar · Copiar · Trocar com motivo); bloco "Largada e ajuda de custo" (largada valor/pago em/abatimento, garantia
      ativa até); cidade do parceiro; venda indevida aparece na lista de vendas do parceiro (marca-se na ficha).
      10/11 (0117, docs/Prompt_parceiros_admin_v2_101126_2150.md): topo = resultado (ativos · enviadas/instaladas no mês · margem do canal
      no mês · a pagar na próxima sexta, de parceiro_canal_resumo); 🔥 oportunidades do canal (parceiro_oportunidades_abertas, também no
@@ -26,10 +26,10 @@
 <link rel="stylesheet" href="assets/app.css?v=051226-vf">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=041226-mancha"></script>
+<script src="assets/app.js?v=051226-resgate"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/conversa.js?v=021226-1"></script>
-<script src="assets/ficha.js?v=041226-par2"></script>
+<script src="assets/ficha.js?v=051226-resgate"></script>
 </head>
 <body>
 <div class="app">
@@ -208,7 +208,7 @@
     if (p.status === 'suspenso' && !p.pix_chave) return { txt: `Suspenso${p.status_motivo ? ' · ' + p.status_motivo : ''}`.slice(0, 70), nivel: 'dim' };
     if (!p.pix_chave) return { txt: 'Cadastrar a chave Pix', nivel: 'warn', acao: true };
     if (!p.pix_titular_conferido_em) return { txt: 'Conferir o titular do Pix', nivel: 'warn', acao: true };
-    if (p.status === 'ativo' && !p.auth_user_id) return { txt: 'Enviar o acesso ao Pocket', nivel: 'warn', acao: true };
+    if (p.status === 'ativo' && !p.auth_user_id) return { txt: 'Enviar o link do Pocket', nivel: 'warn', acao: true };
     if (r.semComissao.length) return { txt: `Configurar a comissão do plano (${planoNome(r.semComissao[0].plano_id)})`, nivel: 'warn', acao: true };
     if (r.atrasadas.length) return { txt: `${r.atrasadas.length} ${r.atrasadas.length === 1 ? 'venda' : 'vendas'} para conferir · atrasada`, nivel: 'bad' };
     if (r.emConf.length) return { txt: `${r.emConf.length} ${r.emConf.length === 1 ? 'venda' : 'vendas'} em conferência`, nivel: 'ok' };
@@ -336,13 +336,16 @@
   // ================================================================== gaveta do parceiro
   const gParc = document.getElementById('gaveta-parc');
   const raiz = document.getElementById('parc-raiz');
-  let idAtual = null, abertos = new Set(['dados']), formStatus = null, extra = { lanc: null };
+  let idAtual = null, abertos = new Set(['dados']), formStatus = null, formLink = false, extra = { lanc: null };
+  const LINKS = {}; // 0497: link fixo do Pocket por parceiro (undefined = não lido · 'lendo' · null = sem link · { chave, … })
   const parcAtual = () => P.find((x) => x.id === idAtual);
 
   async function abrirParceiro(id) {
     idAtual = id;
     abertos = new Set(['dados']);
     formStatus = null;
+    formLink = false;
+    delete LINKS[id];
     extra = { lanc: null };
     history.replaceState(null, '', `${location.pathname}${location.search}#parceiro=${id}`);
     renderParc();
@@ -385,7 +388,7 @@
         ${!ehAdmin ? '<div class="faixa cinza">Você é backoffice: vê o parceiro, mas só o admin altera dados, status, comissão e pagamentos.</div>' : ''}
         ${bloco('dados', 'Dados e Pix', p.pix_titular_conferido_em ? 'titular do Pix conferido' : p.pix_chave ? 'titular do Pix NÃO conferido' : 'sem chave Pix', () => blocoDados(p))}
         ${bloco('status', 'Situação', NG.PARCEIRO_STATUS[p.status] + (p.status_motivo ? ` · ${p.status_motivo}` : ''), () => blocoStatus(p))}
-        ${bloco('acesso', 'Acesso ao Pocket', p.auth_user_id ? (p.acesso_enviado_em ? `último link ${NG.fmtDataHora(p.acesso_enviado_em)}` : 'com login') : 'sem acesso ainda', () => blocoAcesso(p))}
+        ${bloco('acesso', 'Acesso ao Pocket', LINKS[p.id] && LINKS[p.id].chave ? `link fixo · usado ${LINKS[p.id].usos} vez(es)` : p.auth_user_id ? 'com login' : 'sem acesso ainda', () => blocoAcesso(p))}
         ${bloco('largada', 'Largada e ajuda de custo', `${Number(p.largada_valor) > 0 ? `largada ${moeda(p.largada_valor)} · saldo ${moeda(saldoLargada(p))}` : 'sem largada'}${garantiaAte(p.id) && garantiaAte(p.id) >= mesISO() ? ' · garantia ativa' : ''}`, () => blocoLargada(p))}
         ${bloco('comissao', 'Comissão por plano', `${COM.filter((x) => x.parceiro_id === p.id).length} plano(s) com valor próprio`, () => blocoComissao(p))}
         ${bloco('indicadores', 'Indicadores', ind.pct_reprovadas == null ? 'sem vendas enviadas' : `${String(ind.pct_reprovadas).replace('.', ',')} % reprovadas`, () => blocoIndicadores(ind))}
@@ -442,15 +445,44 @@
       ${p.status === 'aguardando' ? '<span class="nota-campo">Aprovar é aguardando → ativo. Depois confira o titular do Pix e configure a comissão para o primeiro pagamento sair.</span>' : ''}`;
   }
 
-  // ----- Acesso ao Pocket (0115) -----
-  // Gera um link de uso único pela edge function parceiro-acesso (service role) e abre o WhatsApp do Ricardo com a mensagem.
+  // ----- Acesso ao Pocket (0115; link fixo desde 05/12/2026, 0497) -----
+  // Cada parceiro tem um link fixo (…/parceiro/?c=<chave>), guardado no banco e lido só pelo admin (parceiro_link_ver).
+  // Gerar e trocar passam pela edge function parceiro-acesso (cria o login do Pocket na 1ª vez); trocar desativa o antigo na hora.
+  const urlLink = (l) => new URL(`parceiro/?c=${encodeURIComponent(l.chave)}`, location.href).href;
+  function lerLink(p) {
+    LINKS[p.id] = 'lendo';
+    NG.sb.rpc('parceiro_link_ver', { p_parceiro: p.id }).then(({ data, error }) => {
+      LINKS[p.id] = error ? null : data || null;
+      if (error) NG.toast(`Link não lido: ${NG.msgErro(error)}`, 'bad');
+      if (idAtual === p.id) renderParc();
+    });
+  }
   function blocoAcesso(p) {
-    const info = `${linha('Login do Pocket', p.auth_user_id ? 'criado' : 'ainda não')}${p.acesso_enviado_em ? linha('Último link gerado', esc(NG.fmtDataHora(p.acesso_enviado_em))) : ''}
+    if (ehAdmin && LINKS[p.id] === undefined) lerLink(p);
+    const l = LINKS[p.id] && LINKS[p.id].chave ? LINKS[p.id] : null;
+    const info = `${linha('Login do Pocket', p.auth_user_id ? 'criado' : 'ainda não')}
+      ${l ? linha('Link fixo', `criado em ${esc(NG.fmtDataHora(l.criado_em))} · usado ${esc(String(l.usos))} vez(es)${l.ultimo_uso_em ? ` · último uso ${esc(NG.fmtDataHora(l.ultimo_uso_em))}` : ''}`) : ''}
       ${linha('Cadastro', p.cadastro_origem === 'pocket' ? 'pelo Pocket (Seja parceiro)' : 'pelo NIOGEN')}`;
-    if (!ehAdmin) return info + '<span class="nota-campo">Só o admin envia o acesso.</span>';
-    if (p.status !== 'ativo') return info + '<span class="nota-campo">Aprove o parceiro para enviar o acesso.</span>';
-    return `${info}<div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="enviar-acesso">Enviar acesso pelo WhatsApp</button></div>
-      <span class="nota-campo">O link vale uma vez e por pouco tempo (prazo do login do Supabase, 1 h). Depois de entrar, o parceiro fica logado no celular. Perdeu? Gere outro.</span>`;
+    if (!ehAdmin) return info + '<span class="nota-campo">Só o admin vê e envia o link do parceiro.</span>';
+    if (p.status !== 'ativo') return info + `<span class="nota-campo">${p.status === 'suspenso' ? 'Suspenso: o link não entra enquanto não for reativado.' : 'Aprove o parceiro para enviar o link.'}</span>`;
+    if (LINKS[p.id] === 'lendo') return info + '<span class="nota-campo">Lendo o link…</span>';
+    const nota = '<span class="nota-campo">O link é fixo e só deste parceiro: abre em qualquer celular ou navegador, quantas vezes ele precisar, sem prazo. Perdeu a mensagem? Reenvie o mesmo link. Trocar desativa o antigo na hora (use se o link foi parar com outra pessoa). Desligar o parceiro desativa sozinho.</span>';
+    if (!l) return `${info}<div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="enviar-link">Gerar e enviar o link pelo WhatsApp</button></div>${nota}`;
+    if (formLink) {
+      return `${info}<form class="f-formulario" data-form="trocar-link" novalidate>
+        <h3>Trocar o link</h3><p>O link atual para de entrar na hora, inclusive para o parceiro. Depois envie o novo a ele.</p>
+        <label class="campo">Motivo (obrigatório)<textarea name="motivo" maxlength="300" required></textarea></label>
+        <div class="f-form-acoes"><button type="button" class="btn btn-ghost" data-p="trocar-link-cancelar">Cancelar</button><button type="submit" class="btn btn-acc">Trocar o link</button></div></form>`;
+    }
+    return `${info}<label class="campo">Link do parceiro<input type="text" class="mono" readonly value="${esc(urlLink(l))}" data-link-fixo></label>
+      <div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="enviar-link">Enviar pelo WhatsApp</button><button type="button" class="btn" data-p="copiar-link">Copiar</button><button type="button" class="btn" data-p="trocar-link">Trocar o link…</button></div>${nota}`;
+  }
+  async function chamarAcesso(body) {
+    const { data, error } = await NG.sb.functions.invoke('parceiro-acesso', { body });
+    let msgErro = error ? (data && data.error) || NG.msgErro(error) : data && data.error;
+    if (error && error.context && typeof error.context.json === 'function') { try { const j = await error.context.json(); msgErro = j.error || msgErro; } catch (e) { /* sem corpo */ } }
+    if (msgErro || !data || !data.link || !data.link.chave) throw new Error(msgErro || 'sem resposta');
+    return data.link;
   }
   // ----- Largada e ajuda de custo (0115) -----
   function blocoLargada(p) {
@@ -565,19 +597,31 @@
     if (acao === 'status-desligar') { formStatus = 'desligado'; renderParc(); return; }
     if (acao === 'status-cancelar') { formStatus = null; renderParc(); return; }
     if (acao === 'salvar-comissao') { b.disabled = true; await salvarComissao(p); b.disabled = false; }
-    if (acao === 'enviar-acesso') {
-      b.disabled = true;
-      const { data, error } = await NG.sb.functions.invoke('parceiro-acesso', { body: { parceiro_id: p.id } });
-      b.disabled = false;
-      let msgErro = error ? (data && data.error) || NG.msgErro(error) : data && data.error;
-      if (error && error.context && typeof error.context.json === 'function') { try { const j = await error.context.json(); msgErro = j.error || msgErro; } catch (e) { /* sem corpo */ } }
-      if (msgErro || !data || !data.token_hash) { NG.toast(`Acesso não gerado: ${msgErro || 'sem resposta'}`, 'bad'); return; }
-      const link = new URL(`parceiro/?acesso=${encodeURIComponent(data.token_hash)}`, location.href).href;
-      const texto = `Oi, ${NG.primeiroNome(p.nome)}! Este é o seu acesso ao app do Parceiro PAP: ${link}\n\nToque no link em até 1 hora. Ele vale uma vez só. Depois você fica logado no celular.`;
-      window.open(`https://wa.me/${NG.soDigitos(p.whatsapp)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    if (acao === 'trocar-link') { formLink = true; renderParc(); return; }
+    if (acao === 'trocar-link-cancelar') { formLink = false; renderParc(); return; }
+    if (acao === 'copiar-link') {
+      const l = LINKS[p.id];
+      if (!l || !l.chave) return;
+      try { await navigator.clipboard.writeText(urlLink(l)); NG.toast('Link copiado', 'ok'); }
+      catch (e) { const i = raiz.querySelector('[data-link-fixo]'); if (i) { i.select(); } NG.toast('Selecione e copie o link', 'bad'); }
+      return;
+    }
+    if (acao === 'enviar-link') {
+      // abre a aba do WhatsApp já no clique (o navegador barra window.open depois de um await) e preenche quando o link chegar
+      const aba = window.open('about:blank', '_blank');
+      let l = LINKS[p.id] && LINKS[p.id].chave ? LINKS[p.id] : null;
+      if (!l) {
+        b.disabled = true;
+        try { l = await chamarAcesso({ parceiro_id: p.id }); }
+        catch (e) { if (aba) aba.close(); b.disabled = false; NG.toast(`Link não gerado: ${e.message}`, 'bad'); return; }
+        LINKS[p.id] = l;
+      }
+      const texto = `Oi, ${NG.primeiroNome(p.nome)}! Este é o seu link do app do Parceiro PAP: ${urlLink(l)}\n\nEle é só seu e não vence: guarde esta mensagem e use o mesmo link sempre que precisar entrar, no celular ou no computador. Não repasse para ninguém.`;
+      const zap = `https://wa.me/${NG.soDigitos(p.whatsapp)}?text=${encodeURIComponent(texto)}`;
+      if (aba) { aba.opener = null; aba.location.href = zap; } else window.open(zap, '_blank', 'noopener');
       const { data: cz } = await NG.sb.from('config_regras').select('valor').eq('chave', 'parceiro_contato_whatsapp').maybeSingle();
       const zapPrograma = cz && cz.valor ? NG.soDigitos(String(cz.valor)) : '';
-      NG.toast(zapPrograma ? `Link gerado: envie pelo WhatsApp do programa (${zapPrograma.slice(2, 4)}) ${zapPrograma.slice(4, -4)}-${zapPrograma.slice(-4)}` : 'Link gerado: confira e envie no WhatsApp', 'ok');
+      NG.toast(zapPrograma ? `Envie pelo WhatsApp do programa (${zapPrograma.slice(2, 4)}) ${zapPrograma.slice(4, -4)}-${zapPrograma.slice(-4)}` : 'Confira e envie no WhatsApp', 'ok');
       await recarregarTudo();
     }
   });
@@ -605,6 +649,16 @@
         const motivo = f.motivo.value.trim();
         if (!motivo) { NG.toast(`Informe o motivo para ${formStatus === 'suspenso' ? 'suspender' : 'desligar'}.`, 'bad'); return; }
         ok = await atualizarParceiro({ status: formStatus, status_motivo: motivo }, formStatus === 'suspenso' ? `${p.nome} suspenso` : `${p.nome} desligado`);
+        delete LINKS[p.id]; // desligar revoga o link no banco (0497): relê
+      } else if (form.dataset.form === 'trocar-link') {
+        const motivo = f.motivo.value.trim();
+        if (!motivo) { NG.toast('Informe o motivo da troca do link.', 'bad'); return; }
+        try { LINKS[p.id] = await chamarAcesso({ parceiro_id: p.id, trocar: true, motivo }); }
+        catch (e) { NG.toast(`Link não trocado: ${e.message}`, 'bad'); return; }
+        formLink = false;
+        NG.toast('Link trocado: o antigo parou de entrar. Envie o novo ao parceiro.', 'ok');
+        renderParc();
+        ok = true;
       } else if (form.dataset.form === 'largada') {
         const valor = numOuNull(f.valor.value), abat = numOuNull(f.abat.value);
         if (Number.isNaN(valor) || (valor != null && valor < 0)) { NG.toast('Valor da largada inválido.', 'bad'); return; }
