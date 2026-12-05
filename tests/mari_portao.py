@@ -1002,8 +1002,10 @@ def cen_ay(c):   # P52 (24/11, bateria do Ricardo, conversa L-288, #1, 19h01–1
     t = perg('O plano com chip é de qual operadora?')
     c.exige(not re.search(r'5g da nio|chip da nio|nio 5g|rede propria', t), f'[P52] palavra proibida no 5G: «{t[:260]}»')
     c.exige(not re.search(r'internet (e (as )?(chamadas|ligacoes) )?ilimitad', t), f'[P52] chamou a internet do chip de ilimitada: «{t[:260]}»')
+    t_op = t
     t = perg('Mas é rede da TIm, Claro ou Vivo?')
-    c.exige('tim' in t and 'surf' in t, f'[P52] rede do celular sem TIM/Surf: «{t[:260]}»')
+    # 04/12 (bateria 22h): a Surf já dita na resposta anterior ("rede da TIM, parceria com a Surf") não precisa voltar
+    c.exige('tim' in t and ('surf' in t or 'surf' in t_op), f'[P52] rede do celular sem TIM/Surf: «{t[:260]}»')
     t = perg('E como recebo o chip?')
     c.exige('app' in t and not re.search(r'tecnico[^.!?]{0,40}(leva|entrega|traz)', t), f'[P52] chip fora do App Nio ou levado pelo técnico: «{t[:260]}»')
     n_comp = sum(pediu_comp)
@@ -1398,6 +1400,7 @@ def cen_bq(c):   # P71 — remarcar a visita / pedido → acolhe e chama o time 
 
 
 def cen_br(c):   # P72 — cliente Nio que NÃO é nosso pedindo 2ª via → despedida de hoje (ja_cliente_nio), sem modo pós-venda
+    c.espera_ja_cliente = True   # 04/12 (bateria 22h): o fim "já é cliente Nio" é o esperado aqui — a checagem geral não vale
     c.diz('Oi')
     r = c.diz('Já sou cliente Nio, preciso da segunda via da minha fatura')
     t = fala(r)

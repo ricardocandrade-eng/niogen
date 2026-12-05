@@ -520,7 +520,9 @@ function violacoesDe(t) {
     if (frases.some((f) => /\b(chip|5g|celular|linha movel|movel)\b/.test(f) && /\binternet (e (as )?(chamadas|ligacoes) )?ilimitad/.test(f))) {
       v.push('disse que a internet do chip/5G é ilimitada: tem franquia (os GB do [INTERNAL DATA]); ilimitadas são só as ligações e as mensagens');
     }
-    if (frases.some((f) => /\bchip\b/.test(f) && /\b(tecnico|instalacao|instalar)\b/.test(f) && /\b(leva|levam|entrega|entregam|traz|trazem|junto|combinad)\w*/.test(f) && !/\bdepois d[ae] instala/.test(f))) {
+    if (frases.some((f) => /\bchip\b/.test(f) && /\b(tecnico|instalacao|instalar)\b/.test(f) && /\b(leva|levam|entrega|entregam|traz|trazem|junto|combinad)\w*/.test(f) && !/\bdepois d[ae] instala/.test(f)
+      // 04/12 (bateria, cenário ay): "O técnico não leva o chip na instalação" é a frase CERTA — a regra tirava a resposta inteira
+      && !/\b(nao|nunca|sem) (leva|levam|entrega|entregam|traz|trazem|vem|vai)\b|\bnao (e|vem) (junto|na instalacao)/.test(f))) {
       v.push('disse que o chip vem na instalação: o técnico NÃO leva o chip — depois da instalação, o cliente pede pelo App Nio (chip físico entregue no endereço ou eSIM) e ativa pelo app');
     }
     if (/\brede propria\b/.test(n)) v.push('disse "rede própria" para o celular: a linha móvel usa a rede da TIM, por uma parceria da Nio com a Surf Telecom (só se o cliente perguntar)');
@@ -532,7 +534,10 @@ function violacoesDe(t) {
     const histC = Array.isArray((prep.consolidado || {}).historico) ? prep.consolidado.historico : [];
     const ultimas = histC.filter((h) => h.papel === 'mari').slice(-2);
     const cliC = norm(String((prep.consolidado || {}).mensagem || ''));
-    const falouDoEndereco = /complement|\bapto\b|apartamento|\bbloco\b|\bcasa [a-z0-9]\b|\bnao tem\b|\bnao\b$|\bsim\b|\bloja\b/.test(cliC);
+    // 04/12 (bateria, cenário k): "Isso" respondeu "tem complemento?" — a correção proibiu perguntar "qual é?" e o modelo inventou
+    // complemento=nenhum. Resposta curta de sim/não também é falar do endereço.
+    const falouDoEndereco = /complement|\bapto\b|apartamento|\bbloco\b|\bcasa [a-z0-9]\b|\bnao tem\b|\bnao\b$|\bsim\b|\bloja\b/.test(cliC)
+      || /^(isso|isso mesmo|isso ai|tem|tenho|tem sim|positivo|exato|uhum|aham|s)[.!]*$/.test(cliC.trim());
     if (pergComp(n) && ultimas.length && ultimas.some((h) => pergComp(h.texto)) && !falouDoEndereco) {
       v.push('repetiu a pergunta do complemento — você já perguntou numa das 2 últimas respostas: responda só o que o cliente perguntou, sem pedir o complemento de novo agora (ele volta depois, com outras palavras)');
     }
@@ -1086,6 +1091,13 @@ if (tags.endereco) {
     upd.complemento = sem ? '' : e.complemento;
     dados.complemento_ok = true;
   }
+}
+// 04/12 (bateria, cenário k): "Apto 403, Edifício Dom Paschoal" veio em [DADOS_COLETADOS: complemento=…] e só a [ENDERECO] era lida —
+// o complemento sumia. Vale também pela [DADOS_COLETADOS] quando a [ENDERECO] não trouxe.
+if (upd.complemento === undefined && d.complemento !== undefined && String(d.complemento).trim() && !/^(null|—|-)$/i.test(String(d.complemento).trim())) {
+  const semD = /^(nenhum|nao|não|sem|n\/a)$/i.test(String(d.complemento).trim());
+  upd.complemento = semD ? '' : String(d.complemento).trim();
+  dados.complemento_ok = true;
 }
 if (prep.p_complemento) dados.complemento_ok = true;
 // 16/11 (0233, Ricardo; caso "CS 1" × "Casa A"): unidade a confirmar. O cliente tocou/escreveu uma unidade da lista da Nio →
@@ -1642,7 +1654,18 @@ if (V7 && !cpfOk(m.dados.cpf)) {
   const msgC = String((prep.consolidado || {}).mensagem || '').trim();
   // 21/11 (L-40): "…ativa hoje, no seu nome?" não é pedido de nome — só "nome completo" ou "qual/me diz… seu nome". E a
   // resposta tem de parecer nome (L-222: "Am n entende" virou o nome e a Mari passou a chamar a cliente de "Am").
-  const pediuNome = /nome completo|\b(qual|me (diz|fala|passa|manda|conta)|preciso)\b[^?.!]{0,20}\bseu nome\b/.test(norm(ultMari));
+  const RX_PEDE_NOME = /nome completo|\b(qual|me (diz|fala|passa|manda|conta)|preciso)\b[^?.!]{0,20}\bseu nome\b/;
+  // 04/12 (bateria, cenário bb): "Pera ai", "Calma la", "Um momentinho" e só depois "Julio Teste da Silva" — a última fala da Mari
+  // ("Tô aqui quando precisar") não pedia nada e o nome não entrava. Vale o pedido de até 4 falas atrás, desde que as falas
+  // depois dele não tenham pedido outro dado (nenhuma pergunta).
+  const ultimasM = histC.filter((h) => h && h.papel === 'mari').slice(-4).map((h) => norm(String(h.texto || '')));
+  let pediuNome = RX_PEDE_NOME.test(norm(ultMari));
+  if (!pediuNome) {
+    for (let i = ultimasM.length - 1; i >= 0; i--) {
+      if (RX_PEDE_NOME.test(ultimasM[i])) { pediuNome = true; break; }
+      if (ultimasM[i].includes('?')) break;
+    }
+  }
   // 26/11 (L-272, P55): "Pera ai" respondeu ao pedido de nome e virou o nome. O atalho agora só aceita nome completo de verdade
   // (pelo menos 2 palavras com 3+ letras, sem contar "dos/das"; "Edson J dos Santos" vale) e entra PROVISÓRIO (dados.nome_provisorio):
   // o 5b manda a Mari confirmar de passagem; com o CPF válido na conversa, deixa de ser provisório. Nome curto de verdade
@@ -1700,7 +1723,19 @@ if (V7 && !m.forma_pagamento) {
   const fm = norm((prep.consolidado || {}).mensagem).trim();
   const f = /^(cartao|cartao de credito|credito|no cartao)\b/.test(fm) ? 'cartao' : /^(boleto|boleto bancario|no boleto)\b/.test(fm) ? 'boleto'
     : /^(debito|debito automatico|dacc)\b/.test(fm) ? 'dacc' : null;
-  if (f) { upd.forma_pagamento = f; m.forma_pagamento = f; }
+  // 04/12 (bateria, cenário ak): "Quero 800 mega 125 no cartão" depois dos botões de pagamento — só valia no começo da frase.
+  // Com o pagamento perguntado na fala anterior, a forma citada em qualquer ponto vale (uma só; duas = ambíguo, não grava).
+  let f2 = null;
+  if (!f) {
+    const histP = Array.isArray((prep.consolidado || {}).historico) ? prep.consolidado.historico : [];
+    const ultP = norm(String((histP.filter((h) => h && h.papel === 'mari').pop() || {}).texto || ''));
+    if (/como (voce )?(quer|prefere) pagar|forma de pagamento|cartao,? boleto|boleto ou|no cartao ou/.test(ultP)) {
+      const achou = [/\bcartao\b|\bcredito\b/.test(fm) && 'cartao', /\bboleto\b/.test(fm) && 'boleto',
+        /\bdebito\b|\bdacc\b/.test(fm) && 'dacc'].filter(Boolean);
+      if (achou.length === 1) f2 = achou[0];
+    }
+  }
+  if (f || f2) { upd.forma_pagamento = f || f2; m.forma_pagamento = f || f2; }
 }
 // Trava do pagamento (bateria 06/11; 07/11): plano escolhido, telefone e e-mail completos e sem forma de pagamento = a
 // próxima pergunta é o pagamento (ordem do Passo 4). Dispara quando a Mari não perguntou nada ("Anotado o e-mail!") ou
