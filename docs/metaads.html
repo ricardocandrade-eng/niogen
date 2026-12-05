@@ -233,6 +233,8 @@
     <!-- 26/11 (Ricardo: "na primeira tela, sem rolagem, abrem os gráficos, tipo um dashboard e mais abaixo os demais dados") -->
     <section class="ma-painel" id="painel" aria-label="Painel do período"><div class="ma-nada">Carregando os gráficos…</div></section>
     <p class="ma-nota" id="nota-painel" style="margin:0" hidden></p>
+    <!-- 05/12 (0501): o funil "para onde foram as conversas de anúncio" — tela própria, abre no período desta tela -->
+    <p class="ma-nota" id="p-destino" style="margin:8px 0 0" hidden><a id="lk-destino" href="funil_anuncio.html"><b>Para onde foram as conversas de anúncio →</b></a> quantas podiam comprar (cobertura, área, já cliente) e quantas viraram OS</p>
 
     <section class="ma-acoes" aria-labelledby="t-acoes">
       <h2 id="t-acoes">Precisa de ação</h2>
@@ -378,6 +380,9 @@
   const pl = (n, um, varios) => `${N(n)} ${Number(n) === 1 ? um : varios}`;
   const diaDe = (iso) => (iso ? NG.diaSP(iso) : '');
   const per = NG.filtroPeriodo(document.getElementById('f-periodo'), { padrao: '7', aoMudar: () => { if (mCarregou) { carregar(); carregarGraficos(); } motivosMudou(); atendMudou(); if (gCarregou) carregarGoogle(); } });
+  // 05/12 (0501): o link do funil de destino leva o período desta tela
+  if (['admin', 'backoffice', 'agencia'].includes(eu.perfil)) document.getElementById('p-destino').hidden = false;
+  document.getElementById('lk-destino').addEventListener('click', (ev) => { const p = per.valor(); const q = new URLSearchParams(); if (p.de) q.set('de', p.de); if (p.ate) q.set('ate', p.ate); ev.currentTarget.href = `funil_anuncio.html${q.toString() ? `?${q}` : ''}`; });
   let gCarregou = false, abaAtual = 'meta', gUltimo = null;   // 0369: aba do canal
   // 23/11 (regra 19): cada aba carrega só quando abre — a Google, aberta direto pelo card do Painel, não carrega mais a Meta escondida
   // (26 → menos chamadas). O config_meta_ads_regras é lido uma vez e serve às duas abas; o ↻ Atualizar lê de novo.

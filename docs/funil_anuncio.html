@@ -1,0 +1,293 @@
+<!doctype html>
+<!-- NIOGEN | docs/funil_anuncio.html | 05/12/2026 — Claude Code / Opus 5.5
+     Destino das conversas de anúncio: das conversas que a Meta trouxe no período, quantas podiam comprar e onde o resto parou
+     (Ricardo, 05/12/2026, sobre o estudo "estamos pagando a Meta para achar quem conversa, não quem pode comprar": "Pensei em colocar
+     esse funil no Niogen. O link pode ficar na tela Canais e também na tela Funil").
+     Funil: conversas de anúncio → não dava para vender (endereço sem cobertura · cidade fora da área · já é cliente Nio) → já tinha
+     pedido na Nio ou crédito negado → sobraram para vender → viraram OS. Depois, por campanha (com o gasto da Meta) e por cidade.
+     Dados: funil_anuncio_destino(p_de, p_ate, p_agencia) — UMA chamada (regra 19; migration 0501). Só leitura, só contagens.
+     Links: Canais (cabeçalho da aba Meta Ads) e Funil (rodapé do Funil na tela Leads). Aceita ?de= ?ate= (padrão: 14 dias).
+     Perfis: admin, backoffice e agência (só as campanhas liberadas). Live intocada (regra 20). -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Destino das conversas de anúncio · NIOGEN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css?v=051226-vf">
+<link rel="stylesheet" href="assets/listas.css?v=231126-1">
+<script src="config.js?v=111126-12"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="assets/app.js?v=051226-resgate"></script>
+<script src="assets/sidebar.js?v=031226-2"></script>
+<style>
+  .fa-h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .fa-h2 em { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+  .fa-bloco { display: flex; flex-direction: column; margin-top: 14px; }
+  .fa-painel { border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+  .fa-cels { display: flex; flex-wrap: wrap; }
+  .fa-cel { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border); }
+  .fa-cel > span { font-size: 12px; color: var(--muted); }
+  .fa-cel > b { font-family: var(--mono); font-size: 26px; font-weight: 600; line-height: 1.1; }
+  .fa-cel > small { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .fa-cel > small b { font-family: var(--mono); color: var(--text); font-weight: 600; }
+  .fa-cel.bad > b { color: var(--bad-fg); } .fa-cel.ok > b { color: var(--ok-fg); }
+  .fa-tese { padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 14px; line-height: 1.5; }
+  .fa-tese b { font-weight: 700; }
+  .fa-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .fa-filtro input[type=date] { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+  .fa-filtro .chip { height: 32px; padding: 0 10px; border-radius: 16px; border: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+  .fa-filtro .chip.on { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); }
+  .fa-links { display: flex; gap: 14px; font-size: 12.5px; margin-top: 6px; }
+  .fa-links a { color: var(--accent); text-decoration: none; }
+  /* funil */
+  .fa-funil { display: grid; grid-template-columns: minmax(180px, 280px) minmax(0, 1fr) auto; gap: 7px 14px; align-items: center; padding: 16px 18px; }
+  .fa-funil .nome { font-size: 13px; }
+  .fa-funil .nome a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .fa-funil .nome.sub { padding-left: 16px; color: var(--muted); }
+  .fa-funil .nome.tot { font-weight: 700; }
+  .fa-funil .bar { height: 10px; border-radius: 5px; background: var(--surface-2); }
+  .fa-funil .bar i { display: block; height: 100%; border-radius: 5px; background: #4C97EA; min-width: 3px; }
+  .fa-funil .bar i.perde { background: var(--bad-fg); opacity: .75; }
+  .fa-funil .bar i.venda { background: var(--ok-fg); }
+  .fa-funil .bar i.neutro { background: var(--muted); opacity: .6; }
+  .fa-funil .n { font-family: var(--mono); font-size: 13px; font-weight: 600; text-align: right; white-space: nowrap; }
+  .fa-funil .n small { font-weight: 500; color: var(--muted); margin-left: 6px; }
+  .fa-funil .sep { grid-column: 1 / -1; height: 1px; background: var(--border); margin: 3px 0; }
+  .fa-nota { padding: 10px 18px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); line-height: 1.55; }
+  .fa-tab-w { overflow-x: auto; }
+  .fa-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .fa-tab th, .fa-tab td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  .fa-tab th { font-size: 11px; font-weight: 600; color: var(--muted); }
+  .fa-tab th:first-child, .fa-tab td:first-child { text-align: left; white-space: normal; min-width: 160px; }
+  .fa-tab td { font-family: var(--mono); }
+  .fa-tab td:first-child { font-family: var(--sans); }
+  .fa-tab td .ap { color: var(--muted); }
+  .fa-tab tr.tot td { font-weight: 700; }
+  .fa-tab td.ruim { color: var(--bad-fg); }
+  .fa-pe { color: var(--muted); font-size: 12px; margin-top: 10px; line-height: 1.6; }
+  @media (max-width: 640px) {
+    .fa-cel { flex-basis: 140px; padding: 12px 14px; } .fa-cel > b { font-size: 21px; }
+    .fa-funil { grid-template-columns: minmax(0, 1fr) auto; } .fa-funil .bar { grid-column: 1 / -1; order: 3; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="sidebar" data-pagina="meta"></nav>
+  <main class="main lista-densa">
+    <header class="cab">
+      <div>
+        <h1>Destino das conversas de anúncio</h1>
+        <div class="sub">Das conversas que a Meta trouxe, quantas podiam comprar — e onde o resto parou.</div>
+        <div class="fa-links"><a href="metaads.html">← Canais</a><a href="leads.html?funil=1&amp;origem=meta_ads" id="lk-funil">Funil dos leads de anúncio</a></div>
+      </div>
+      <div class="cab-acoes fa-filtro">
+        <button class="chip" data-p="7">7 dias</button>
+        <button class="chip" data-p="14">14 dias</button>
+        <button class="chip" data-p="30">30 dias</button>
+        <button class="chip" data-p="mes">Este mês</button>
+        <input type="date" id="f-de" aria-label="De">
+        <input type="date" id="f-ate" aria-label="Até">
+      </div>
+    </header>
+
+    <section class="fa-bloco" aria-labelledby="t-res">
+      <h2 class="fa-h2" id="t-res">O período <em id="t-res-em"></em></h2>
+      <div class="fa-painel">
+        <div class="fa-tese" id="fa-tese">Carregando…</div>
+        <div class="fa-cels" id="fa-cels"></div>
+      </div>
+    </section>
+
+    <section class="fa-bloco" aria-labelledby="t-funil">
+      <h2 class="fa-h2" id="t-funil">Funil <em>cada barra contra o total de conversas</em></h2>
+      <div class="fa-painel">
+        <div class="fa-funil" id="fa-funil"></div>
+        <div class="fa-nota">Conta os leads de anúncio que <b>chegaram</b> no período, pelo motivo de Saída já registrado. "Viraram OS" = o lead tem
+          venda com OS da Nio, qualquer que seja o destino hoje. Quem ainda está em atendimento conta em "Sobraram para vender".
+          Clique num motivo para ver os leads na tela Leads.</div>
+      </div>
+    </section>
+
+    <section class="fa-bloco" aria-labelledby="t-camp">
+      <h2 class="fa-h2" id="t-camp">Por campanha <em>o gasto é o da Meta no mesmo período</em></h2>
+      <div class="fa-painel fa-tab-w" id="fa-camp"></div>
+    </section>
+
+    <section class="fa-bloco" aria-labelledby="t-cid">
+      <h2 class="fa-h2" id="t-cid">Por cidade <em>as 25 com mais conversas</em></h2>
+      <div class="fa-painel fa-tab-w" id="fa-cid"></div>
+    </section>
+
+    <div class="fa-pe" id="fa-pe"></div>
+  </main>
+</div>
+<script>
+(async function () {
+  const t0 = performance.now();
+  const { esc } = NG;
+  const eu = await NG.exigirLogin();
+  NGSidebar.montar();
+  if (!['admin', 'backoffice', 'agencia'].includes(eu.perfil)) {
+    document.querySelector('main').innerHTML = '<header class="cab"><div><h1>Destino das conversas de anúncio</h1></div></header><div class="vazio">Esta tela é do admin, do backoffice e da agência.</div>';
+    return;
+  }
+  const agencia = eu.perfil === 'agencia';
+  const veLeads = !agencia;
+  if (agencia) document.getElementById('lk-funil').remove();
+  const $ = (id) => document.getElementById(id);
+  const N = (n) => NG.fmtNum(n || 0);
+  const R = (v) => NG.fmtMoeda(v || 0).replace(/,00$/, '');
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)} %` : '—');
+  const hoje = NG.diaSP();
+  const somaDias = (dia, n) => { const d = new Date(`${dia}T12:00:00-03:00`); d.setUTCDate(d.getUTCDate() + n); return NG.diaSP(d); };
+
+  // Período: ?de= ?ate= da URL (vindo de Canais), senão 14 dias (o recorte do estudo de 05/12).
+  const Q = new URLSearchParams(location.search);
+  const de = $('f-de'), ate = $('f-ate');
+  de.value = Q.get('de') || somaDias(hoje, -13);
+  ate.value = Q.get('ate') || hoje;
+  const chips = [...document.querySelectorAll('.fa-filtro .chip')];
+  function marcarChip() {
+    const alvo = { 7: somaDias(hoje, -6), 14: somaDias(hoje, -13), 30: somaDias(hoje, -29), mes: `${hoje.slice(0, 8)}01` };
+    chips.forEach((c) => c.classList.toggle('on', ate.value === hoje && de.value === alvo[c.dataset.p]));
+  }
+  chips.forEach((c) => c.addEventListener('click', () => {
+    const p = c.dataset.p;
+    de.value = p === 'mes' ? `${hoje.slice(0, 8)}01` : somaDias(hoje, -(Number(p) - 1));
+    ate.value = hoje;
+    carregar();
+  }));
+  [de, ate].forEach((i) => i.addEventListener('change', carregar));
+
+  const GRUPOS = {
+    sem_cobertura: { nome: 'Endereço sem cobertura', saida: 'fachada_nao_atendida' },
+    fora_area: { nome: 'Cidade fora da área', saida: 'cidade_nao_atendida' },
+    ja_cliente: { nome: 'Já é cliente Nio', saida: 'ja_cliente_nio' },
+    pedido_credito: { nome: 'Já tinha pedido na Nio ou crédito negado' },
+    andamento: { nome: 'Em atendimento' },
+    sem_resposta: { nome: 'Parou de responder', saida: 'sem_resposta' },
+    recusou: { nome: 'Recusou', saida: 'recusou' },
+    outra_saida: { nome: 'Outros motivos de Saída' },
+    instalada: { nome: 'Instalada' },
+  };
+  const NAO_DAVA = ['sem_cobertura', 'fora_area', 'ja_cliente'];
+  const novo = () => ({ n: 0, os: 0, g: {} });
+  const somar = (acc, l) => { acc.n += l.n; if (l.os) acc.os += l.n; acc.g[l.grupo] = (acc.g[l.grupo] || 0) + l.n; return acc; };
+  const naoDava = (a) => NAO_DAVA.reduce((s, k) => s + (a.g[k] || 0), 0);
+  const sobrou = (a) => a.n - naoDava(a) - (a.g.pedido_credito || 0);
+
+  let pedido = 0;
+  async function carregar() {
+    marcarChip();
+    const meu = ++pedido;
+    $('fa-tese').textContent = 'Carregando…';
+    const { data, error } = await NG.sb.rpc('funil_anuncio_destino', { p_de: de.value || null, p_ate: ate.value || null, p_agencia: agencia });
+    if (meu !== pedido) return;
+    if (error || !data) {
+      $('fa-tese').textContent = error ? NG.msgErro(error) : 'Sem leitura.';
+      ['fa-cels', 'fa-funil', 'fa-camp', 'fa-cid'].forEach((id) => { $(id).innerHTML = ''; });
+      return;
+    }
+    desenhar(data);
+    $('fa-pe').textContent = `Uma chamada · ${Math.round(performance.now() - t0)} ms desde a abertura · só contagens, nenhum dado de cliente.`;
+  }
+
+  function linkLeads(saida) {
+    if (!veLeads || !saida) return null;
+    const q = new URLSearchParams({ aba: 'saidas', origem: 'meta_ads', saida });
+    if (de.value) q.set('de', de.value);
+    if (ate.value) q.set('ate', ate.value);
+    return `leads.html?${q}`;
+  }
+
+  function desenhar(d) {
+    const linhas = d.linhas || [];
+    const T = linhas.reduce(somar, novo());
+    const gastoCamp = new Map((d.gasto || []).map((g) => [g.campanha_id, Number(g.gasto || 0)]));
+    const gastoTot = [...gastoCamp.values()].reduce((s, v) => s + v, 0);
+    const nomeCamp = new Map((d.campanhas || []).map((c) => [c.campanha_id, c.nome]));
+    const nd = naoDava(T), pc = T.g.pedido_credito || 0, sob = sobrou(T);
+    const rotulo = `${NG.fmtDiaISO(de.value || hoje)} a ${NG.fmtDiaISO(ate.value || hoje)}`;
+    $('t-res-em').textContent = rotulo;
+
+    if (!T.n) {
+      $('fa-tese').textContent = 'Nenhuma conversa de anúncio chegou neste período.';
+      ['fa-cels', 'fa-funil', 'fa-camp', 'fa-cid'].forEach((id) => { $(id).innerHTML = ''; });
+      return;
+    }
+    // A tese do estudo, com o número do período. O gasto "em quem não podia comprar" é proporcional (estimativa), e diz isso.
+    const gastoPerdido = gastoTot * (nd / T.n);
+    $('fa-tese').innerHTML = `De <b>${N(T.n)}</b> conversas de anúncio, <b>${N(nd)} (${pct(nd, T.n)})</b> não podiam comprar: sem cobertura no endereço,
+      fora da área ou já clientes da Nio${gastoTot ? ` — na proporção, <b>${R(gastoPerdido)}</b> dos ${R(gastoTot)} gastos na Meta` : ''}.
+      Sobraram <b>${N(sob)}</b> para vender e <b>${N(T.os)}</b> viraram OS.`;
+    $('fa-cels').innerHTML = [
+      ['Conversas de anúncio', N(T.n), 'chegaram no período', ''],
+      ['Não dava para vender', N(nd), `${pct(nd, T.n)} das conversas`, nd / T.n >= 0.3 ? 'bad' : ''],
+      ['Pedido na Nio ou crédito negado', N(pc), pct(pc, T.n), ''],
+      ['Sobraram para vender', N(sob), pct(sob, T.n), ''],
+      ['Viraram OS', N(T.os), `${pct(T.os, sob)} das que sobraram`, T.os ? 'ok' : ''],
+      ['Gasto na Meta', gastoTot ? R(gastoTot) : '—', gastoTot ? `${T.os ? `<b>${R(gastoTot / T.os)}</b> por OS · ` : ''}${sob ? `<b>${R(gastoTot / sob)}</b> por conversa que podia comprar` : ''}` : 'sem gasto lido no período', ''],
+    ].map(([r, v, s, c]) => `<div class="fa-cel ${c}"><span>${esc(r)}</span><b>${v}</b><small>${s}</small></div>`).join('');
+
+    // Funil
+    const linha = (nome, n, cls, { sub, tot, saida, nota } = {}) => {
+      const lk = linkLeads(saida);
+      const nm = lk ? `<a href="${esc(lk)}" title="Ver estes leads na tela Leads">${esc(nome)}</a>` : esc(nome);
+      return `<div class="nome${sub ? ' sub' : ''}${tot ? ' tot' : ''}">${nm}</div>
+        <div class="bar"><i class="${cls}" style="width:${T.n ? Math.max(0.5, (n / T.n) * 100) : 0}%"></i></div>
+        <div class="n">${N(n)}<small>${nota != null ? nota : pct(n, T.n)}</small></div>`;
+    };
+    $('fa-funil').innerHTML = [
+      linha('Conversas de anúncio', T.n, '', { tot: true, nota: '100 %' }),
+      '<div class="sep"></div>',
+      ...NAO_DAVA.map((k) => linha(GRUPOS[k].nome, T.g[k] || 0, 'perde', { sub: true, saida: GRUPOS[k].saida })),
+      linha('Não dava para vender (soma)', nd, 'perde', { tot: true }),
+      linha(GRUPOS.pedido_credito.nome, pc, 'perde', { sub: true }),
+      '<div class="sep"></div>',
+      linha('Sobraram para vender', sob, '', { tot: true }),
+      ...['andamento', 'sem_resposta', 'recusou', 'outra_saida', 'instalada'].map((k) => linha(GRUPOS[k].nome, T.g[k] || 0, 'neutro', { sub: true, saida: GRUPOS[k].saida, nota: pct(T.g[k] || 0, sob) + ' das que sobraram' })),
+      '<div class="sep"></div>',
+      linha('Viraram OS', T.os, 'venda', { tot: true, nota: `${pct(T.os, sob)} das que sobraram` }),
+    ].join('');
+
+    // Por campanha (inclui campanha que gastou sem conversa no período)
+    const porC = new Map();
+    linhas.forEach((l) => somar(porC.get(l.campanha_id || '') || porC.set(l.campanha_id || '', novo()).get(l.campanha_id || ''), l));
+    gastoCamp.forEach((g, id) => { if (g > 0 && !porC.has(id)) porC.set(id, novo()); });
+    const camps = [...porC.entries()].sort((a, b) => (a[0] ? 0 : 1) - (b[0] ? 0 : 1) || (gastoCamp.get(b[0]) || 0) - (gastoCamp.get(a[0]) || 0) || b[1].n - a[1].n);
+    const colsC = (a, g) => {
+      const n2 = naoDava(a), s2 = sobrou(a);
+      return `<td>${g ? R(g) : '<span class="ap">·</span>'}</td><td>${N(a.n)}</td><td class="${a.n && n2 / a.n >= 0.4 ? 'ruim' : ''}">${N(n2)} <span class="ap">${pct(n2, a.n)}</span></td>
+        <td>${N(a.g.sem_cobertura)}</td><td>${N(a.g.fora_area)}</td><td>${N(a.g.ja_cliente)}</td><td>${N(a.g.pedido_credito)}</td>
+        <td>${N(s2)}</td><td>${N(a.os)}</td><td>${g && s2 ? R(g / s2) : '<span class="ap">·</span>'}</td><td>${g && a.os ? R(g / a.os) : '<span class="ap">·</span>'}</td>`;
+    };
+    $('fa-camp').innerHTML = `<table class="fa-tab"><thead><tr><th>Campanha</th><th>Gasto</th><th>Conversas</th><th title="Sem cobertura + fora da área + já cliente">Não dava</th>
+      <th>Sem cobertura</th><th>Fora da área</th><th>Já cliente</th><th title="Já tinha pedido na Nio ou crédito negado">Pedido/crédito</th><th>Sobraram</th><th>OS</th>
+      <th title="Gasto ÷ conversas que sobraram para vender">Por conversa vendável</th><th title="Gasto ÷ OS">Por OS</th></tr></thead><tbody>
+      ${camps.map(([id, a]) => `<tr><td>${id ? esc(nomeCamp.get(id) || `campanha ${id}`) : 'Sem anúncio identificado <span class="ap">· o WhatsApp não disse de qual anúncio veio</span>'}</td>${colsC(a, id ? gastoCamp.get(id) || 0 : 0)}</tr>`).join('')}
+      <tr class="tot"><td>Total</td>${colsC(T, gastoTot)}</tr></tbody></table>`;
+
+    // Por cidade
+    const porCid = new Map();
+    linhas.forEach((l) => { const k = l.cidade || ''; somar(porCid.get(k) || porCid.set(k, novo()).get(k), l); });
+    const cids = [...porCid.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 25);
+    $('fa-cid').innerHTML = `<table class="fa-tab"><thead><tr><th>Cidade</th><th>Conversas</th><th>Não dava</th><th>Sem cobertura</th><th>Fora da área</th><th>Já cliente</th><th>Pedido/crédito</th><th>Sobraram</th><th>OS</th></tr></thead><tbody>
+      ${cids.map(([c, a]) => { const n2 = naoDava(a); return `<tr><td>${c ? esc(c) : '<span class="ap">Sem cidade</span>'}</td><td>${N(a.n)}</td>
+        <td class="${a.n >= 5 && n2 / a.n >= 0.5 ? 'ruim' : ''}">${N(n2)} <span class="ap">${pct(n2, a.n)}</span></td><td>${N(a.g.sem_cobertura)}</td><td>${N(a.g.fora_area)}</td>
+        <td>${N(a.g.ja_cliente)}</td><td>${N(a.g.pedido_credito)}</td><td>${N(sobrou(a))}</td><td>${N(a.os)}</td></tr>`; }).join('')}</tbody></table>`;
+  }
+
+  carregar();
+})();
+</script>
+</body>
+</html>

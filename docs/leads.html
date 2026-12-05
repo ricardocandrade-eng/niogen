@@ -247,7 +247,7 @@
       </div>`;
     }).join('');
     el.innerHTML = `${numeros}${topo ? linhas : '<div class="vazio">Nenhum lead neste recorte.</div>'}
-      <div class="fn-rod">Largura = chegaram até a etapa · ↓ % = passaram da etapa anterior · vermelho = saíram ali, por motivo · o Funil conta o período, a origem e a cidade escolhidos nos filtros</div>`;
+      <div class="fn-rod">Largura = chegaram até a etapa · ↓ % = passaram da etapa anterior · vermelho = saíram ali, por motivo · o Funil conta o período, a origem e a cidade escolhidos nos filtros${BO ? ` · <a href="funil_anuncio.html${p.de || p.ate ? `?${new URLSearchParams(Object.entries({ de: p.de || '', ate: p.ate || '' }).filter(([, v]) => v))}` : ''}">Para onde foram as conversas de anúncio →</a>` : ''}</div>`;
   }
 
   function render() {
