@@ -126,8 +126,9 @@
   }
   async function templates() {
     if (tplCache) return tplCache;
-    const { data } = await NG.sb.from('config_templates_waba').select('nome, corpo, status').eq('status', 'APPROVED').like('nome', 'nio\\_%').order('nome');
-    tplCache = (data || []).filter((t) => (String(t.corpo || '').match(/\{\{\d+\}\}/g) || []).length <= 1);
+    const { data } = await NG.sb.from('config_templates_waba').select('nome, corpo, status, var2_atendente').eq('status', 'APPROVED').like('nome', 'nio\\_%').order('nome');
+    // 0502: com var2_atendente, o {{2}} é o nome de quem envia (o banco preenche) — entra também o de 2 variáveis
+    tplCache = (data || []).filter((t) => (String(t.corpo || '').match(/\{\{\d+\}\}/g) || []).length <= (t.var2_atendente ? 2 : 1));
     return tplCache;
   }
   // 12/11 (Ricardo: "O Niogen está sem opção de enviar emojis"): lista fixa, sem biblioteca (regra 19). Recentes por usuário
