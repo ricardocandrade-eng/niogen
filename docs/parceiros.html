@@ -5,7 +5,7 @@
      status com motivo, forma de pagamento e incentivos, comissão por plano, indicadores, extrato de pontos com ajuste, pagamentos, vendas).
      Admin escreve; backoffice só vê (o RLS já barra e a tela esconde os botões). Layout: docs/PADRAO_TELAS_NIOGEN_041126_1225.md. Nenhum número sugerido.
      10/11 (Pocket do Parceiro, 0115): só quinzenal (sai a forma de pagamento e o incentivo); bloco "Acesso ao Pocket" com Enviar acesso (edge function
-     parceiro-acesso → desde 05/12 (0497) LINK FIXO por parceiro: Enviar · Copiar · Trocar com motivo); bloco "Largada e ajuda de custo" (largada valor/pago em/abatimento, garantia
+     parceiro-acesso → desde 05/12 (0497) LINK FIXO por parceiro: Gerar · Copiar mensagem · Copiar link · Trocar com motivo; não abre o WhatsApp — o envio é pelo número da empresa); bloco "Largada e ajuda de custo" (largada valor/pago em/abatimento, garantia
      ativa até); cidade do parceiro; venda indevida aparece na lista de vendas do parceiro (marca-se na ficha).
      10/11 (0117, docs/Prompt_parceiros_admin_v2_101126_2150.md): topo = resultado (ativos · enviadas/instaladas no mês · margem do canal
      no mês · a pagar na próxima sexta, de parceiro_canal_resumo); 🔥 oportunidades do canal (parceiro_oportunidades_abertas, também no
@@ -466,8 +466,8 @@
     if (!ehAdmin) return info + '<span class="nota-campo">Só o admin vê e envia o link do parceiro.</span>';
     if (p.status !== 'ativo') return info + `<span class="nota-campo">${p.status === 'suspenso' ? 'Suspenso: o link não entra enquanto não for reativado.' : 'Aprove o parceiro para enviar o link.'}</span>`;
     if (LINKS[p.id] === 'lendo') return info + '<span class="nota-campo">Lendo o link…</span>';
-    const nota = '<span class="nota-campo">O link é fixo e só deste parceiro: abre em qualquer celular ou navegador, quantas vezes ele precisar, sem prazo. Perdeu a mensagem? Reenvie o mesmo link. Trocar desativa o antigo na hora (use se o link foi parar com outra pessoa). Desligar o parceiro desativa sozinho.</span>';
-    if (!l) return `${info}<div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="enviar-link">Gerar e enviar o link pelo WhatsApp</button></div>${nota}`;
+    const nota = '<span class="nota-campo">O link é fixo e só deste parceiro: abre em qualquer celular ou navegador, quantas vezes ele precisar, sem prazo. Não abre o WhatsApp: copie a mensagem e envie pelo WhatsApp da empresa. Perdeu a mensagem? Envie o mesmo link de novo. Trocar desativa o antigo na hora (use se o link foi parar com outra pessoa). Desligar o parceiro desativa sozinho.</span>';
+    if (!l) return `${info}<div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="gerar-link">Gerar o link</button></div>${nota}`;
     if (formLink) {
       return `${info}<form class="f-formulario" data-form="trocar-link" novalidate>
         <h3>Trocar o link</h3><p>O link atual para de entrar na hora, inclusive para o parceiro. Depois envie o novo a ele.</p>
@@ -475,8 +475,9 @@
         <div class="f-form-acoes"><button type="button" class="btn btn-ghost" data-p="trocar-link-cancelar">Cancelar</button><button type="submit" class="btn btn-acc">Trocar o link</button></div></form>`;
     }
     return `${info}<label class="campo">Link do parceiro<input type="text" class="mono" readonly value="${esc(urlLink(l))}" data-link-fixo></label>
-      <div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="enviar-link">Enviar pelo WhatsApp</button><button type="button" class="btn" data-p="copiar-link">Copiar</button><button type="button" class="btn" data-p="trocar-link">Trocar o link…</button></div>${nota}`;
+      <div class="f-form-acoes"><button type="button" class="btn btn-acc" data-p="copiar-msg">Copiar a mensagem</button><button type="button" class="btn" data-p="copiar-link">Copiar só o link</button><button type="button" class="btn" data-p="trocar-link">Trocar o link…</button></div>${nota}`;
   }
+  const msgLink = (p, l) => `Oi, ${NG.primeiroNome(p.nome)}! Este é o seu link do app do Parceiro PAP: ${urlLink(l)}\n\nEle é só seu e não vence: guarde esta mensagem e use o mesmo link sempre que precisar entrar, no celular ou no computador. Não repasse para ninguém.`;
   async function chamarAcesso(body) {
     const { data, error } = await NG.sb.functions.invoke('parceiro-acesso', { body });
     let msgErro = error ? (data && data.error) || NG.msgErro(error) : data && data.error;
@@ -599,29 +600,20 @@
     if (acao === 'salvar-comissao') { b.disabled = true; await salvarComissao(p); b.disabled = false; }
     if (acao === 'trocar-link') { formLink = true; renderParc(); return; }
     if (acao === 'trocar-link-cancelar') { formLink = false; renderParc(); return; }
-    if (acao === 'copiar-link') {
+    // 05/12: não abre o WhatsApp (abria o pessoal do Ricardo). Gera e copia; o envio é pelo WhatsApp da empresa.
+    if (acao === 'copiar-link' || acao === 'copiar-msg') {
       const l = LINKS[p.id];
       if (!l || !l.chave) return;
-      try { await navigator.clipboard.writeText(urlLink(l)); NG.toast('Link copiado', 'ok'); }
-      catch (e) { const i = raiz.querySelector('[data-link-fixo]'); if (i) { i.select(); } NG.toast('Selecione e copie o link', 'bad'); }
+      const txt = acao === 'copiar-msg' ? msgLink(p, l) : urlLink(l);
+      try { await navigator.clipboard.writeText(txt); NG.toast(acao === 'copiar-msg' ? 'Mensagem copiada: cole no WhatsApp da empresa' : 'Link copiado', 'ok'); }
+      catch (e) { const i = raiz.querySelector('[data-link-fixo]'); if (i) { i.select(); } NG.toast('Não copiou: selecione e copie o link', 'bad'); }
       return;
     }
-    if (acao === 'enviar-link') {
-      // abre a aba do WhatsApp já no clique (o navegador barra window.open depois de um await) e preenche quando o link chegar
-      const aba = window.open('about:blank', '_blank');
-      let l = LINKS[p.id] && LINKS[p.id].chave ? LINKS[p.id] : null;
-      if (!l) {
-        b.disabled = true;
-        try { l = await chamarAcesso({ parceiro_id: p.id }); }
-        catch (e) { if (aba) aba.close(); b.disabled = false; NG.toast(`Link não gerado: ${e.message}`, 'bad'); return; }
-        LINKS[p.id] = l;
-      }
-      const texto = `Oi, ${NG.primeiroNome(p.nome)}! Este é o seu link do app do Parceiro PAP: ${urlLink(l)}\n\nEle é só seu e não vence: guarde esta mensagem e use o mesmo link sempre que precisar entrar, no celular ou no computador. Não repasse para ninguém.`;
-      const zap = `https://wa.me/${NG.soDigitos(p.whatsapp)}?text=${encodeURIComponent(texto)}`;
-      if (aba) { aba.opener = null; aba.location.href = zap; } else window.open(zap, '_blank', 'noopener');
-      const { data: cz } = await NG.sb.from('config_regras').select('valor').eq('chave', 'parceiro_contato_whatsapp').maybeSingle();
-      const zapPrograma = cz && cz.valor ? NG.soDigitos(String(cz.valor)) : '';
-      NG.toast(zapPrograma ? `Envie pelo WhatsApp do programa (${zapPrograma.slice(2, 4)}) ${zapPrograma.slice(4, -4)}-${zapPrograma.slice(-4)}` : 'Confira e envie no WhatsApp', 'ok');
+    if (acao === 'gerar-link') {
+      b.disabled = true;
+      try { LINKS[p.id] = await chamarAcesso({ parceiro_id: p.id }); }
+      catch (e) { b.disabled = false; NG.toast(`Link não gerado: ${e.message}`, 'bad'); return; }
+      NG.toast('Link gerado: copie a mensagem e envie pelo WhatsApp da empresa', 'ok');
       await recarregarTudo();
     }
   });
