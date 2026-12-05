@@ -545,7 +545,7 @@
     const tab = v.lista && v.lista.length ? `<div class="rolagem-s"><table class="tab"><thead><tr><th>Quando</th><th>Endereço</th><th>CEP</th></tr></thead><tbody>${v.lista.map((x) => `<tr>
         <td>${esc(NG.fmtDataHora(x.em))}</td><td>${esc([x.logradouro, x.numero, x.complemento].filter(Boolean).join(', '))}${x.bairro ? ` <span class="apagado">· ${esc(x.bairro)}</span>` : ''}</td>
         <td>${esc(String(x.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2'))}</td></tr>`).join('')}</tbody></table></div>` : '<span class="nota-campo">Nenhum endereço viável sem venda no período.</span>';
-    return `${linha('Hoje', `${NG.fmtNum(v.hoje)} de ${NG.fmtNum(v.limite_dia)} endereços (limite em Configurações › Parceiros)`)}
+    return `${linha('Hoje', `${NG.fmtNum(v.hoje)} de ${NG.fmtNum(v.limite_dia)} endereços (o limite fica em Configurações › Programa Parceiro)`)}
       ${linha(`Últimos ${v.dias} dias`, `${NG.fmtNum(v.enderecos)} endereços · ${NG.fmtNum(v.verdes)} viáveis · ${NG.fmtNum(v.amarelos)} a confirmar · ${NG.fmtNum(v.vermelhos)} sem cobertura`)}
       ${linha('Viraram venda', NG.fmtNum(v.viraram_venda))}
       ${linha('Viáveis sem venda', `<b>${NG.fmtNum(v.viaveis_sem_venda)}</b>`)}
