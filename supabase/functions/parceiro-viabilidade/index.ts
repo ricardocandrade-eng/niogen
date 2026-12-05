@@ -2,7 +2,7 @@
 // "Ver se tem Nio" do Pocket do Parceiro (Ricardo, 05/12: viabilidade pela API do DFV, sem o portal; sem fachada e fora da mancha =
 // inviável; 200 m ou dentro da mancha = o backoffice confirma; localização do celular não — muitos parceiros vendem pela internet).
 // POST { cep, numero, complemento?, cidade, uf, bairro? } com o JWT do parceiro:
-//   1. confere que quem chama é parceiro ATIVO (parceiro_ativo_ou_erro com o JWT dele);
+//   1. confere que quem chama é parceiro ATIVO (o login do JWT por auth.getUser → parceiros.auth_user_id, status ativo);
 //   2. pergunta ao DFV pela dfv-consulta (a mesma da tela e da Mari; chamada server-to-server com a service role) — sai só CEP,
 //      número, complemento, cidade e UF;
 //   3. só quando o CEP não tem nenhuma fachada viável: o ponto do CEP (AwesomeAPI, centro do logradouro — o mesmo 1º geocodificador
@@ -36,8 +36,14 @@ Deno.serve(async (req) => {
     });
     const adm = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
 
-    const { data: par, error: eP } = await quem.rpc('parceiro_ativo_ou_erro');
-    if (eP || !par?.id) return json({ error: eP?.message ?? 'Acesso só para parceiros.' }, 403);
+    // quem é: o login do JWT (auth.getUser confere a assinatura) → o parceiro ATIVO desse login, lido com a service role
+    // (parceiro_ativo_ou_erro não é executável por authenticated desde a 0362 — só dentro das funções do Pocket)
+    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    const { data: u, error: eU } = await quem.auth.getUser(token);
+    if (eU || !u?.user?.id) return json({ error: 'Entre pelo seu link do Pocket.' }, 403);
+    const { data: par, error: eP } = await adm.from('parceiros').select('id, status').eq('auth_user_id', u.user.id).maybeSingle();
+    if (eP || !par?.id) return json({ error: 'Acesso só para parceiros.' }, 403);
+    if (par.status !== 'ativo') return json({ error: 'Seu cadastro ainda não está ativo.' }, 403);
 
     const b = await req.json().catch(() => ({}));
     const cep = so(b.cep);
@@ -90,7 +96,7 @@ Deno.serve(async (req) => {
     const { data: cons, error: eC } = await quem.rpc('parceiro_consultar_endereco', {
       p_cep: cep, p_numero: numero, p_complemento: complemento || null, p_cidade: cidade, p_uf: uf || 'MG', p_bairro: bairro || null,
     });
-    if (eC) return json({ error: eC.message }, 400);
+    if (eC) { console.log(JSON.stringify({ parceiro: par.id, erro_consulta: eC.message })); return json({ error: eC.message }, 400); }
     console.log(JSON.stringify({ parceiro: par.id, veredito: cons?.veredito, motivo: cons?.motivo, dfv: dfv?.fonte ?? null,
       geo: !!geo, erro_dfv: erroDfv || undefined, erro_registro: eR?.message, ms: Date.now() - t0 }));
     return json(cons);
