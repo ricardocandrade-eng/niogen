@@ -233,3 +233,4 @@ details.gaveta > div { padding: 0 16px 16px; display: flex; flex-direction: colu
 .pl-itens li { display: flex; gap: 8px; align-items: baseline; }
 .pl-itens li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--verde); flex-shrink: 0; transform: translateY(-2px); }
 .menu a { padding: 0 2px; text-align: center; }
+.pl-copiar { margin-top: 8px; }

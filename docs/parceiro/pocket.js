@@ -53,6 +53,7 @@
     x: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     mais: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
     voltar: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>',
+    copiar: '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
     zap: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"/></svg>',
   };
   const faixa = (cor, titulo, texto) => `<div class="faixa ${cor}">${cor === 'verde' ? ICO.ok : cor === 'vermelho' ? ICO.x : ICO.alerta}<div>${titulo ? `<b>${esc(titulo)}</b>` : ''}${texto ? `<span>${esc(texto)}</span>` : ''}</div></div>`;
@@ -369,10 +370,54 @@
       const c = ev.target.closest('[data-cid]');
       if (c) { escolher(Number(c.dataset.cid)); return; }
       const s = ev.target.closest('[data-port]');
-      if (s) { pl.port = s.dataset.port; document.getElementById('pl-corpo').innerHTML = corpoPlanos(); }
+      if (s) { pl.port = s.dataset.port; document.getElementById('pl-corpo').innerHTML = corpoPlanos(); return; }
+      const cp = ev.target.closest('[data-copiar]');
+      if (cp) {
+        const plano = (TAB.planos || []).find((x) => String(x.id) === cp.dataset.copiar);
+        if (plano) copiarTexto(textoCliente(plano), cp);
+      }
     });
     const $f = document.getElementById('cid-filtro');
     $f.addEventListener('input', () => { pl.filtro = $f.value; document.getElementById('cid-lista').innerHTML = listaCidades(); });
+
+    function habTxt(p) {
+      if (p.habilitacao == null) return '';
+      return p.taxa_a_vista ? `Habilitação de ${reais(p.habilitacao)} à vista na 1ª fatura.`
+        : `Habilitação de ${reais(p.habilitacao)} isenta ficando ${p.isencao_meses} meses (cancelou antes, paga o proporcional aos meses restantes).`;
+    }
+    // Oferta pronta para colar no WhatsApp do cliente (*negrito* do WhatsApp). Nunca leva "você ganha".
+    function textoCliente(p) {
+      const [uf, nome] = pl.cid;
+      const cartao = p.preco_cartao != null && Number(p.preco_cartao) !== Number(p.preco);
+      return [
+        `*Nio Internet · ${p.nome}*${p.portfolio === 'empresas' ? ' (para empresas)' : ''}`,
+        `🚀 ${p.velocidade} de velocidade na fibra`,
+        cartao ? `💰 *${moeda(p.preco)}/mês* no boleto ou débito automático` : `💰 *${moeda(p.preco)}/mês* (mesmo preço no boleto, débito ou cartão)`,
+        cartao ? `💳 *${moeda(p.preco_cartao)}/mês* no cartão de crédito` : null,
+        p.wifi ? `📶 ${p.wifi}` : null,
+        p.chip ? `📱 Chip de celular: ${p.chip}` : null,
+        ...(p.inclusos || []).map((i) => `🎁 ${i}`),
+        p.portfolio === 'empresas' ? '🏢 Para MEI e empresas (CNPJ)' : null,
+        '',
+        habTxt(p),
+        `Oferta para ${nome}/${uf}, sujeita à cobertura no seu endereço (confiro pelo CEP e número).`,
+      ].filter((l) => l !== null).join('\n');
+    }
+    async function copiarTexto(txt, bt) {
+      let ok = false;
+      try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+        ta.remove();
+      }
+      if (!ok) { toast('Não deu para copiar neste celular.', 'bad'); return; }
+      toast('Oferta copiada. Cole no WhatsApp do cliente.');
+      const antes = bt.innerHTML;
+      bt.innerHTML = `${ICO.ok}Copiada`;
+      setTimeout(() => { if (bt.isConnected) bt.innerHTML = antes; }, 2000);
+    }
 
     function corpoPlanos() {
       if (!pl.cid) return '<div class="vazio">Escolha a cidade do cliente para ver os planos e quanto você ganha em cada um.</div>';
@@ -381,8 +426,7 @@
       const temEmp = doCluster.some((p) => p.portfolio === 'empresas');
       if (pl.port === 'empresas' && !temEmp) pl.port = 'varejo';
       const lista = doCluster.filter((p) => p.portfolio === pl.port);
-      const hab = lista[0] ? (lista[0].taxa_a_vista ? `Habilitação de ${reais(lista[0].habilitacao)} à vista na 1ª fatura.`
-        : `Habilitação de ${reais(lista[0].habilitacao)} isenta ficando ${lista[0].isencao_meses} meses (cancelou antes, paga o proporcional aos meses restantes).`) : '';
+      const hab = lista[0] ? habTxt(lista[0]) : '';
       return `<div class="linha centro"><b style="font-size:18px">${esc(nome)} · ${esc(uf)}</b></div>
         ${temEmp ? `<div class="seg" role="group" aria-label="Tipo de cliente">
           <button type="button" class="seg-bt${pl.port === 'varejo' ? ' ativo' : ''}" data-port="varejo" aria-pressed="${pl.port === 'varejo'}">Para casa</button>
@@ -395,6 +439,7 @@
             <div class="pl-preco"><b>${esc(moeda(p.preco))}</b><span>/mês</span></div>
             <div class="sub">${p.preco_cartao != null && Number(p.preco_cartao) !== Number(p.preco) ? `Boleto ou débito. No cartão: <b style="color:var(--texto)">${esc(moeda(p.preco_cartao))}</b>/mês` : 'Mesmo preço no boleto, débito ou cartão'}</div>
             ${itens.length ? `<ul class="pl-itens">${itens.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
+            <button type="button" class="bt sec peq pl-copiar" data-copiar="${esc(String(p.id))}">${ICO.copiar}Copiar para o cliente</button>
           </div>`;
         }).join('') : '<div class="vazio">Sem plano vigente para esta cidade agora.</div>'}
         ${hab ? `<p class="sub">${esc(hab)}${pl.port === 'empresas' ? ' Planos para MEI e empresas (CNPJ).' : ''}</p>` : ''}
