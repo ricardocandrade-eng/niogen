@@ -8,6 +8,10 @@ update public.vendas set nio_viab_resultado = 'sem_viabilidade' where id = sim.v
 select coalesce((select situacao from public.v_lead_situacao where conversa_id = :'c'), '') as s1 \gset
 select sim.confere('antes: Com o time, conferir os 200 m', :'s1' = 'time_agora', :'s1' || ' · ' || sim.lead_de(:'c')::text);
 select sim.como('backoffice');
+-- 0504 (05/12, caso L-957): depois do "não" do portal, o "Viável" à mão só grava com a resposta da Nio registrada
+select public.pendencia_abrir(sim.venda(:'c'), 'viabilidade_confirmar', 'Formulário enviado à Nio: Liberação da fachada (200 m)', ((now() at time zone 'America/Sao_Paulo')::date + 2)) as pend \gset
+select (select id from public.venda_pendencias where venda_id = sim.venda(:'c') and motivo = 'viabilidade_confirmar' and encerrada_em is null)::text as pid \gset
+select public.pendencia_encerrar(:'pid'::uuid, 'destravou', 'A Nio respondeu: liberação da fachada (200 m) feito');
 select public.backoffice_momento(sim.venda(:'c'), 'viabilidade', '{"resultado":"viavel"}');
 select sim.fila_rodar();
 select sim.como('servico');
