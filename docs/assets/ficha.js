@@ -5515,7 +5515,10 @@ Registrar?`)) return;
     }
     const b = ev.target.closest('[data-f]');
     const a = b ? b.dataset.f : '';
-    if (!a.startsWith('fc-') && !a.startsWith('fc2-')) {   // 14/11: fc2-* = ficha nova (corrigir, etapas da Jornada, Consultar viabilidade)
+    // 05/12: os botões da gaveta Viabilidade (Copiar o diagnóstico, Enviei à Nio, A Nio respondeu, +2 dias, Abrir pendência) e o
+    // "Ligar a conversa" não têm o prefixo fc- e morriam no filtro abaixo — nenhum clique deles fazia nada
+    const FC_SEM_PREFIXO = ['vf-diag', 'lib-acao', 'ligar-conv'];
+    if (!a.startsWith('fc-') && !a.startsWith('fc2-') && !FC_SEM_PREFIXO.includes(a)) {   // 14/11: fc2-* = ficha nova (corrigir, etapas da Jornada, Consultar viabilidade)
       if (['pend-abrir', 'pend-adiar', 'pend-encerrar', 'pend-saida', 'viab-form', 'ref-form', 'saida-form', 'ir-conferencia', 'pend-viab', 'pend-conf', 'trocar-parceiro'].includes(a)) { fc.pend = false; fc.etapa = null; fc.passo = true; fc.aba = 'ficha'; render(); return; }   // celular: o formulário abre na aba Ficha
       if (a === 'trocar-plano') { fc.ver = 'venda'; fc.passo = false; render(); return; }
       if (a === 'cancelar' && !(b && b.closest('.f-bloco'))) { fc.passo = false; render(); return; }
