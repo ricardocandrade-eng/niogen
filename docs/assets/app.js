@@ -947,7 +947,7 @@
     return melhor;
   }
   function coordStatus(chave, bruto, coord) {
-    if (!String(bruto || '').trim()) return ['Abra o endereço no Maps, clique com o botão direito na casa do cliente e copie a coordenada.', ''];
+    if (!String(bruto || '').trim()) return ['', ''];   // 05/12 noite: a instrução foi para o ⓘ do título
     if (!coord) return ['Formato esperado: -21.766439758166563, -43.38820185767233', 'bad'];
     const p = coordDistancia(chave, coord);
     const dist = p ? ` · ${fmtNum(Math.round(p.d))} m da viável mais próxima (nº ${p.f.numero})${p.d <= 200 ? ' — dentro dos 200 m' : ' — fora dos 200 m'}` : '';
@@ -976,7 +976,7 @@
     const salva = coordLer(e);
     const [txt, cor] = coordStatus(chave, salva, salva);
     return `<div class="ng-coord" data-ng-coord-bloco="${esc(chave)}">
-      <div class="ng-coord-t"><b>Coordenada da fachada</b><small>o formulário da Nio pede — e a foto da casa</small></div>
+      <div class="ng-coord-t"><b>Coordenada da casa</b>${dicaTxt('O ponto da mancha veio do CEP, que é aproximado. Abra o endereço no Maps, ache a casa do cliente, clique nela com o botão direito e copie a coordenada (o 1º item do menu); cole aqui. A regra refaz com o ponto certo e o formulário da Nio vai com ela preenchida (a Nio pede a coordenada e a foto da fachada).')}</div>
       <div class="ng-coord-l"><a class="btn btn-sm" href="${esc(mapsBusca(onde))}" target="_blank" rel="noopener noreferrer" title="${esc(onde)} — ponto aproximado: localize a casa exata do cliente">📍 Abrir o endereço no Maps ↗</a>
         ${ref ? `<a class="ng-coord-ref" href="${esc(mapsBusca(`${ref.lat},${ref.lon}`))}" target="_blank" rel="noopener noreferrer" title="Coordenada desta fachada no DFV: ${esc(`${ref.lat}, ${ref.lon}`)}">viável mais próxima no DFV: nº ${esc(ref.numero)} ↗</a>` : ''}</div>
       <div class="ng-coord-l"><input type="text" class="inp" data-ng-coord value="${esc(salva)}" placeholder="Cole aqui a coordenada copiada do Maps" autocomplete="off" spellcheck="false" aria-label="Coordenada da fachada do cliente">

@@ -3668,38 +3668,41 @@ Registrar?`)) return;
     const cc = d.soConversa ? d.conv || {} : d.v || {};
     const cr = cc.credito_resultado;
     const [cRot, cCls] = !cr ? ['não consultado', 'mute'] : [CRED_ROT[cr] || NG.CREDITO[cr] || cr, /^aprovado|so_cartao/.test(cr) ? 'ok' : cr === 'pendente' ? 'warn' : 'bad'];
-    const P = (n, k, rot, cls, det) => `<li><span class="fc-vf-n">${n}</span><span class="fc-vf-k">${k}</span><span class="fc-pill ${cls}">${esc(rot)}</span>${det ? `<small>${esc(det)}</small>` : ''}</li>`;
-    const passosV = `<ol class="fc-vf-passos">
-      ${P(1, 'Portal', parcial ? 'Viabilidade parcial' : '✕ sem viabilidade', parcial ? 'warn' : 'bad', [parcial ? 'a Nio precisa cadastrar o endereço' : '', ruaP ? `consultou ${ruaP}` : '', quando].filter(Boolean).join(' · '))}
-      ${P(2, 'DFV', dRot, dCls, ver === 'viavel' ? ruaD : ver === 'elegivel' && r ? `${r.total_fachadas_no_cep} viáveis no CEP` : '')}
-      ${P(3, 'Mancha Nio', mRot, mCls, mDet)}
-      ${P(4, 'Crédito', cRot, cCls, '')}</ol>`;
+    // 05/12 noite (Ricardo: "olha quanta informação… tive que rolar a tela 2x" → "Bem melhor. Os textos explicativos… dentro (i)"):
+    // uma resposta só no topo (a regra única), as 4 fontes em linhas curtas (elas mesmas são o "por quê"), mapa e coordenada lado a
+    // lado só quando a ação pede, e o resto recolhido em Detalhes. O "Por quê" numerado, as notas e o diagnóstico vão para o ⓘ.
+    const P = (k, rot, cls, det) => `<li><span class="fc-vf2-k">${k}</span><span class="fc-pill ${cls}">${esc(rot)}</span><small title="${esc(det || '')}">${esc(det || '')}</small></li>`;
+    const mDet2 = [mDet, mc && mc.precisao === 'provavel' && !['sem_ponto', 'sem_carga'].includes(mc.situacao) ? 'ponto provável (CEP)' : ''].filter(Boolean).join(' · ');
+    const passosV = `<ul class="fc-vf2-l">
+      ${P('Portal', parcial ? 'viabilidade parcial' : '✕ sem viabilidade', parcial ? 'warn' : 'bad', [parcial ? 'a Nio precisa cadastrar o endereço' : '', ruaP ? `consultou ${ruaP}` : '', quando].filter(Boolean).join(' · '))}
+      ${P('DFV', dRot, dCls, ver === 'viavel' ? ruaD : ver === 'elegivel' && r ? `${r.total_fachadas_no_cep} viáveis no CEP` : '')}
+      ${P('Mancha', mRot, mCls, mDet2)}
+      ${P('Crédito', cRot, cCls, '')}</ul>`;
     const mapa = mm ? NG.manchaMapa(mm, e.uf) : '';
     const diag = `Portal: ✕ sem viabilidade · DFV: ${ver === 'viavel' ? '✓ fachada viável' : ver === 'elegivel' ? '✓ viáveis a 200 m' : ver === 'sem' ? 'nenhuma a 200 m' : ver === undefined ? 'consultando' : 'não respondeu'}`
       + `${usaMancha ? ` · Mancha: ${mc ? `${NG.manchaRotulo(mc)[0]}${manchaCel(mc)}` : 'consultando'}` : ''} → ${rg.rot}`;
-    const esq = `<div class="fc-vf-esq">${passosV}${mapa}</div>`;
-    if (ver === undefined && !parcial) return { ver, html: `<div class="fc-vf">${esq}</div>` };
+    if (ver === undefined && !parcial) return { ver, html: `<div class="fc-vf2">${passosV}</div>` };
     const le = liberacaoEspera();
     const url = dz.motivoForms && lkForms.lib ? NG.formsNioUrl(lkForms.lib, dz.motivoForms, { end: e, portal: s, dfv: r, email: lkForms.email, mancha: mc }) : null;
     const cob = e.cep ? `cobertura.html?${new URLSearchParams({ cep: e.cep, numero: e.numero || '', complemento: e.complemento || '' })}` : 'cobertura.html';
     const aAcomp = dz.motivoForms && lkForms.acomp ? `<a class="btn btn-sm" href="${esc(NG.urlRespostaNio(lkForms.acomp, e.cep, e.numero))}" target="_blank" rel="noopener noreferrer" title="Onde a Nio responde o pedido de liberação (login do PDV)">Acompanhar a resposta da Nio ↗</a>` : '';
     const aCob = `<a class="btn btn-sm" href="${esc(cob)}" target="_blank" rel="noopener" title="Mesma consulta na tela Cobertura: mapa dos 200 m, fachadas do CEP e a mancha">Consultar outro endereço ↗</a>`;
-    const B = (acao, txt, acc) => `<button type="button" class="btn btn-sm${acc ? ' btn-acc' : ''}" data-f="lib-acao" data-acao="${acao}">${esc(txt)}</button>`;
+    const B = (acao, txt, acc, dicaT) => `<button type="button" class="btn btn-sm${acc ? ' btn-acc' : ''}" data-f="lib-acao" data-acao="${acao}"${dicaT ? ` title="${esc(dicaT)}"` : ''}>${esc(txt)}</button>${dicaT ? NG.dicaTxt(dicaT) : ''}`;
     let cartao;
     let botoes;
+    let meio = '';
     if (le) {   // o estado: aguardando a Nio
-      cartao = `<div class="fc-sv-espera"><b>⏳ ${esc(le.semi ? SEMI_ROT : FORM_ROT)}</b> — ${le.semi ? 'pendência aberta' : 'pedido enviado'} ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Enquanto isso o lead fica na Live 2.0 para você conferir a resposta da Nio; a Mari não cobra o cliente.</div>
-        <span class="nota-campo">A Nio recusou? Saída › Fachada não atendida.</span>`;
+      cartao = `<div class="fc-vf2-res warn"><b>⏳ ${esc(le.semi ? SEMI_ROT : FORM_ROT)}</b>${NG.dicaTxt('Enquanto a Nio não responde, o lead fica na Live 2.0 para você conferir a resposta; a Mari não cobra o cliente. A Nio recusou? Saída › Fachada não atendida.')}
+        <div>${le.semi ? 'Pendência aberta' : 'Pedido enviado'} ${esc(NG.fmtData(le.desde))} · prazo ${esc(NG.fmtData(le.ate))}</div></div>`;
       botoes = `${aAcomp}${B('liberou', 'A Nio liberou → consultar o portal', true)}${B('mais', 'Ainda não respondeu: +2 dias')}`;
     } else {
-      const trilha = rg.trilha.map((t) => `<li>${esc(t)}</li>`).join('');
-      cartao = `<div class="fc-sv-o ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(rg.resp ? `${rg.resp} · ` : '')}${esc(dz.rot)}</b>${mc ? NG.manchaSelo(mc) : ''}
-          <div class="fc-vf-of">O que fazer</div><div>${rg.txt}</div>${dz.motivoForms ? '<div class="nota-campo">Mandou o formulário? Toque em "Enviei o pedido à Nio": o lead espera a resposta (2 dias) e aparece na Live 2.0.</div>' : ''}
-          ${trilha ? `<div class="fc-vf-of">Por quê</div><ol class="fc-trilha">${trilha}</ol>` : ''}</div>
-        ${dz.motivoForms || rg.coord ? NG.coordBloco({ end: e, portal: s, dfv: r }) : ''}`;
-      botoes = `${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', 'Enviei o pedido à Nio') : ''}${dz.chave === 'mancha_semi' ? B('semi', 'Abrir pendência', true) : ''}${aAcomp}${aCob}`;
+      const porque = rg.trilha.map((t, i) => `${i + 1}. ${t}`).join('  ');
+      cartao = `<div class="fc-vf2-res ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(dz.rot)}</b>${porque ? NG.dicaTxt(`Por quê: ${porque}`) : ''}<div>${rg.txt}</div></div>`;
+      const coord = dz.motivoForms || rg.coord ? NG.coordBloco({ end: e, portal: s, dfv: r }) : '';
+      meio = mapa || coord ? `<div class="fc-vf2-mc${mapa && coord ? '' : ' so1'}">${mapa}${coord}</div>` : '';
+      botoes = `${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', 'Enviei o pedido à Nio', false, 'Mandou o formulário? Toque aqui: o lead espera a resposta da Nio (2 dias) e aparece na Live 2.0 para conferir. Sem isso, o "Viável" à mão não grava depois.') : ''}${dz.chave === 'mancha_semi' ? B('semi', 'Abrir pendência', true) : ''}${aAcomp}`;
     }
-    // mais dados (recolhido): DFV e a célula da mancha
+    // detalhes (recolhido): DFV, a célula da mancha e outro endereço; o diagnóstico só no botão Copiar
     const L = dfvLeitura();
     const cel = mc && (mc.celula || mc.proxima);
     const linhasMais = [
@@ -3711,10 +3714,9 @@ Registrar?`)) return;
       mc && mc.lat != null ? ['Ponto', `${Number(mc.lat).toFixed(6)}, ${Number(mc.lon).toFixed(6)} · ${mc.precisao === 'confirmada' ? 'confirmado' : 'provável'} (${{ atendente: 'coordenada colada', dfv: 'fachada do DFV', rua: 'vizinha no DFV', cep: 'CEP', tela: 'CEP', resgate: 'CEP' }[mc.origem] || mc.origem})`] : null,
       cel && cel.importado_em ? ['Mancha carregada', NG.fmtData(cel.importado_em)] : null,
     ].filter(Boolean);
-    const mais = linhasMais.length ? `<details class="fc-vf-mais"><summary>Mais dados do DFV e da célula</summary>${linhasMais.map(([k, v]) => `<div class="fc-vf-ml"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</details>` : '';
-    const pe = `<div class="fc-vf-diag"><span class="fc-vf-dk">Diagnóstico</span><span class="fc-vf-dt">${esc(diag)}</span><button type="button" class="btn btn-sm" data-f="vf-diag" data-txt="${esc(diag)}">Copiar</button></div>
-      <div class="fc-op-bts">${botoes}</div>`;
-    return { ver, html: `<div class="fc-vf">${esq}<div class="fc-vf-dir">${cartao}</div></div>${mais}${pe}` };
+    const pe = `<div class="fc-vf2-pe"><details class="fc-vf-mais"><summary>Detalhes${linhasMais.length ? ' (DFV, célula, outro endereço)' : ' (outro endereço)'}</summary>${linhasMais.map(([k, v]) => `<div class="fc-vf-ml"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}<div class="fc-op-bts">${aCob}</div></details>
+      <button type="button" class="btn btn-sm" data-f="vf-diag" data-txt="${esc(diag)}" title="${esc(diag)}">Copiar diagnóstico</button></div>`;
+    return { ver, html: `<div class="fc-vf2">${cartao}${passosV}${meio}${botoes ? `<div class="fc-op-bts">${botoes}</div>` : ''}${pe}</div>` };
   }
   const manchaCel = (mc) => (NG.manchaCelula(mc) && ['livre', 'semi', 'bloqueada'].includes(mc.situacao) ? ` (${NG.manchaCelula(mc)})` : '');
   // "Sem viabilidade" já gravado (pela Mari, pela extensão ou à mão), sem consulta nova nesta ficha: o mesmo cruzamento com o DFV.
@@ -3770,7 +3772,7 @@ Registrar?`)) return;
         ? `<div class="fc-op-bts"><button type="button" class="btn btn-sm btn-acc" data-f="fc2-ed" data-g="${grupoFalta}">Preencher na ficha</button></div>` : ''}`;
     } else {
       corpo = `${tipo === 'cred' ? '<label class="fc-chk"><input type="checkbox" data-fc-autoriza> O titular autorizou a consulta do CPF</label>' : ''}
-        <div class="fc-op-bts"><button type="button" class="btn btn-sm${tipo === 'viab' ? ' btn-acc' : ''}" data-f="fc-op" data-t="${tipo}">${IC.play}${tipo === 'viab' ? 'Consultar agora' : 'Rodar operador'}</button>${tipo === 'viab' ? '<small class="apagado">o robô lê o portal da Nio (20–40 s, sem clicar em nada que grave lá) e grava aqui o que leu (sem viabilidade e aprovado com aviso de recompra ficam com você)</small>' : ''}</div>`;
+        <div class="fc-op-bts"><button type="button" class="btn btn-sm${tipo === 'viab' ? ' btn-acc' : ''}" data-f="fc-op" data-t="${tipo}">${IC.play}${tipo === 'viab' ? 'Consultar agora' : 'Rodar operador'}</button>${tipo === 'viab' ? NG.dicaTxt('O robô lê o portal da Nio (20–40 s, sem clicar em nada que grave lá) e grava aqui o que leu (sem viabilidade e aprovado com aviso de recompra ficam com você).') : ''}</div>`;
     }
     return `<div class="fc-op" data-fc-op="${tipo}"><span class="fc-src op">${esc(nome)}</span>${corpo}</div>`;
   }
@@ -3990,18 +3992,24 @@ Registrar?`)) return;
               : dec === 'mancha_semi' ? 'O portal disse não e o endereço cai numa célula semi bloqueada da mancha da Nio: abra a pendência para conferir com a Nio (não descarte).'
             : dec === 'unidade_fora_lista' ? 'Confirme a unidade (apto, bloco, casa A/B) com o cliente e consulte de novo. Se ela não existe no portal, peça o cadastro da unidade pelo formulário e registre abaixo (Enviei à Nio).'
               : !dec ? 'Ainda não consultado no portal.' : 'Consulte de novo no portal.';
-      corpo = `<div class="fc2-v-res"><span class="fc-pill ${cls}">${esc(rot)}</span>${c.nio_viab_velocidade && dec === 'viavel' ? `<b>até ${esc(c.nio_viab_velocidade)}</b>` : ''}${quando ? `<small class="apagado">${esc(NG.fmtDataHora(quando))}</small>` : ''}</div>
+      const svH = svC ? semViabGravada(true, rc ? { endereco: { resolvido: rc.portal } } : {}) : '';
+      if (svC && (svH || (fc.op.viab && fc.op.viab.estado === 'pronto'))) {   // 05/12 noite: gaveta enxuta, uma coluna
+        corpo = `<div class="fc-vf2-raiz">${rc ? `<div class="fc2-v-fazer warn">${fazer}</div>` : ''}${svH}${opPainel('viab')}${regMaoConv('viab')}</div>`;
+      } else corpo = `<div class="fc2-v-res"><span class="fc-pill ${cls}">${esc(rot)}</span>${c.nio_viab_velocidade && dec === 'viavel' ? `<b>até ${esc(c.nio_viab_velocidade)}</b>` : ''}${quando ? `<small class="apagado">${esc(NG.fmtDataHora(quando))}</small>` : ''}</div>
         <div class="fc2-v-end" title="${esc(endTxt)}">${esc(endTxt || '—')}</div>
         <div class="fc2-v-fazer ${rc || (dec && dec !== 'viavel') ? 'warn' : ''}">${fazer}</div>
-        ${svC ? semViabGravada(true, rc ? { endereco: { resolvido: rc.portal } } : {}) : ''}
+        ${svH}
         ${!svC && dec !== 'viavel' && (dec || r || liberacaoEspera()) ? pedidoNioBloco(dec === 'unidade_fora_lista' || r === 'complemento_fora_lista' ? 'unidade' : '') : ''}
         ${opPainel('viab')}${dec === 'viavel' ? corrigirViabConv() : regMaoConv('viab')}${dfvBloco()}`;
     } else if (p.k === 'viab') {
       const r = conv ? d.conv.nio_viab_resultado : v.nio_viab_resultado;
-      corpo = `${linhaDet('Resultado', r ? esc(NG.VIAB_NIO[r] || r) : 'não consultado')}
+      const svV = !conv ? semViabGravada(!fimV && r === 'sem_viabilidade' && !NG.portalViavel(v), {}) : '';
+      if (svV || (!conv && !fimV && fc.op.viab && fc.op.viab.estado === 'pronto' && (fc.op.viab.s || {}).resultado === 'sem_viabilidade')) {   // 05/12 noite: gaveta enxuta
+        corpo = `<div class="fc-vf2-raiz">${svV}${opPainel('viab')}${!fimV && ehBO() ? `<div class="fc-op-bts"><a class="btn btn-sm" href="${NG.PORTAL_PAP_NOVO_PEDIDO}" target="_blank" rel="noopener" data-f="consultar-portal">Abrir o portal ↗</a><button type="button" class="btn btn-sm" data-f="viab-form">Registrar resultado à mão</button></div>` : ''}</div>`;
+      } else corpo = `${linhaDet('Resultado', r ? esc(NG.VIAB_NIO[r] || r) : 'não consultado')}
         ${!conv && r ? linhaDet('Quando', `${esc(v.nio_viab_em ? NG.fmtDataHora(v.nio_viab_em) : '—')} · ${NG.portalViavel(v) ? '<span class="ok-txt">válida (não vence)</span>' : 'portal ≠ viável não nega a venda'}`) : ''}
         ${!conv && v.nio_viab_velocidade ? linhaDet('Velocidade', esc(v.nio_viab_velocidade)) : ''}
-        ${!conv ? semViabGravada(!fimV && r === 'sem_viabilidade' && !NG.portalViavel(v), {}) : ''}
+        ${svV}
         ${!conv && !fimV && !NG.portalViavel(v) && r !== 'sem_viabilidade' ? pedidoNioBloco(r === 'complemento_fora_lista' || r === 'nao_encontrado' ? 'unidade' : '') : ''}
         ${!conv ? dfvBloco() : ''}
         ${fonte(conv ? 'Mari / portal' : v.nio_viab_origem === 'manual' ? 'registrada à mão (portal PAP)' : v.nio_viab_origem ? `portal PAP · ${v.nio_viab_origem}` : 'portal PAP')}
@@ -5162,7 +5170,7 @@ Registrar?`)) return;
         detAberto = `<div class="fc2-jl-ab s-${st}"><div class="fc2-jl-abh"><button type="button" class="fc2-jl-volta" data-f="fc2-et" data-k="${k}" data-on="1" title="Voltar para as etapas">${IC.voltar}Jornada</button>
           <span class="fc2-et-ic">${icone(st)}</span><b>${esc(nome)}</b><small title="${esc(subT)}">${esc(subT)}</small><span class="fc-sp"></span>
           <button type="button" class="fc-x" data-f="fc2-et" data-k="${k}" data-on="1" aria-label="Fechar a etapa">${IC.x}</button></div>
-          <div class="fc2-det">${det ? organizarDet(det) : `<span class="apagado">${esc(subT)}</span>`}</div></div>`;
+          <div class="fc2-det">${det ? (det.includes('fc-vf2-raiz') ? det : organizarDet(det)) : `<span class="apagado">${esc(subT)}</span>`}</div></div>`;
       }
       return `<div class="fc2-et s-${st}${on ? ' on' : ''}"><button type="button" class="fc2-et-b" data-f="fc2-et" data-k="${k}" data-on="${on ? 1 : 0}" aria-expanded="${on}">
         <span class="fc2-et-ic">${icone(st)}</span><span class="fc2-et-t"><b>${esc(nome)}</b><small title="${esc(subT)}">${esc(subT)}</small>${info.map((x) => `<em>${esc(x)}</em>`).join('')}</span><span class="fc2-et-sx">${IC.baixo}</span></button></div>`;

@@ -3900,6 +3900,25 @@ button.fc-id:hover { color: inherit; }
 .fc-vf-diag { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; padding: 8px 10px; border: 1px dashed #2A323D; border-radius: 8px; font-size: 12.5px; color: #E9EDF3; }
 .fc-vf-dk { font-size: 11px; font-weight: 700; color: #8D97A3; text-transform: uppercase; letter-spacing: .06em; }
 .fc-vf-dt { flex: 1 1 260px; min-width: 0; }
+/* 05/12 noite: gaveta Viabilidade enxuta — resposta no topo, 4 linhas, mapa e coordenada lado a lado, detalhes recolhidos */
+.fc-vf2 { display: flex; flex-direction: column; gap: 10px; margin: 6px 0; min-width: 0; }
+.fc-vf2-raiz { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fc-vf2-res { padding: 10px 12px; border-radius: 8px; border: 1px solid #5C4A1E; background: rgba(240, 180, 60, .08); font-size: 13px; line-height: 1.45; color: #E9EDF3; }
+.fc-vf2-res.bad { border-color: #5A2B2B; background: rgba(244, 112, 103, .08); }
+.fc-vf2-res > b { font-size: 14.5px; color: #F2CC6B; }
+.fc-vf2-res.bad > b { color: #FF8A8A; }
+.fc-vf2-res > div { margin-top: 3px; }
+.fc-vf2-l { list-style: none; margin: 0; padding: 0; border-top: 1px solid #1A2028; }
+.fc-vf2-l li { display: grid; grid-template-columns: 70px auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 2px; border-bottom: 1px solid #1A2028; font-size: 13px; }
+.fc-vf2-k { color: #8D97A3; font-size: 12.5px; }
+.fc-vf2-l .fc-pill { white-space: nowrap; }
+.fc-vf2-l small { font-size: 12px; color: #8D97A3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fc-vf2-mc { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.fc-vf2-mc > * { flex: 1 1 280px; min-width: 0; }
+.fc-vf2-mc > .ng-coord, .fc-vf2-mc > .ng-mapa { margin: 0; }
+.fc-vf2-pe { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.fc-vf2-pe > details { flex: 1 1 260px; margin: 0; }
+.fc-vf2-raiz > .fc-op { margin: 0; }
 .ng-mapa { border: 1px solid #1D232B; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
 .ng-mapa-t { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: #8D97A3; text-transform: uppercase; letter-spacing: .06em; }
 .ng-mapa-t a { text-transform: none; letter-spacing: 0; font-size: 12px; color: #8FB8F0; }
