@@ -3877,6 +3877,8 @@ button.fc-id:hover { color: inherit; }
 .fc-vf { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0; align-items: flex-start; }
 .fc-vf-esq, .fc-vf-dir { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .fc-vf-passos li > :nth-child(3) { white-space: nowrap; }
+.fc-pnio { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.fc-pnio .sel { max-width: 260px; }
 .fc-vf-dir > .fc-sv-o, .fc-vf-dir > .fc-sv-espera, .fc-vf-dir > .ng-coord { margin: 0; }
 .fc-vf-passos { list-style: none; margin: 0; padding: 0; border: 1px solid #1D232B; border-radius: 8px; overflow: hidden; }
 .fc-vf-passos li { display: grid; grid-template-columns: 22px 78px auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 7px 10px; }

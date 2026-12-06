@@ -3537,19 +3537,30 @@ Registrar?`)) return;
   // aparece na Live 2.0 para conferir a resposta da Nio. O motivo antigo ("liberação da Nio") continua reconhecido.
   const FORM_ROT = 'Aguardando retorno do form (CEP e número)';
   const LIB_MOTIVO = FORM_ROT;
+  // 05/12 (Ricardo: "em casos de que foi enviado para Nio o cadastro, uma forma de registrar isso"): o tipo do formulário enviado
+  // vai no motivo da espera (conversa) ou na descrição da pendência (venda) — os mesmos registros que a Live 2.0 já mostra (0464).
+  const FORM_TIPOS = { lib200: 'Liberação da fachada (200 m)', mancha: 'Liberação (dentro da mancha)', unidade: 'Cadastro da unidade', endereco: 'Cadastro do endereço' };
+  const tipoDoTexto = (t) => { const x = String(t || ''); return Object.values(FORM_TIPOS).find((n) => x.toLowerCase().includes(n.toLowerCase())) || ''; };
   function liberacaoEspera() {
     if (!d) return null;
     if (d.soConversa) {
       const c = d.conv || {};
-      return c.espera_ate && /liberação da Nio|retorno do form|semi bloqueada/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em, semi: /semi bloqueada/i.test(c.espera_motivo || '') } : null;
+      return c.espera_ate && /liberação da Nio|retorno do form|semi bloqueada/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em, semi: /semi bloqueada/i.test(c.espera_motivo || ''), tipo: tipoDoTexto(c.espera_motivo) } : null;
     }
     const p = d.pendAberta;
-    return p && p.motivo === 'viabilidade_confirmar' ? { ate: p.revisar_em, desde: p.aberta_em, id: p.id, semi: /semi bloqueada/i.test(p.descricao || '') } : null;
+    return p && p.motivo === 'viabilidade_confirmar' ? { ate: p.revisar_em, desde: p.aberta_em, id: p.id, semi: /semi bloqueada/i.test(p.descricao || ''), tipo: tipoDoTexto(p.descricao) } : null;
   }
-  async function liberacaoAcao(acao) {
+  async function liberacaoAcao(acao, tipo) {
     if (!d || !ehBO()) return;
     const ate = NG.somaDias(NG.diaSP(), 2);
     const le = liberacaoEspera();
+    const nomeT = FORM_TIPOS[tipo] || '';
+    if (acao === 'pedido' && nomeT) {   // 05/12: o registro com o tipo (bloco "Pedido à Nio" da Ficha)
+      if (d.soConversa) { await rodarEsperaConversa(ate, `Aguardando retorno do form (${nomeT.toLowerCase()})`); return; }
+      await rpcPendencia('pendencia_abrir', { p_venda: d.v.id, p_motivo: 'viabilidade_confirmar', p_descricao: `Formulário enviado à Nio: ${nomeT}`, p_revisar_em: ate },
+        `Aguardando a Nio (${nomeT.toLowerCase()}) · revisão em ${NG.diaCurto(ate)}`);
+      return;
+    }
     if (acao === 'semi') {   // 0492 (P169): célula semi bloqueada → pendência "conferir com a Nio", revisar em 2 dias (sem descarte)
       if (d.soConversa) { await rodarEsperaConversa(ate, SEMI_ROT); return; }
       await rpcPendencia('pendencia_abrir', { p_venda: d.v.id, p_motivo: 'viabilidade_confirmar', p_descricao: 'Célula semi bloqueada da mancha da Nio: conferir com a Nio', p_revisar_em: ate },
@@ -3567,8 +3578,23 @@ Registrar?`)) return;
     } else if (acao === 'mais' && le) {
       await rpcPendencia('pendencia_adiar', { p_id: le.id, p_novo_revisar_em: ate, p_nota: 'Nio ainda não respondeu a liberação' }, `Revisão em ${NG.diaCurto(ate)}`);
     } else if (acao === 'liberou' && le) {
-      if (await rpcPendencia('pendencia_encerrar', { p_id: le.id, p_resultado: 'destravou', p_nota: 'A Nio liberou a fachada' }, 'Pendência encerrada · consultando o portal')) rodarOp('viab');
+      if (await rpcPendencia('pendencia_encerrar', { p_id: le.id, p_resultado: 'destravou', p_nota: le.tipo ? `A Nio respondeu: ${le.tipo.toLowerCase()} feito` : 'A Nio liberou a fachada' }, 'Pendência encerrada · consultando o portal')) rodarOp('viab');
     }
+  }
+  // 05/12: o bloco "Pedido à Nio" — onde o portal não deu viável e o cartão "Sem viabilidade" não aparece (unidade fora da lista,
+  // portal em erro, venda vendida pelos 200 m…). Esperando: o que foi enviado, quando, prazo e a resposta. Senão: o tipo e "Enviei".
+  function pedidoNioBloco(sugestao) {
+    if (!d || !ehBO()) return '';
+    const le = liberacaoEspera();
+    if (le) {
+      return `<div class="fc-sv-espera"><b>⏳ Aguardando a Nio${le.tipo ? `: ${esc(le.tipo.toLowerCase())}` : le.semi ? `: ${esc(SEMI_ROT.toLowerCase())}` : ''}</b> — enviado ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Enquanto isso o lead aparece na Live 2.0 para conferir a resposta.</div>
+        <span class="nota-campo">A Nio recusou? Saída › Fachada não atendida.</span>
+        <div class="fc-op-bts"><button type="button" class="btn btn-sm btn-acc" data-f="lib-acao" data-acao="liberou">A Nio respondeu → consultar o portal</button><button type="button" class="btn btn-sm" data-f="lib-acao" data-acao="mais">Ainda não respondeu: +2 dias</button></div>`;
+    }
+    const sug = FORM_TIPOS[sugestao] ? sugestao : 'lib200';
+    return `<div class="fc-pnio"><span class="fc-vf-of">Pedido à Nio</span>
+      <div class="fc-op-bts"><select class="sel" data-pnio-tipo aria-label="Formulário enviado à Nio">${Object.entries(FORM_TIPOS).map(([k, n]) => `<option value="${k}"${k === sug ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <button type="button" class="btn btn-sm" data-f="lib-acao" data-acao="pedido" title="Grava que o formulário foi enviado à Nio: o lead espera 2 dias e aparece na Live 2.0 para conferir a resposta">Enviei à Nio</button></div></div>`;
   }
   const SV_DFV = { viavel: ['Fachada viável', 'ok'], elegivel: ['Fachadas viáveis no CEP (200 m)', 'warn'], sem: ['Nenhuma viável a 200 m', 'bad'] };
   // 04/12 (P169, 0492 — artefato "Ficha › Viabilidade"): no formato da Cobertura — passos numerados à esquerda (1 Portal · 2 DFV ·
@@ -3943,6 +3969,8 @@ Registrar?`)) return;
       const r = c.nio_viab_resultado;
       const dec = c.cobertura_decisao;
       const rc = c.rua_conferir_em && c.rua_conferir ? c.rua_conferir : null;
+      // o cartão "Sem viabilidade" (portal × DFV × mancha) só na família do "sem viabilidade"; o resto ganha o bloco "Pedido à Nio"
+      const svC = dec !== 'viavel' && (r === 'sem_viabilidade' || ['elegivel_200m', 'elegivel_mancha', 'mancha_semi', 'sem_cobertura'].includes(dec));
       const DEC = { viavel: ['Viável', 'ok'], elegivel_200m: ['Portal disse não', 'warn'], sem_cobertura: ['Sem cobertura', 'bad'],
         elegivel_mancha: ['Dentro da mancha da Nio', 'warn'], mancha_semi: ['Célula semi bloqueada', 'warn'],
         unidade_fora_lista: ['Unidade fora da lista do portal', 'warn'], indefinida: ['O portal não decidiu', 'warn'] };
@@ -3954,19 +3982,21 @@ Registrar?`)) return;
           : dec === 'elegivel_200m' ? 'O portal disse não, mas o mapa da Nio tem casa viável perto. Consulte de novo; se manter, peça a liberação (até 200 m).'
             : dec === 'elegivel_mancha' ? 'O portal disse não e o DFV não tem casa viável a 200 m, mas o endereço está dentro da mancha da Nio: peça a liberação (formulário, motivo "dentro da mancha").'
               : dec === 'mancha_semi' ? 'O portal disse não e o endereço cai numa célula semi bloqueada da mancha da Nio: abra a pendência para conferir com a Nio (não descarte).'
-            : dec === 'unidade_fora_lista' ? 'Confirme a unidade (apto, bloco, casa A/B) com o cliente e consulte de novo.'
+            : dec === 'unidade_fora_lista' ? 'Confirme a unidade (apto, bloco, casa A/B) com o cliente e consulte de novo. Se ela não existe no portal, peça o cadastro da unidade pelo formulário e registre abaixo (Enviei à Nio).'
               : !dec ? 'Ainda não consultado no portal.' : 'Consulte de novo no portal.';
       corpo = `<div class="fc2-v-res"><span class="fc-pill ${cls}">${esc(rot)}</span>${c.nio_viab_velocidade && dec === 'viavel' ? `<b>até ${esc(c.nio_viab_velocidade)}</b>` : ''}${quando ? `<small class="apagado">${esc(NG.fmtDataHora(quando))}</small>` : ''}</div>
         <div class="fc2-v-end" title="${esc(endTxt)}">${esc(endTxt || '—')}</div>
         <div class="fc2-v-fazer ${rc || (dec && dec !== 'viavel') ? 'warn' : ''}">${fazer}</div>
-        ${semViabGravada(!!liberacaoEspera() || (dec !== 'viavel' && (r === 'sem_viabilidade' || ['elegivel_200m', 'elegivel_mancha', 'mancha_semi', 'sem_cobertura'].includes(dec))), rc ? { endereco: { resolvido: rc.portal } } : {})}
+        ${svC ? semViabGravada(true, rc ? { endereco: { resolvido: rc.portal } } : {}) : ''}
+        ${!svC && dec !== 'viavel' && (dec || r || liberacaoEspera()) ? pedidoNioBloco(dec === 'unidade_fora_lista' || r === 'complemento_fora_lista' ? 'unidade' : '') : ''}
         ${opPainel('viab')}${dec === 'viavel' ? corrigirViabConv() : regMaoConv('viab')}${dfvBloco()}`;
     } else if (p.k === 'viab') {
       const r = conv ? d.conv.nio_viab_resultado : v.nio_viab_resultado;
       corpo = `${linhaDet('Resultado', r ? esc(NG.VIAB_NIO[r] || r) : 'não consultado')}
         ${!conv && r ? linhaDet('Quando', `${esc(v.nio_viab_em ? NG.fmtDataHora(v.nio_viab_em) : '—')} · ${NG.portalViavel(v) ? '<span class="ok-txt">válida (não vence)</span>' : 'portal ≠ viável não nega a venda'}`) : ''}
         ${!conv && v.nio_viab_velocidade ? linhaDet('Velocidade', esc(v.nio_viab_velocidade)) : ''}
-        ${!conv ? semViabGravada(!fimV && (!!liberacaoEspera() || (r === 'sem_viabilidade' && !NG.portalViavel(v))), {}) : ''}
+        ${!conv ? semViabGravada(!fimV && r === 'sem_viabilidade' && !NG.portalViavel(v), {}) : ''}
+        ${!conv && !fimV && !NG.portalViavel(v) && r !== 'sem_viabilidade' ? pedidoNioBloco(r === 'complemento_fora_lista' || r === 'nao_encontrado' ? 'unidade' : '') : ''}
         ${!conv ? dfvBloco() : ''}
         ${fonte(conv ? 'Mari / portal' : v.nio_viab_origem === 'manual' ? 'registrada à mão (portal PAP)' : v.nio_viab_origem ? `portal PAP · ${v.nio_viab_origem}` : 'portal PAP')}
         ${fimV ? '' : opPainel('viab')}
@@ -5518,7 +5548,7 @@ Registrar?`)) return;
     if (a === 'fc-op') { rodarOp(b.dataset.t); return; }
     if (a === 'ligar-conv') { b.disabled = true; ligarConversa(b.dataset.conv).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
     if (a === 'vf-diag') { copiar(b.dataset.txt || '', 'Diagnóstico copiado.'); return; }
-    if (a === 'lib-acao') { b.disabled = true; liberacaoAcao(b.dataset.acao).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
+    if (a === 'lib-acao') { b.disabled = true; const sel = b.closest('.fc-pnio') && b.closest('.fc-pnio').querySelector('[data-pnio-tipo]'); liberacaoAcao(b.dataset.acao, sel ? sel.value : undefined).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
     if (a === 'fc-os-ler') { abrirOsModal(); return; }
     if (a === 'fc-op-reg') {
       const r = b.dataset.r;
