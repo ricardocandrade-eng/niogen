@@ -87,13 +87,18 @@
   .l2-selo { border-radius: 6px; padding: 6px 10px; font-size: 12.5px; background: var(--ok-bg); color: var(--ok-fg); }
   .l2-selo.bad { background: var(--bad-bg); color: var(--bad-fg); }
   .l2-selo.warn { background: var(--warn-bg); color: var(--warn-fg); }
-  .l2-linha { display: grid; grid-template-columns: 26px 118px minmax(0, 1.1fr) minmax(0, 1.6fr) 84px auto; gap: 4px 12px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--border); }
+  /* 06/12 (Ricardo: "Botões desalinhados, quebra textos às vezes, letra por letra"): a coluna dos botões era 'auto' e, com 6 botões,
+     espremia nome e texto até zero; cada linha calculava as suas colunas. Agora as colunas têm piso e teto iguais em toda linha e os botões quebram dentro da coluna. */
+  .l2-linha { display: grid; grid-template-columns: 26px 104px minmax(160px, 1fr) minmax(200px, 1.5fr) 84px minmax(210px, 300px); gap: 4px 12px; align-items: start; padding: 9px 12px; border-top: 1px solid var(--border); }
+  .l2-linha > * { min-width: 0; }
+  .l2-linha > .n, .l2-linha > span { padding-top: 3px; }
+  .l2-linha .l2-acoes > * { white-space: nowrap; }
   .l2-linha:first-child { border-top: 0; }
   .l2-linha .n { font-family: var(--dm); color: var(--muted); }
   .l2-linha small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   .l2-linha .oq { overflow-wrap: anywhere; }
   .l2-tabela { border: 1px solid var(--border); border-radius: 10px; }
-  @media (max-width: 1000px) { .l2-linha { grid-template-columns: 26px minmax(0, 1fr); } .l2-linha > :nth-child(n+3) { grid-column: 2; } }
+  @media (max-width: 1120px) { .l2-linha { grid-template-columns: 26px minmax(0, 1fr); } .l2-linha > :nth-child(n+3) { grid-column: 2; } }   /* 06/12: 1120 — abaixo disso as colunas mínimas não cabem ao lado do menu */
   .l2-rf { border: 1px solid var(--border); border-left: 3px solid var(--t-reforco); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .l2-rf-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
   .l2-rf textarea { width: 100%; min-height: 78px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 10px; resize: vertical; }
