@@ -54,6 +54,26 @@
     if (presas.length >= 2) return { tipo: 'preso', n: presas.length, desde: presas[0].criado_em };
     return null;
   }
+  // 05/12 (Ricardo, caso L-957: "faz o NIOGEN avisar quando a mensagem falhar" → "Celular + faixa"): já na 1ª recusa do WhatsApp,
+  // faixa vermelha acima da caixa de escrever. Conta as nossas recusadas depois da última fala do cliente e da última entregue/lida
+  // (a mesma regra da _msg_falhou_ativas da 0503, que manda o push). Só leitura, sem consulta nova.
+  function falhaDe(msgs) {
+    const l = [...(msgs || [])].sort((a, b) => new Date(a.criado_em) - new Date(b.criado_em));
+    const falhas = [];
+    for (let i = l.length - 1; i >= 0; i--) {
+      const m = l[i];
+      if (m.direcao !== 'out' || m.status === 'entregue' || m.status === 'lida') break;
+      if (m.status === 'falhou') falhas.unshift(m);
+    }
+    return falhas.length ? { n: falhas.length, desde: falhas[0].criado_em } : null;
+  }
+  function faixaFalha(msgCw) {
+    const f = falhaDe(msgCw ? [...msgCw.values()] : []);
+    if (!f) return '';
+    const h = NG.fmtHora(f.desde);
+    const oque = f.n === 1 ? `a mensagem das ${h}` : `as ${f.n} últimas mensagens, desde as ${h}`;
+    return `<b>⚠ O WhatsApp não entregou ${esc(oque)}.</b> <span>Costuma ser bloqueio, número fora do WhatsApp ou aplicativo antigo. Ligue para o cliente antes de mandar outra.</span>`;
+  }
   function seloBloqueio(msgCw) {
     // Live incluída: Ricardo, 24/11 ("Sim, na Live").
     const b = bloqueioDe(msgCw ? [...msgCw.values()] : []);
@@ -279,6 +299,7 @@
         <div class="cvp-sug" data-sug hidden aria-live="polite"></div>
         <div class="cvp-cita" data-cita hidden></div>
         <div class="cvp-anexo" data-anexo hidden></div>
+        <div class="cvp-falha" data-falha role="alert" hidden></div>
         <div class="cvp-caixa vazia"><span class="cvp-quem-ico" data-quem hidden></span><button type="button" class="cvp-clip" data-cv="clip" aria-label="Anexar foto ou documento" aria-expanded="false" title="Anexar foto ou documento">📎</button><div class="cvp-clip-menu" data-clipmenu hidden><button type="button" data-cv="clip-foto">📷 Foto</button><button type="button" data-cv="clip-doc">📄 Documento</button></div><input type="file" data-arq="imagem" accept="image/jpeg,image/png,image/webp" hidden><input type="file" data-arq="arquivo" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,application/pdf" hidden><button type="button" class="cvp-emo-bt" data-cv="emoji" aria-label="Emojis" aria-expanded="false" title="Emojis">😊</button><div class="cvp-emo" data-emo hidden></div><textarea data-cv-txt rows="1" placeholder="Digite uma mensagem" aria-label="Mensagem"></textarea>
           <button type="button" class="cvp-mic" data-cv="mic" aria-label="Gravar áudio" title="Gravar áudio">🎤</button><button type="button" class="btn btn-acc cvp-enviar" data-cv="enviar" aria-label="Enviar">Enviar</button></div>
       </div>
@@ -287,6 +308,7 @@
     const cab = $('[data-cab]'), etqEl = $('[data-etq]'), msgs = $('[data-msgs]'), novas = $('[data-cv="descer"]');
     const vendaEl = $('[data-venda]');
     const mariEl = $('[data-mari]');
+    const falhaEl = $('[data-falha]');
     if (o.cheia) el.classList.add('cheia');
     if (o.movel) el.classList.add('movel');
     const unico = !!o.cabUnico && !o.movel;   // 22/11: cabeçalho único (só a tela Conversas liga)
@@ -805,6 +827,8 @@
     msgs.addEventListener('touchend', () => setTimeout(selAbrir, 300));
     document.addEventListener('mousedown', (ev) => { if (!selMenu.hidden && !selMenu.contains(ev.target)) selMenu.hidden = true; });
     function desenharMsgs() {
+      const fx = faixaFalha(st.msgCw);
+      if (falhaEl.dataset.sig !== fx) { falhaEl.dataset.sig = fx; falhaEl.innerHTML = fx; falhaEl.hidden = !fx; }
       const its = itensMsgs();
       let dia = '';
       let html = its.map((x) => {
