@@ -3646,12 +3646,17 @@ Registrar?`)) return;
     const ruaP = String((s.endereco && s.endereco.resolvido) || '').split(',')[0].trim();
     const ruaD = r && r.fachada ? `${r.fachada.logradouro || ''}${r.fachada.numero ? `, ${r.fachada.numero}` : ''}` : '';
     const parcial = !!s.cadastro_endereco;
-    // a mancha entra quando o DFV não resgatou (nada a 200 m, ou o DFV não respondeu)
-    const usaMancha = ver !== undefined && !['viavel', 'elegivel'].includes(ver) && !parcial;
+    // a mancha entra sempre que o DFV não tem a fachada (05/12, regra única: também nos 200 m — elegível + mancha bloqueada
+    // confirmada = conferir antes de pedir)
+    const usaMancha = ver !== undefined && ver !== 'viavel' && !parcial;
     if (usaMancha) carregarManchaFicha();
     const mm = usaMancha && fc.mancha && fc.mancha.estado === 'pronto' ? fc.mancha : null;
     const mc = mm ? mm.m : null;
-    const dz = NG.semViabDecisao(ver, { ruaPortal: ruaP, ruaDfv: ruaD, cadastro: parcial, mancha: mc });
+    // 05/12: a REGRA ÚNICA (NG.regraCobertura, a mesma da Cobertura) decide; o cartão mostra a resposta e o caminho
+    const rg = NG.regraCobertura({ numCliente: endForms().numero, numConsultado: endForms().numero,
+      portal: { estado: 'pronto', resultado: 'sem_viabilidade', cadastro: parcial, rua: ruaP }, dfv: ver,
+      mancha: mc, manchaEstado: usaMancha && fc.mancha ? fc.mancha.estado : null });
+    const dz = { chave: rg.chave, cor: rg.cor === 'bad' ? 'bad' : 'warn', rot: rg.rot, motivoForms: rg.motivoForms === 'cadastro' ? 'fachada' : rg.motivoForms };
     svUlt = dz.chave;
     const e = endForms();
     const quando = s.consultado_em ? NG.fmtHora(s.consultado_em) : (m && m.quando) || '';
@@ -3671,7 +3676,7 @@ Registrar?`)) return;
       ${P(4, 'Crédito', cRot, cCls, '')}</ol>`;
     const mapa = mm ? NG.manchaMapa(mm, e.uf) : '';
     const diag = `Portal: ✕ sem viabilidade · DFV: ${ver === 'viavel' ? '✓ fachada viável' : ver === 'elegivel' ? '✓ viáveis a 200 m' : ver === 'sem' ? 'nenhuma a 200 m' : ver === undefined ? 'consultando' : 'não respondeu'}`
-      + `${usaMancha ? ` · Mancha: ${mc ? `${NG.manchaRotulo(mc)[0]}${manchaCel(mc)}` : 'consultando'}` : ''} → ${dz.chave === 'elegivel_mancha' || dz.motivoForms ? 'Pedir liberação' : dz.chave === 'mancha_semi' ? 'Abrir pendência' : dz.chave === 'sem_cobertura' ? 'Saída (Fachada não atendida)' : 'Investigar'}`;
+      + `${usaMancha ? ` · Mancha: ${mc ? `${NG.manchaRotulo(mc)[0]}${manchaCel(mc)}` : 'consultando'}` : ''} → ${rg.rot}`;
     const esq = `<div class="fc-vf-esq">${passosV}${mapa}</div>`;
     if (ver === undefined && !parcial) return { ver, html: `<div class="fc-vf">${esq}</div>` };
     const le = liberacaoEspera();
@@ -3687,10 +3692,11 @@ Registrar?`)) return;
         <span class="nota-campo">A Nio recusou? Saída › Fachada não atendida.</span>`;
       botoes = `${aAcomp}${B('liberou', 'A Nio liberou → consultar o portal', true)}${B('mais', 'Ainda não respondeu: +2 dias')}`;
     } else {
-      const passos = (dz.passos || []).map((t) => `<li>${esc(t)}</li>`).join('');
-      cartao = `<div class="fc-sv-o ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(dz.rot)}</b>${dz.chave === 'elegivel_mancha' || dz.chave === 'mancha_semi' ? NG.manchaSelo(mc) : ''}
-          <div class="fc-vf-of">O que fazer</div><ol>${passos}</ol></div>
-        ${dz.motivoForms ? NG.coordBloco({ end: e, portal: s, dfv: r }) : ''}`;
+      const trilha = rg.trilha.map((t) => `<li>${esc(t)}</li>`).join('');
+      cartao = `<div class="fc-sv-o ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(rg.resp ? `${rg.resp} · ` : '')}${esc(dz.rot)}</b>${mc ? NG.manchaSelo(mc) : ''}
+          <div class="fc-vf-of">O que fazer</div><div>${rg.txt}</div>${dz.motivoForms ? '<div class="nota-campo">Mandou o formulário? Toque em "Enviei o pedido à Nio": o lead espera a resposta (2 dias) e aparece na Live 2.0.</div>' : ''}
+          ${trilha ? `<div class="fc-vf-of">Por quê</div><ol class="fc-trilha">${trilha}</ol>` : ''}</div>
+        ${dz.motivoForms || rg.coord ? NG.coordBloco({ end: e, portal: s, dfv: r }) : ''}`;
       botoes = `${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', 'Enviei o pedido à Nio') : ''}${dz.chave === 'mancha_semi' ? B('semi', 'Abrir pendência', true) : ''}${aAcomp}${aCob}`;
     }
     // mais dados (recolhido): DFV e a célula da mancha

@@ -1279,6 +1279,11 @@ class Consulta:
                 # 16/11: com a unidade emprestada só o "viável" vale; o "não" volta a ser a unidade fora da lista, como antes
                 resultado, extra = 'complemento_fora_lista', {'motivo': uac.get('motivo'), 'opcoes': uac.get('opcoes')}
                 self.out.pop('unidade_a_confirmar', None)
+                # 05/12 (Ricardo: "No retorno do portal dentro do Niogen deveria ter acusado sem viabilidade, não?" — caso
+                # 26385-360/60 "Fundos"): o "não" da fachada não se perde mais. O resultado segue complemento_fora_lista (a Mari e o
+                # banco não mudam), mas leva a unidade com que a fachada foi lida: a regra única (NG.regraCobertura) trata como
+                # sem viabilidade — cadastrar a unidade não resolve; o caminho é a regra dos 200 m / mancha.
+                self.out['fachada_sem_viab'] = uac.get('usada')
             if self.trava and resultado != 'erro':
                 resultado, extra = 'erro', {'motivo': f'trava acionada: {self.trava}', 'trava': True}
             self.ler_pedido_seguro()

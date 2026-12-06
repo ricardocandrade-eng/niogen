@@ -388,6 +388,9 @@ fieldset.dfv-bloco legend { padding: 0 6px; font-size: 13px; font-weight: 600; c
 .cob-res.cob-bad { background: var(--bad-bg); border-color: var(--bad-border); color: var(--bad-fg); }
 .cob-res.cob-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
 .cob-res-topo { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* 05/12: o caminho da regra única (Cobertura e Ficha) */
+.cob-trilha, .fc-trilha { margin: 6px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.5; opacity: .85; }
+.cob-trilha li, .fc-trilha li { margin: 1px 0; }
 
 .cob-dados { margin-top: 4px; }
 #resultado { display: flex; flex-direction: column; gap: 10px; }

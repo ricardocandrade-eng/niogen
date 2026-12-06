@@ -1118,6 +1118,130 @@
   // chave: 'conferir_fachada' (DFV tem esta fachada) · 'elegivel_200m' · 'sem_cobertura' · 'sem_dfv' (DFV não respondeu: investigar)
   // 20/11 (Ricardo: "Portal: Sem viabilidade · DFV: Fachada viável e em seguida as orientações"): passos[] = o que fazer, em ordem.
   // o.cadastro: o portal mostrou "Viabilidade parcial · tratamento especial · cadastro do endereço" (operador marca cadastro_endereco).
+  // <regra-cobertura>
+  // 05/12 (Ricardo: "Isso precisa ser mais assertivo" · "a regra tenda para uma consulta humana em caso de dúvida e nunca de descarte"):
+  // a REGRA ÚNICA da cobertura — a Cobertura e a Ficha mostram a mesma resposta, com o caminho (trilha) que levou a ela.
+  // Passo 0: o endereço consultado é o do cliente? (961A ≠ 961: o portal só aceita dígitos) · 1 portal · 2 DFV · 3 mancha.
+  // Respostas: vender · vender_unidade · pedir (OS espera a Nio) · conferir · escolher · sem_cobertura (o ÚNICO descarte: portal não,
+  // DFV sem nenhuma viável e mancha bloqueada/fora com ponto CONFIRMADO). Decisões do Ricardo (05/12): portal viável + mancha
+  // bloqueada = vender (o portal manda) · elegível 200 m + mancha bloqueada/fora confirmada = conferir antes · já tem Nio/pedido = conferir.
+  // o: { numCliente, numConsultado, portal: {estado, resultado, cadastro, uac, fachadaSem, situacao, lista, velocidade, rua, motivo},
+  //      dfv: 'viavel'|'elegivel'|'sem'|null (undefined = consultando), mancha: {situacao, precisao, livre_perto_m, distancia_m} | null,
+  //      manchaEstado: 'rodando'|'pronto'|'erro'|null }
+  function regraCobertura(o) {
+    const t = [];
+    const p = (o && o.portal) || {};
+    const R = (chave, resp, cor, rot, txt, extra) => ({ chave, resp, cor, rot, txt, trilha: t, ...(extra || {}) });
+    const nrm = (x) => String(x || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+    const nc = nrm(o.numCliente), nq = nrm(o.numConsultado);
+    let res = p.resultado;
+    let dv = o.dfv;
+    let viz = false;
+    // ---------------------------------------------------------------- passo 0: o endereço consultado é o do cliente?
+    if (nc && nq && nc !== nq) {
+      const letra = nc.replace(/^\d+/, '');
+      const temUnid = letra && (p.lista || []).some((u) => String(u || '').trim().toUpperCase().split(/\s+/).pop() === letra);
+      if (temUnid) t.push(`O cliente é o ${o.numCliente} e o portal não aceita letra no número, mas a unidade "${letra}" está na lista do ${o.numConsultado}: é a unidade dele.`);
+      else {
+        viz = true;
+        t.push(`O cliente é o ${o.numCliente}, mas a consulta foi do ${o.numConsultado}${letra ? ' (o portal só aceita dígitos)' : ''}: é outra casa, e o resultado dela não vale para o cliente.`);
+      }
+    } else if (nq && /[A-Z]/.test(nq.replace(/^\d+/, '')) && p.estado !== 'pronto') {
+      const dig = nq.match(/^\d+/), letra = nq.replace(/^\d+/, '');
+      t.push(`O número ${o.numConsultado} tem letra, e o portal só aceita dígitos.`);
+      if (dig) return R('numero_letra', 'Escolher', 'info', 'Consulte o número sem a letra',
+        `Consulte o <b>${esc(dig[0])}</b> e procure a unidade "<b>${esc(letra)}</b>" (ex.: Casa ${esc(letra)}) na lista do portal. Está lá → é a unidade do cliente. Não está → o ${esc(o.numConsultado)} é outra casa: vale a regra dos 200 m (nunca venda pelo resultado do ${esc(dig[0])}).`);
+    } else if (nc || nq) t.push('O endereço consultado é o do cliente.');
+    if (!p.estado || p.estado === 'rodando') return R('consultando', '', 'info', 'Consultando o portal…', 'O portal decide primeiro; o DFV e a mancha completam.');
+    // ---------------------------------------------------------------- passo 1: portal
+    const LIDOS = ['viavel', 'sem_viabilidade', 'complemento_fora_lista', 'rua_divergente', 'posse', 'pedido_endereco'];
+    const caido = p.estado === 'erro' || !LIDOS.includes(res);
+    if (viz) {
+      res = 'sem_viabilidade';
+      if (dv === 'viavel') dv = 'elegivel';
+      t.push('Para o cliente, conta como "sem viabilidade" com uma casa viável ao lado: regra dos 200 m.');
+    } else if (caido) {
+      t.push(`O portal não decidiu${p.motivo ? ` (${String(p.motivo).slice(0, 80)})` : ''}: o DFV e a mancha indicam o caminho, mas nunca "vender" nem "sem cobertura".`);
+    } else if (res === 'viavel') {
+      if (p.uac) {
+        t.push('Portal: viável na fachada, consultada com outra unidade da lista (a do cliente não bateu).');
+        return R('vender_unidade', 'Vender', 'ok', 'Viável no endereço · confirme a unidade',
+          `A fibra chega${p.velocidade ? ` (até <b>${esc(p.velocidade)}</b>)` : ''}. Confirme com o cliente qual é a unidade dele na lista do portal — nunca outra para o pedido passar. Se a dele não existe: <b>peça o cadastro da unidade</b> pelo formulário (a venda espera a Nio).`, { motivoForms: 'cadastro' });
+      }
+      t.push('Portal: viável para o endereço do cliente — o portal manda; DFV e mancha não mudam isso.');
+      return R('vender', 'Vender', 'ok', 'Viável no portal', `Endereço com viabilidade oficial da Nio${p.velocidade ? ` · até <b>${esc(p.velocidade)}</b>` : ''}. Abra o pedido.`);
+    } else if (res === 'sem_viabilidade' && p.cadastro) {
+      t.push('Portal: viabilidade parcial — a Nio precisa cadastrar o endereço.');
+      return R('cadastro_endereco', 'Pedir à Nio', 'warn', 'Pedir à Nio: cadastro do endereço',
+        'Não é sem cobertura: <b>peça o cadastro do endereço</b> pelo formulário (falta a coordenada do mapa e a foto da fachada). A venda espera a resposta da Nio.', { motivoForms: 'fachada' });
+    } else if (res === 'complemento_fora_lista') {
+      if (p.fachadaSem) {
+        res = 'sem_viabilidade';
+        t.push(`Portal: a unidade do cliente não está na lista, e a fachada consultada com "${p.fachadaSem}" deu sem viabilidade — vale como sem viabilidade (cadastrar a unidade não resolve).`);
+      } else if (['escolher', 'ambiguo'].includes(p.situacao)) {
+        t.push(p.situacao === 'escolher' ? 'Portal: o endereço tem unidades e pede a do cliente.' : 'Portal: o complemento bate com mais de uma unidade.');
+        return R('escolher_unidade', 'Escolher', 'info', 'Escolha a unidade do cliente', 'Toque na unidade do cliente — a consulta refaz com ela. Nunca escolha outra para a consulta passar.');
+      } else {
+        t.push(p.situacao === 'nenhuma' ? 'Portal: nenhuma unidade cadastrada neste endereço.' : 'Portal: a unidade do cliente não está na lista, e a fachada não pôde ser lida com outra unidade.');
+        return R('cadastro_unidade', 'Pedir à Nio', 'warn', 'Pedir à Nio: cadastro da unidade',
+          `${dv === 'viavel' ? 'O DFV tem esta fachada como viável. ' : dv === 'elegivel' ? 'O DFV tem casas viáveis neste CEP. ' : ''}Confirme a unidade com o cliente; se ela é mesmo essa, <b>peça o cadastro da unidade</b> pelo formulário. A venda espera a resposta da Nio.`, { motivoForms: 'cadastro' });
+      }
+    } else if (res === 'rua_divergente') {
+      t.push(`Portal: consultou outra rua${p.rua ? ` (${p.rua})` : ''}, não a do cliente.`);
+      return R('escolher_rua', 'Escolher', 'info', 'O portal consultou outra rua', 'A viabilidade dessa rua não vale para o cliente. Toque no endereço do cliente na lista ou confira o endereço com ele e consulte de novo.');
+    } else if (res === 'posse' || res === 'pedido_endereco') {
+      t.push(res === 'posse' ? 'Portal: este endereço já tem Nio.' : 'Portal: já existe pedido Nio neste endereço.');
+      return R('conferir_posse', 'Conferir', 'info', res === 'posse' ? 'Conferir: o endereço já tem Nio' : 'Conferir: já tem pedido Nio no endereço',
+        'Pode ser o próprio cliente ou outro morador. Pergunte a ele antes de qualquer coisa — nunca abra outro pedido e não descarte sem conferir.');
+    } else t.push('Portal: sem viabilidade.');
+    // ---------------------------------------------------------------- passo 2: DFV
+    if (dv === undefined) return R('consultando', '', 'info', 'Consultando o DFV…', 'O portal disse não: o DFV procura casas viáveis perto.');
+    const m = o.mancha || null;
+    const sit = m && m.situacao, conf = m && m.precisao === 'confirmada';
+    const ruim = sit === 'bloqueada' || sit === 'fora';
+    if (dv === 'viavel') {
+      t.push('DFV: esta fachada está na base de viáveis.');
+      if (caido) return R('repetir_portal', 'Conferir', 'info', 'Conferir: repita o portal', 'O DFV tem a fachada como viável, mas o portal não respondeu. Tente o portal de novo antes de vender.');
+      return R('conferir_fachada', 'Conferir', 'info', 'Conferir a rua, depois pedir a liberação da fachada',
+        `${p.rua ? `O portal consultou <b>${esc(p.rua)}</b>: ` : ''}confira se é a rua do cliente. Não é → consulte de novo com a rua certa. É → <b>peça a liberação da fachada</b> pelo formulário (a venda espera a Nio).`, { motivoForms: 'fachada' });
+    }
+    if (dv === 'elegivel') {
+      t.push('DFV: este número não está na base, mas há casas viáveis no CEP (regra dos 200 m).');
+      if (ruim && conf) {
+        t.push(`Mancha: ${sit === 'bloqueada' ? 'célula bloqueada' : 'fora da mancha'} com o ponto confirmado — chance baixa.`);
+        return R('conferir_200m', 'Conferir', 'info', 'Conferir antes de pedir a liberação',
+          'O DFV tem casa viável perto, mas a casa do cliente cai fora do que a Nio vende. Confira no mapa a distância até a casa viável e com o time antes de mandar o formulário.', { motivoForms: 'liberacao' });
+      }
+      if (m && sit) t.push(`Mancha: ${sit === 'livre' ? 'célula livre' : sit === 'semi' ? 'célula semi bloqueada' : sit === 'conferir_no_mapa' ? 'perto da borda' : sit === 'bloqueada' ? 'célula bloqueada' : sit === 'fora' ? 'fora da mancha' : 'sem ponto'}${conf ? '' : ' (ponto provável)'} — só informação.`);
+      return R('elegivel_200m', 'Pedir à Nio', 'warn', 'Pedir à Nio: liberação pelos 200 m',
+        'Confira no mapa se a casa viável mais perto fica a até 200 m do cliente e <b>peça a liberação</b> pelo formulário (coordenada da casa e foto da fachada). A venda espera a Nio — a OS não sai antes.', { motivoForms: 'liberacao' });
+    }
+    t.push(dv === 'sem' ? 'DFV: nenhuma casa viável no CEP.' : 'DFV: não respondeu — o pior resultado possível é "conferir".');
+    // ---------------------------------------------------------------- passo 3: mancha
+    if (!m && o.manchaEstado !== 'erro') return R('consultando', '', 'info', 'Consultando a mancha…', 'Portal e DFV disseram não: a mancha da Nio decide se vale pedir a liberação.');
+    if (sit === 'livre') {
+      t.push(`Mancha: célula livre${conf ? '' : ' (ponto provável)'}.`);
+      return R('elegivel_mancha', 'Pedir à Nio', 'warn', 'Pedir à Nio: dentro da mancha', 'Não é viabilidade: <b>peça a liberação</b> pelo formulário (motivo "dentro da mancha"). A venda espera a Nio.', { motivoForms: 'mancha' });
+    }
+    if (sit === 'conferir_no_mapa') {
+      t.push('Mancha: perto da borda de uma célula que vende.');
+      if (conf) return R('elegivel_mancha', 'Pedir à Nio', 'warn', 'Pedir à Nio: dentro da mancha', 'Com a coordenada da casa, ela fica na borda de uma célula que vende: <b>peça a liberação</b> (motivo "dentro da mancha").', { motivoForms: 'mancha' });
+      return R('colar_coordenada', 'Conferir', 'info', 'Conferir: cole a coordenada da casa', 'O ponto veio só do CEP. Abra o endereço no Maps, ache a casa e cole a coordenada — a regra refaz com o ponto certo.', { coord: true });
+    }
+    if (sit === 'semi') {
+      t.push('Mancha: célula semi bloqueada.');
+      return R('mancha_semi', 'Conferir', 'info', 'Conferir com a Nio: célula semi bloqueada', 'Abra a pendência para conferir com a Nio (revisar em 2 dias). Não descarte.');
+    }
+    if (ruim) {
+      t.push(`Mancha: ${sit === 'bloqueada' ? 'célula bloqueada' : 'fora da mancha'}${conf ? ' (ponto confirmado)' : ' (ponto provável, só do CEP)'}.`);
+      if (!conf) return R('colar_coordenada', 'Conferir', 'info', 'Conferir: cole a coordenada da casa', 'O ponto veio só do CEP, que erra. Antes de descartar, abra o endereço no Maps e cole a coordenada da casa — a regra refaz com o ponto certo.', { coord: true });
+      if (caido || dv !== 'sem') { t.push('Falta uma fonte (portal ou DFV): não descarta.'); return R('repetir_portal', 'Conferir', 'info', 'Conferir: repita a consulta que faltou', 'Portal ou DFV não respondeu. Repita antes de decidir.'); }
+      return R('sem_cobertura', 'Sem cobertura', 'bad', 'Sem cobertura', 'Portal, DFV e mancha (ponto confirmado) dizem não. Confira o CEP e o número com o cliente; estando certos, Saída › Fachada não atendida.');
+    }
+    t.push('Mancha: sem ponto ou fora do ar.');
+    return R('colar_coordenada', 'Conferir', 'info', 'Conferir no mapa', 'A mancha não achou o ponto da casa. Cole a coordenada (Maps) ou confira no mapa antes de decidir.', { coord: true });
+  }
+  // </regra-cobertura>
   function semViabDecisao(ver, o) {
     const d = semViabDecisao0(ver, o);
     const ruaP = String((o && o.ruaPortal) || '');
@@ -2396,7 +2520,7 @@
     CHATWOOT_NIO_ACCOUNT, linkChatwoot, carregarCaixas, carregarCaixasConversas, numeroConversa, chipNumero, chipNumeroConversa,   // 0467: número da conversa (1265 / 0150)
     QUEM_DESTRAVA, RESULTADO_PENDENCIA, pendencia, diaCurto,   // 0064: "Em espera"
     DFV_OPCOES, DFV_OK, TEXTOS_DFV, DFV_MAPA, DFV_RESULTADO, DFV_ROTULO, dadosDfv, dfvValido, seloDfv, dfvCampos, dfvLer, ligarLinkDfv,
-    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
+    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, regraCobertura, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n

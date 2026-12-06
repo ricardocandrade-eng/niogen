@@ -30,10 +30,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=051226-pnio">
+<link rel="stylesheet" href="assets/app.css?v=051226-regra">
 <script src="config.js?v=111126-20"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=051226-resgate"></script>
+<script src="assets/app.js?v=051226-regra"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/novavenda.js?v=041226-0490"></script>
 <style>
@@ -339,7 +339,8 @@
   let dfv = null;          // {estado: 'rodando'|'pronto'|'erro', r, ms}
   let portal = null;       // {estado: 'rodando'|'pronto'|'erro', s, ms, erro, naoInstalado}
   let cred = null;         // {estado: 'rodando', s} | {estado: 'pronto', r} | {estado: 'erro', erro} | {estado: 'fora'}
-  let mancha = null;       // 0492 (P169): {estado: 'rodando'|'pronto'|'erro', m, viz, p} — só quando o portal e o DFV dizem não
+  let mancha = null;       // 0492 (P169): {estado: 'rodando'|'pronto'|'erro', m, viz, p} — quando o portal diz não (regra única, 05/12)
+  let regraAtual = null;   // 05/12: a última resposta da regra única (NG.regraCobertura)
   let acoesDec = [], acoesCred = [];
   ['cep', 'numero'].forEach((n) => F[n].addEventListener('input', () => { opcaoEndereco = ''; }));
   const endereco = () => ({ cep: NG.soDigitos(F.cep.value), numero: F.numero.value.trim(), complemento: F.complemento.value.trim() });
@@ -478,7 +479,7 @@
     }
     // 3 · Mancha Nio (0492): só quando o portal e o DFV dizem não
     let pM;
-    if (!precisaMancha()) pM = passo(3, '', 'Mancha Nio', 'células da Nio', podeCredito ? 'só quando o portal e o DFV dizem não' : 'só admin e backoffice', '—', 'dim');
+    if (!precisaMancha()) pM = passo(3, '', 'Mancha Nio', 'células da Nio', podeCredito ? 'só quando o portal diz não' : 'só admin e backoffice', '—', 'dim');
     else if (!mancha || mancha.estado === 'rodando') pM = passo(3, 'info', 'Mancha Nio', 'células da Nio', 'achando o ponto do endereço…', 'consultando…', 'info');
     else if (mancha.estado === 'erro') pM = passo(3, 'warn', 'Mancha Nio', 'células da Nio', esc(mancha.erro), 'Indisponível', 'warn');
     else {
@@ -544,9 +545,13 @@
     dfv: dfv && dfv.estado === 'pronto' ? dfv.r : null, email: eu.email || '', mancha: mancha && mancha.estado === 'pronto' ? mancha.m : null });
   // 0492 (P169): a mancha da Nio entra quando o portal disse "sem viabilidade" e o DFV não tem nada a 200 m (ou não respondeu).
   // Não é viabilidade: célula livre = Pedir liberação (motivo "dentro da mancha"); semi bloqueada = conferir com a Nio.
+  // 05/12 (regra única): também com o DFV nos 200 m (elegível + mancha bloqueada confirmada = conferir antes), com o portal fora
+  // e com a fachada sem viabilidade lida com outra unidade. Consulta do número vizinho (961A x 961) não: o ponto seria o da vizinha.
+  const ehVizinha = () => { const a = String((lead && lead.numero) || '').toUpperCase().replace(/[^0-9A-Z]/g, ''), b = String((ultimo || endereco()).numero || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); return !!(a && b && a !== b); };
   const precisaMancha = () => { const s = (portal || {}).s || {};
-    return !!(podeCredito && portal && portal.estado === 'pronto' && s.resultado === 'sem_viabilidade' && !s.cadastro_endereco
-      && dfv && dfv.estado !== 'rodando' && ['sem', null].includes(dfvVeredito())); };
+    if (!podeCredito || !portal || !dfv || dfv.estado === 'rodando' || dfvVeredito() === 'viavel' || ehVizinha()) return false;
+    return portal.estado === 'erro' || (portal.estado === 'pronto' && ((s.resultado === 'sem_viabilidade' && !s.cadastro_endereco)
+      || (s.resultado === 'complemento_fora_lista' && !!s.fachada_sem_viab) || !['viavel', 'sem_viabilidade', 'complemento_fora_lista', 'rua_divergente', 'posse', 'pedido_endereco'].includes(s.resultado))); };
   function rodarMancha() {
     if (mancha || !precisaMancha()) return;
     const minha = rodada;
@@ -654,7 +659,7 @@
     desenharDiag();
     const lista = (acoesCred.length ? acoesCred : acoesDec).filter(Boolean);
     // 27/11 (L-449): onde há formulário da Nio a pedir, a coordenada da fachada fica abaixo dos passos (link do Maps + campo)
-    const pedeForms = acoesDec.some((h) => /data-forms-nio/.test(h || ''));
+    const pedeForms = acoesDec.some((h) => /data-forms-nio/.test(h || '')) || !!(regraAtual && regraAtual.coord && !acoesCred.length);
     const htmlCoord = pedeForms ? NG.coordBloco({ end: ultimo || endereco(), portal: (portal && portal.s) || {}, dfv: dfv && dfv.estado === 'pronto' ? dfv.r : null }) : '';
     if (!coordEl.contains(document.activeElement) || !htmlCoord) coordEl.innerHTML = htmlCoord;   // digitando: não redesenha
     coordEl.hidden = !htmlCoord;
@@ -694,65 +699,31 @@
       return;
     }
 
-    const r = s.resultado;
-    let html = '';
-    if (p.estado === 'pronto' && r === 'viavel' && s.unidade_a_confirmar) {
-      // 16/11 (0233): o operador consultou a FACHADA com outra unidade da lista (a do cliente não bate) — viável no endereço,
-      // mas o pedido só sai com a unidade DO CLIENTE: toque nela abaixo (a consulta refaz) ou confirme com ele.
-      const uac = s.unidade_a_confirmar;
-      html = caixa('Viável no endereço · unidade a confirmar', 'warn', `A fibra chega neste endereço${s.velocidade ? ` (até <b>${esc(s.velocidade)}</b>)` : ''}, mas ${uac.informada ? `"<b>${esc(uac.informada)}</b>" não está` : 'o cliente não disse a unidade, e ela não está'} igual na lista do portal (${predioTxt(s)}). Toque na unidade do cliente — nunca em outra para o pedido passar. Se não for nenhuma, peça o cadastro à Nio pelo formulário.`, carPortal);
-      acoesDec = [BT.cadastro(), BT.credito];
-    } else if (p.estado === 'pronto' && r === 'viavel') {
-      html = caixa('Viável no portal', 'ok', `Endereço com viabilidade oficial da Nio${s.velocidade ? ` · até <b>${esc(s.velocidade)}</b>` : ''}.${s.endereco && s.endereco.viabilidade ? ` <span class="muted">${esc(s.endereco.viabilidade)}</span>` : ''}`, carPortal);
-      acoesDec = [BT.pedido, BT.credito];
-    } else if (p.estado === 'pronto' && r === 'sem_viabilidade') {
-      // 20/11 (L-219, Cintia): a decisão e o texto moram em NG.semViabDecisao — a Ficha mostra o mesmo. Fachada viável no DFV →
-      // o formulário vem primeiro (pedir a liberação da fachada), com o link para acompanhar a resposta da Nio.
-      const ruaP = String((s.endereco && s.endereco.resolvido) || '').split(',')[0].trim();
-      const ruaD = dfv && dfv.r && dfv.r.fachada ? dfv.r.fachada.logradouro : '';
-      const mm = mancha && mancha.estado === 'pronto' ? mancha : null;
-      const dz = NG.semViabDecisao(v, { ruaPortal: ruaP, ruaDfv: ruaD, cadastro: !!s.cadastro_endereco, mancha: mm ? mm.m : null });   // 20/11: "Viabilidade parcial"
-      html = caixa(dz.rot, dz.cor, dz.txt, v ? `${carPortal} · ${carDfv}` : carPortal)
-        + (mm && mm.p ? `<div class="cob-mancha">${NG.manchaSelo(mm.m)}${NG.manchaMapa(mm, endComViaCep().uf)}</div>` : '');   // 0492: o mini-mapa da mancha
-      acoesDec = dz.chave === 'cadastro_endereco' ? [BT.liberacao('fachada'), BT.acompanhar(), BT.mapa]
-        : dz.chave === 'elegivel_mancha' ? [BT.liberacao('mancha'), BT.acompanhar(), BT.padrao]
-        : dz.chave === 'mancha_semi' ? [BT.padrao]
-        : dz.chave === 'conferir_fachada' ? [BT.liberacao('fachada'), '<button type="button" class="btn" data-repetir>Tentar o portal de novo</button>', BT.mapa, BT.acompanhar()]
-        : dz.chave === 'elegivel_200m' ? [BT.liberacao('liberacao'), BT.mapa, BT.acompanhar(), BT.padrao]
-          : dz.chave === 'sem_cobertura' ? [BT.padrao]
-            : [BT.mapa, '<button type="button" class="btn" data-repetir>Tentar o portal de novo</button>', BT.padrao];
-    } else if (p.estado === 'pronto' && r === 'complemento_fora_lista') {
-      const sit = situacaoUnidade(s);
-      const predio = predioTxt(s);
-      if (sit === 'escolher') {
-        html = caixa('Escolha a unidade do cliente', 'info', `Este endereço tem <b>${predio}</b> no portal e ele pede a unidade. Toque na do cliente — a consulta refaz com ela.`, carPortal);
-        acoesDec = [];
-      } else if (sit === 'ambiguo') {
-        const nb = ((s.opcoes && s.opcoes.batem) || []).length;
-        html = caixa('Escolha a unidade do cliente', 'info', `"${esc((ultimo && ultimo.complemento) || '')}" bate com <b>${NG.fmtNum(nb)} unidades</b> deste endereço (${predio}). Toque na do cliente — nunca em outra para a consulta passar.`, carPortal);
-        acoesDec = [];
-      } else {
-        const semNenhuma = sit === 'nenhuma' || (s.opcoes && Array.isArray(s.opcoes.lista) && !s.opcoes.lista.length);
-        html = caixa('Unidade fora da lista do portal', 'warn', (semNenhuma ? '<b>O portal não tem nenhuma unidade cadastrada neste endereço.</b> ' : `A unidade "${esc((ultimo && ultimo.complemento) || '')}" não está entre as ${predio} do portal. `) + 'Pode já ter Nio nela (aí não dá para vender — confira no DFV) ou faltar o cadastro: peça à Nio pelo formulário e consulte de novo quando ela cadastrar. Para saber já o crédito do CPF, use o endereço padrão.', carPortal);
-        acoesDec = [BT.cadastro(), BT.padrao, BT.conferirDfv];
-      }
-    } else if (p.estado === 'pronto' && r === 'rua_divergente') {   // 14/11 (0202): o portal resolveu OUTRA rua do CEP
-      const e2 = s.endereco || {};
-      const ruaP = String(e2.resolvido || '').split(',')[0].trim();
-      const viaDfv = v === 'viavel' ? ' O DFV tem a fachada do cliente como viável.' : v === 'elegivel' ? ' O DFV tem fachadas viáveis neste CEP.' : '';
-      html = caixa('O portal consultou outra rua', 'warn', `${ruaP ? `O portal resolveu <b>${esc(ruaP)}</b>` : 'O portal não tem a rua do cliente na lista'}${e2.esperado ? ` e o cliente é da <b>${esc(e2.esperado)}</b>` : ''}. A viabilidade dessa outra rua não vale para o cliente — por isso o operador parou antes de consultar.${viaDfv} ${(s.opcoes && (s.opcoes.lista || []).length) ? 'Toque no endereço do cliente na lista abaixo.' : 'Confira o endereço com o cliente e consulte de novo no portal.'}`, carPortal);
-      acoesDec = ['<button type="button" class="btn" data-repetir>Tentar o portal de novo</button>', BT.mapa];
-    } else {   // portal fora / não classificado / erro → o DFV decide, marcado
-      const motivo = p.estado === 'erro' ? (p.erro || 'sem resposta') : (s.motivo || r || '—');
-      const faixa = `<div class="faixa amarelo"><strong>Portal da Nio não decidiu</strong><span>${esc(motivo)} — abaixo, só o DFV (retrato de ~15 dias). Confirme no portal antes de falar em instalação.</span></div>`;
-      let dec = '';
-      if (v === 'viavel') { dec = caixa('Viável pelo DFV', 'ok', 'A fachada está na base de viáveis do DFV.', carDfv); acoesDec = [BT.pedido, BT.credito]; }
-      else if (v === 'elegivel') { dec = caixa('Elegível pelos 200 m (DFV)', 'warn', 'O DFV não tem este número, mas tem fachadas viáveis neste CEP.', carDfv); acoesDec = [BT.mapa, BT.liberacao()]; }
-      else if (v === 'sem') { dec = caixa('Sem cobertura pelo DFV', 'bad', 'O DFV não tem nenhuma fachada viável neste CEP.', carDfv); acoesDec = [BT.padrao]; }
-      else acoesDec = [];
-      acoesDec = [...acoesDec, '<button type="button" class="btn" data-repetir>Tentar o portal de novo</button>'];
-      html = faixa + dec;
-    }
+    // 05/12 (Ricardo: "Isso precisa ser mais assertivo"): a REGRA ÚNICA (NG.regraCobertura, a mesma da Ficha) — uma resposta,
+    // a ação e o caminho que levou a ela (passo 0 endereço · 1 portal · 2 DFV · 3 mancha). Na dúvida, conferir; nunca descartar.
+    const mm = mancha && mancha.estado === 'pronto' ? mancha : null;
+    const ruaP = String((s.endereco && s.endereco.resolvido) || '').split(',')[0].trim();
+    const rg = NG.regraCobertura({
+      numCliente: lead && lead.numero, numConsultado: (ultimo || endereco()).numero,
+      portal: { estado: p.estado, resultado: s.resultado, cadastro: !!s.cadastro_endereco, uac: !!s.unidade_a_confirmar, fachadaSem: s.fachada_sem_viab || null,
+        situacao: s.resultado === 'complemento_fora_lista' ? situacaoUnidade(s) : null, lista: (s.opcoes && s.opcoes.lista) || [],
+        velocidade: s.velocidade, rua: ruaP, motivo: p.estado === 'erro' ? p.erro : s.motivo },
+      dfv: dfv && dfv.estado === 'rodando' ? undefined : v, mancha: mm ? mm.m : null, manchaEstado: mancha ? mancha.estado : null });
+    regraAtual = rg;
+    const carimbo = [p.estado === 'pronto' ? carPortal : '', v ? carDfv : ''].filter(Boolean).join(' · ');
+    let html = rg.chave === 'consultando' ? `<span class="nota-campo">${esc(rg.rot)} ${rg.txt}</span>`
+      : caixa(rg.rot, rg.cor, `${rg.txt}${rg.trilha.length ? `<ol class="cob-trilha" aria-label="Por que esta resposta">${rg.trilha.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}`, carimbo);
+    if (mm && mm.p) html += `<div class="cob-mancha">${NG.manchaSelo(mm.m)}${NG.manchaMapa(mm, endComViaCep().uf)}</div>`;   // 0492: o mini-mapa da mancha
+    const REP = '<button type="button" class="btn" data-repetir>Tentar o portal de novo</button>';
+    acoesDec = ({
+      vender: [BT.pedido, BT.credito], vender_unidade: [BT.cadastro(), BT.credito],
+      cadastro_endereco: [BT.liberacao('fachada'), BT.acompanhar(), BT.mapa], cadastro_unidade: [BT.cadastro(), BT.padrao, BT.conferirDfv],
+      escolher_unidade: [], escolher_rua: [REP, BT.mapa], numero_letra: [BT.mapa],
+      conferir_posse: [BT.credito], conferir_fachada: [BT.liberacao('fachada'), REP, BT.mapa, BT.acompanhar()],
+      repetir_portal: [REP, BT.mapa], elegivel_200m: [BT.liberacao('liberacao'), BT.mapa, BT.acompanhar(), BT.padrao],
+      conferir_200m: [BT.mapa, BT.liberacao('liberacao'), BT.padrao], elegivel_mancha: [BT.liberacao('mancha'), BT.acompanhar(), BT.padrao],
+      colar_coordenada: [BT.mapa, BT.padrao], mancha_semi: [BT.padrao], sem_cobertura: [BT.padrao], consultando: [],
+    })[rg.chave] || [BT.mapa, REP];
     if (s.opcoes && (s.opcoes.lista || []).length) {   // opções do portal → botões que reconsultam
       const ehComp = s.opcoes.tipo === 'complemento';
       const batem = s.opcoes.batem || [];
@@ -1276,6 +1247,7 @@
     lead = { conversa_id: (conv && conv.id) || x.conversa_id || null, venda_id: (venda && venda.id) || x.venda_id || null,
       nome: (venda && venda.cliente_nome) || (conv && (conv.dnome || conv.nome_contato)) || x.nome || 'Cliente', lead_numero: (venda && venda.lead_numero) || (conv && conv.lead_numero) || null };
     const fe = venda && NG.soDigitos(venda.cep || '').length === 8 ? venda : conv || {};
+    lead.numero = String(fe.numero || '').trim();   // 05/12: a regra única compara com o número consultado (961A x 961)
     const cep = NG.soDigitos(fe.cep || '');
     F.cep.value = cep.length === 8 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : '';
     F.numero.value = String(fe.numero || '').trim();
