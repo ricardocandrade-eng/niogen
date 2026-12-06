@@ -972,11 +972,11 @@
       d: Math.abs((parseInt(String(x.numero).replace(/\D/g, ''), 10) || 1e9) - (alvo || 0)) }))
       .filter((x) => x.lat != null && x.lon != null).sort((a, b) => a.d - b.d);
     coordFach.set(chave, viz);
-    const ref = viz.find((x) => x.numero && x.numero !== String(e.numero || '')) || null;
+    const ref = cepGeral(e.cep) ? null : (viz.find((x) => x.numero && x.numero !== String(e.numero || '')) || null);   // 06/12: CEP geral = outra rua
     const salva = coordLer(e);
     const [txt, cor] = coordStatus(chave, salva, salva);
     return `<div class="ng-coord" data-ng-coord-bloco="${esc(chave)}">
-      <div class="ng-coord-t"><b>Coordenada da casa</b>${dicaTxt('O ponto da mancha veio do CEP, que é aproximado. Abra o endereço no Maps, ache a casa do cliente, clique nela com o botão direito e copie a coordenada (o 1º item do menu); cole aqui. A regra refaz com o ponto certo e o formulário da Nio vai com ela preenchida (a Nio pede a coordenada e a foto da fachada).')}</div>
+      <div class="ng-coord-t"><b>Coordenada da casa</b>${dicaTxt('O ponto da mancha veio do CEP (ou de uma casa vizinha no DFV), que é aproximado. Abra o endereço no Maps, ache a casa do cliente, clique nela com o botão direito e copie a coordenada (o 1º item do menu); cole aqui. A regra refaz com o ponto certo e o formulário da Nio vai com ela preenchida (a Nio pede a coordenada e a foto da fachada).')}</div>
       <div class="ng-coord-l"><a class="btn btn-sm" href="${esc(mapsBusca(onde))}" target="_blank" rel="noopener noreferrer" title="${esc(onde)} — ponto aproximado: localize a casa exata do cliente">📍 Abrir o endereço no Maps ↗</a>
         ${ref ? `<a class="ng-coord-ref" href="${esc(mapsBusca(`${ref.lat},${ref.lon}`))}" target="_blank" rel="noopener noreferrer" title="Coordenada desta fachada no DFV: ${esc(`${ref.lat}, ${ref.lon}`)}">viável mais próxima no DFV: nº ${esc(ref.numero)} ↗</a>` : ''}</div>
       <div class="ng-coord-l"><input type="text" class="inp" data-ng-coord value="${esc(salva)}" placeholder="Cole aqui a coordenada copiada do Maps" autocomplete="off" spellcheck="false" aria-label="Coordenada da fachada do cliente">
@@ -1020,12 +1020,14 @@
     livre: ['✓ célula livre', 'ok'], conferir_no_mapa: ['na borda: conferir no mapa', 'warn'], semi: ['célula semi bloqueada', 'warn'],
     bloqueada: ['✕ célula bloqueada', 'bad'], fora: ['✕ fora da mancha', 'bad'], sem_carga: ['mancha não carregada aqui', 'mute'],
     sem_ponto: ['sem coordenada', 'mute'] };
+  // (06/12) no CEP geral da cidade o rótulo diz por que não há ponto
   function manchaCelula(m) {
     const c = (m && (m.celula || m.proxima)) || null;
     return c ? String(c.nome || c.celula || '').trim() : '';
   }
   function manchaRotulo(m) {   // [rótulo, cor, detalhe]
     if (!m) return ['consultando…', 'mute', ''];
+    if (m.cep_geral) return ['CEP geral: cole a coordenada', 'warn', 'o CEP vale para a cidade inteira'];
     const [rot, cls] = MANCHA_ST[m.situacao] || [String(m.situacao || '—'), 'mute'];
     const ocup = m.celula && m.celula.ocupacao != null ? `ocupação ${Math.round(Number(m.celula.ocupacao) * 100)}%` : '';
     const det = m.situacao === 'fora' ? `${fmtNum(Math.round(m.distancia_m || 0))} m da célula mais próxima`
@@ -1065,12 +1067,26 @@
     geoMem.set(c, g);
     return g;
   }
+  // CEP geral da cidade (termina em 000: um CEP para a cidade inteira) — 06/12, caso L-1160
+  const cepGeral = (cep) => /^\d{5}000$/.test(soDigitos(cep));
+  // o que a regra única precisa além do portal/DFV/mancha: CEP geral e a distância medida (coordenada colada → viável mais perto)
+  function regraExtra(e, r) {
+    const out = { cepGeral: cepGeral((e || {}).cep), distViavel: null };
+    const c = coordLer(e || {}).split(',').map((x) => coordNum(x.trim()));
+    if (c.length !== 2 || c[0] == null || c[1] == null || !r || r.fonte === 'base_congelada') return out;
+    (r.fachadas_no_cep || []).forEach((x) => { const la = coordNum(x.lat), lo = coordNum(x.lon);
+      if (la != null && lo != null) { const d = metrosEntre(c[0], c[1], la, lo); if (out.distViavel == null || d < out.distViavel) out.distViavel = d; } });
+    return out;
+  }
   // o: { end: {cep, numero, uf}, dfv, gravada: cobertura_detalhe.mancha } → { m, viz, p }
   async function manchaConsultar(o) {
     const e = o.end || {};
     let p = null;
     const colada = coordLer(e).split(',').map((x) => coordNum(x.trim()));
     if (colada.length === 2 && colada[0] != null && colada[1] != null) p = { lat: colada[0], lon: colada[1], origem: 'atendente', precisao: 'confirmada' };
+    // 06/12 (L-1160, CEP 79800-000 = Dourados inteira; Ricardo: "Sim, siga"): no CEP geral da cidade nenhum ponto automático
+    // vale — a fachada/vizinha do DFV pode ser de outra rua e o ponto do CEP é o centro da cidade. Só a coordenada colada.
+    if (!p && cepGeral(e.cep)) return { m: { situacao: 'sem_ponto', cep_geral: true }, viz: [], p: null };
     const f = (o.dfv && o.dfv.fonte !== 'base_congelada' && o.dfv.fachada) || null;
     if (!p && f && coordNum(f.lat) != null && coordNum(f.lon) != null) p = { lat: coordNum(f.lat), lon: coordNum(f.lon), origem: 'dfv', precisao: 'confirmada' };
     // 06/12 (L-1151, Ricardo: "pela ficha deu célula livre e pelo Cobertura deu fora da mancha"): a ficha usava o ponto gravado pela
@@ -1219,6 +1235,16 @@
       return R('conferir_fachada', 'Conferir', 'info', 'Conferir a rua, depois pedir a liberação da fachada',
         `${p.rua ? `O portal consultou <b>${esc(p.rua)}</b>: ` : ''}confira se é a rua do cliente. Não é → consulte de novo com a rua certa. É → <b>peça a liberação da fachada</b> pelo formulário (a venda espera a Nio).`, { motivoForms: 'fachada' });
     }
+    // 06/12 (L-1160): CEP geral da cidade — "casas viáveis no CEP" podem estar em qualquer bairro: sem a coordenada da casa não
+    // há regra dos 200 m. Com ela, a distância medida decide (até 200 m = 200 m; mais longe = a mancha, como se o DFV não tivesse nada).
+    let longe = false;
+    if (dv === 'elegivel' && o.cepGeral) {
+      t.push('O CEP é o geral da cidade: as casas viáveis dele podem estar em qualquer bairro.');
+      if (o.distViavel == null) return R('cep_geral', 'Conferir', 'info', 'Conferir: CEP geral da cidade',
+        'Este CEP vale para a cidade inteira: as casas viáveis dele podem estar em qualquer bairro. Abra o endereço no Maps, ache a casa do cliente e cole a coordenada — a ferramenta mede a distância até a casa viável mais perto e refaz a resposta. Não descarte.', { coord: true });
+      if (o.distViavel > 200) { longe = true; dv = 'sem'; t.push(`Com a coordenada da casa: ${Math.round(o.distViavel).toLocaleString('pt-BR')} m da casa viável mais perto — fora dos 200 m.`); }
+      else t.push(`Com a coordenada da casa: ${Math.round(o.distViavel).toLocaleString('pt-BR')} m da casa viável mais perto — dentro dos 200 m.`);
+    }
     if (dv === 'elegivel') {
       t.push('DFV: este número não está na base, mas há casas viáveis no CEP (regra dos 200 m).');
       if (ruim && conf) {
@@ -1230,9 +1256,13 @@
       return R('elegivel_200m', 'Pedir à Nio', 'warn', 'Pedir à Nio: liberação pelos 200 m',
         'Confira no mapa se a casa viável mais perto fica a até 200 m do cliente e <b>peça a liberação</b> pelo formulário (coordenada da casa e foto da fachada). A venda espera a Nio — a OS não sai antes.', { motivoForms: 'liberacao' });
     }
-    t.push(dv === 'sem' ? 'DFV: nenhuma casa viável no CEP.' : 'DFV: não respondeu — o pior resultado possível é "conferir".');
+    if (!longe) t.push(dv === 'sem' ? 'DFV: nenhuma casa viável no CEP.' : 'DFV: não respondeu — o pior resultado possível é "conferir".');
     // ---------------------------------------------------------------- passo 3: mancha
     if (!m && o.manchaEstado !== 'erro') return R('consultando', '', 'info', 'Consultando a mancha…', 'Portal e DFV disseram não: a mancha da Nio decide se vale pedir a liberação.');
+    if (o.cepGeral && !conf) {
+      t.push('O CEP é o geral da cidade: sem a coordenada da casa, a mancha não tem ponto.');
+      return R('cep_geral', 'Conferir', 'info', 'Conferir: CEP geral da cidade', 'Este CEP vale para a cidade inteira. Abra o endereço no Maps, ache a casa do cliente e cole a coordenada — a regra refaz com o ponto certo. Não descarte.', { coord: true });
+    }
     if (sit === 'livre') {
       t.push(`Mancha: célula livre${conf ? '' : ' (ponto provável)'}.`);
       return R('elegivel_mancha', 'Pedir à Nio', 'warn', 'Pedir à Nio: dentro da mancha', 'Não é viabilidade: <b>peça a liberação</b> pelo formulário (motivo "dentro da mancha"). A venda espera a Nio.', { motivoForms: 'mancha' });
@@ -2534,7 +2564,7 @@
     CHATWOOT_NIO_ACCOUNT, linkChatwoot, carregarCaixas, carregarCaixasConversas, numeroConversa, chipNumero, chipNumeroConversa,   // 0467: número da conversa (1265 / 0150)
     QUEM_DESTRAVA, RESULTADO_PENDENCIA, pendencia, diaCurto,   // 0064: "Em espera"
     DFV_OPCOES, DFV_OK, TEXTOS_DFV, DFV_MAPA, DFV_RESULTADO, DFV_ROTULO, dadosDfv, dfvValido, seloDfv, dfvCampos, dfvLer, ligarLinkDfv,
-    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, regraCobertura, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, manchaOrigem, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
+    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, regraCobertura, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, manchaOrigem, cepGeral, regraExtra, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n

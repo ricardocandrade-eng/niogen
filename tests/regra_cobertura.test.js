@@ -45,6 +45,14 @@ const casos = [
   ['portal fora + DFV vazio + fora confirmada: não descarta', { portal: { estado: 'erro' }, dfv: 'sem', mancha: M('fora', 'confirmada') }, 'repetir_portal'],
   ['caso L-957: cliente 961A, consulta do 961 viável', { numCliente: '961A', numConsultado: '961', portal: P('viavel', { lista: [] }), dfv: 'viavel' }, 'elegivel_200m'],
   ['961A com "Casa A" na lista do 961: é a unidade dele', { numCliente: '961A', numConsultado: '961', portal: P('viavel', { lista: ['Casa A', 'Casa B'] }), dfv: 'viavel' }, 'vender'],
+  // 06/12 (L-1160, CEP 79800-000 = Dourados inteira): CEP geral da cidade — sem a coordenada da casa, nunca 200 m nem descarte
+  ['CEP geral + DFV "200 m" sem coordenada → conferir', { cepGeral: true, portal: P('sem_viabilidade'), dfv: 'elegivel', mancha: { situacao: 'sem_ponto', cep_geral: true } }, 'cep_geral'],
+  ['CEP geral + coordenada a 120 m da viável → 200 m', { cepGeral: true, distViavel: 120, portal: P('sem_viabilidade'), dfv: 'elegivel', mancha: M('livre', 'confirmada') }, 'elegivel_200m'],
+  ['CEP geral + coordenada a 900 m + mancha livre confirmada → mancha', { cepGeral: true, distViavel: 900, portal: P('sem_viabilidade'), dfv: 'elegivel', mancha: M('livre', 'confirmada') }, 'elegivel_mancha'],
+  ['CEP geral + coordenada a 900 m + fora confirmada → sem cobertura', { cepGeral: true, distViavel: 900, portal: P('sem_viabilidade'), dfv: 'elegivel', mancha: M('fora', 'confirmada') }, 'sem_cobertura'],
+  ['CEP geral + DFV vazio sem coordenada → conferir', { cepGeral: true, portal: P('sem_viabilidade'), dfv: 'sem', mancha: { situacao: 'sem_ponto', cep_geral: true } }, 'cep_geral'],
+  ['CEP geral + DFV vazio + mancha livre provável (ponto antigo) → conferir', { cepGeral: true, portal: P('sem_viabilidade'), dfv: 'sem', mancha: M('livre') }, 'cep_geral'],
+  ['CEP geral + portal viável → vender', { cepGeral: true, portal: P('viavel'), dfv: 'elegivel' }, 'vender'],
   ['961A digitado direto e o portal deu erro', { numConsultado: '961A', portal: { estado: 'erro' }, dfv: 'elegivel' }, 'numero_letra'],
   ['número diferente (vizinha) + DFV vazio + bloqueada provável', { numCliente: '120', numConsultado: '118', portal: P('viavel'), dfv: 'sem', mancha: M('bloqueada') }, 'colar_coordenada'],
   ['portal consultando', { portal: { estado: 'rodando' }, dfv: 'viavel' }, 'consultando'],
@@ -60,7 +68,7 @@ for (const [nome, ent, esperado] of casos) {
 // nunca descarta em dúvida: "sem_cobertura" só com portal sem viabilidade, DFV sem nenhuma e mancha confirmada bloqueada/fora
 for (const [nome, ent] of casos) {
   const r = regra(ent);
-  if (r.chave === 'sem_cobertura' && !(ent.portal.resultado === 'sem_viabilidade' && ent.dfv === 'sem' && ent.mancha && ent.mancha.precisao === 'confirmada')) {
+  if (r.chave === 'sem_cobertura' && !(ent.portal.resultado === 'sem_viabilidade' && (ent.dfv === 'sem' || (ent.cepGeral && ent.distViavel > 200)) && ent.mancha && ent.mancha.precisao === 'confirmada')) {
     falhas += 1; console.log(`FALHA descarte indevido: ${nome}`);
   }
 }

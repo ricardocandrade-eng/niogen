@@ -33,7 +33,7 @@
 <link rel="stylesheet" href="assets/app.css?v=051226-gaveta">
 <script src="config.js?v=111126-20"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=061226-ponto"></script>
+<script src="assets/app.js?v=061226-cepgeral"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/novavenda.js?v=041226-0490"></script>
 <style>
@@ -472,7 +472,9 @@
         const c = { ok: 'ok', bad: 'bad', warn: 'warn' }[cor] || (v === 'viavel' ? 'ok' : v === 'sem' ? 'bad' : 'info');
         p2 = passo(2, 'warn', 'DFV', `base congelada de JF (${esc(base(r.particao))})`, `painel ao vivo fora (${esc(r.motivo || '—')}) · foto antiga — confira no mapa`, rot, c);
       } else {
-        const [rot, cor, txt] = MATCH[chaveVivo(r)] || [r.match, 'warn', ''];
+        let [rot, cor, txt] = MATCH[chaveVivo(r)] || [r.match, 'warn', ''];
+        // 06/12 (L-1160): CEP geral da cidade — as viáveis do CEP podem estar em qualquer bairro, não é regra dos 200 m
+        if (chaveVivo(r) === 'nao_encontrado' && NG.cepGeral(endComViaCep().cep)) [rot, cor, txt] = ['Viáveis na cidade', 'warn', 'CEP geral da cidade: as viáveis podem estar em qualquer bairro — cole a coordenada da casa'];
         const onde = [r.logradouro, r.bairro].filter(Boolean).join(', ');
         p2 = passo(2, cor, 'DFV', 'fachadas próximas', `${onde ? `${esc(onde)} · ` : ''}${esc(txt)} · ${seg(dfv.ms)}`, rot, cor);
       }
@@ -708,7 +710,8 @@
       portal: { estado: p.estado, resultado: s.resultado, cadastro: !!s.cadastro_endereco, uac: !!s.unidade_a_confirmar, fachadaSem: s.fachada_sem_viab || null,
         situacao: s.resultado === 'complemento_fora_lista' ? situacaoUnidade(s) : null, lista: (s.opcoes && s.opcoes.lista) || [],
         velocidade: s.velocidade, rua: ruaP, motivo: p.estado === 'erro' ? p.erro : s.motivo },
-      dfv: dfv && dfv.estado === 'rodando' ? undefined : v, mancha: mm ? mm.m : null, manchaEstado: mancha ? mancha.estado : null });
+      dfv: dfv && dfv.estado === 'rodando' ? undefined : v, mancha: mm ? mm.m : null, manchaEstado: mancha ? mancha.estado : null,
+      ...NG.regraExtra(endComViaCep(), dfv && dfv.estado === 'pronto' ? dfv.r : null) });
     regraAtual = rg;
     const carimbo = [p.estado === 'pronto' ? carPortal : '', v ? carDfv : ''].filter(Boolean).join(' · ');
     let html = rg.chave === 'consultando' ? `<span class="nota-campo">${esc(rg.rot)} ${rg.txt}</span>`
@@ -722,7 +725,7 @@
       conferir_posse: [BT.credito], conferir_fachada: [BT.liberacao('fachada'), REP, BT.mapa, BT.acompanhar()],
       repetir_portal: [REP, BT.mapa], elegivel_200m: [BT.liberacao('liberacao'), BT.mapa, BT.acompanhar(), BT.padrao],
       conferir_200m: [BT.mapa, BT.liberacao('liberacao'), BT.padrao], elegivel_mancha: [BT.liberacao('mancha'), BT.acompanhar(), BT.padrao],
-      colar_coordenada: [BT.mapa, BT.padrao], mancha_semi: [BT.padrao], sem_cobertura: [BT.padrao], consultando: [],
+      colar_coordenada: [BT.mapa, BT.padrao], cep_geral: [BT.mapa, BT.padrao], mancha_semi: [BT.padrao], sem_cobertura: [BT.padrao], consultando: [],
     })[rg.chave] || [BT.mapa, REP];
     if (s.opcoes && (s.opcoes.lista || []).length) {   // opções do portal → botões que reconsultam
       const ehComp = s.opcoes.tipo === 'complemento';

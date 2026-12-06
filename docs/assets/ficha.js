@@ -3655,13 +3655,14 @@ Registrar?`)) return;
     // 05/12: a REGRA ÚNICA (NG.regraCobertura, a mesma da Cobertura) decide; o cartão mostra a resposta e o caminho
     const rg = NG.regraCobertura({ numCliente: endForms().numero, numConsultado: endForms().numero,
       portal: { estado: 'pronto', resultado: 'sem_viabilidade', cadastro: parcial, rua: ruaP }, dfv: ver,
-      mancha: mc, manchaEstado: usaMancha && fc.mancha ? fc.mancha.estado : null });
+      mancha: mc, manchaEstado: usaMancha && fc.mancha ? fc.mancha.estado : null, ...NG.regraExtra(endForms(), r) });
     const dz = { chave: rg.chave, cor: rg.cor === 'bad' ? 'bad' : 'warn', rot: rg.rot, motivoForms: rg.motivoForms === 'cadastro' ? 'fachada' : rg.motivoForms };
     svUlt = dz.chave;
     const e = endForms();
     const quando = s.consultado_em ? NG.fmtHora(s.consultado_em) : (m && m.quando) || '';
     // os quatro passos, como na Cobertura
-    const [dRot, dCls] = ver === undefined ? ['consultando…', 'mute'] : SV_DFV[ver] || ['não respondeu', 'warn'];
+    const geral = NG.cepGeral(endForms().cep);   // 06/12 (L-1160): CEP geral da cidade
+    const [dRot, dCls] = ver === undefined ? ['consultando…', 'mute'] : ver === 'elegivel' && geral ? ['Viáveis na cidade (CEP geral)', 'warn'] : SV_DFV[ver] || ['não respondeu', 'warn'];
     const [mRot, mCls, mDet] = !usaMancha ? [ver === undefined ? 'espera o DFV' : 'não precisou', 'mute', ver === undefined ? '' : 'o DFV já resgata']
       : !fc.mancha || fc.mancha.estado === 'rodando' ? ['consultando…', 'mute', '']
         : fc.mancha.estado === 'erro' ? ['não respondeu', 'warn', fc.mancha.erro] : NG.manchaRotulo(mc);
@@ -3679,7 +3680,7 @@ Registrar?`)) return;
       ${P('Mancha', mRot, mCls, mDet2)}
       ${P('Crédito', cRot, cCls, '')}</ul>`;
     const mapa = mm ? NG.manchaMapa(mm, e.uf) : '';
-    const diag = `Portal: ✕ sem viabilidade · DFV: ${ver === 'viavel' ? '✓ fachada viável' : ver === 'elegivel' ? '✓ viáveis a 200 m' : ver === 'sem' ? 'nenhuma a 200 m' : ver === undefined ? 'consultando' : 'não respondeu'}`
+    const diag = `Portal: ✕ sem viabilidade · DFV: ${ver === 'viavel' ? '✓ fachada viável' : ver === 'elegivel' ? (geral ? 'viáveis na cidade (CEP geral)' : '✓ viáveis a 200 m') : ver === 'sem' ? 'nenhuma a 200 m' : ver === undefined ? 'consultando' : 'não respondeu'}`
       + `${usaMancha ? ` · Mancha: ${mc ? `${NG.manchaRotulo(mc)[0]}${manchaCel(mc)}` : 'consultando'}` : ''} → ${rg.rot}`;
     if (ver === undefined && !parcial) return { ver, html: `<div class="fc-vf2">${passosV}</div>` };
     const le = liberacaoEspera();
