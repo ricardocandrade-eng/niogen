@@ -33,7 +33,7 @@
 <link rel="stylesheet" href="assets/app.css?v=051226-gaveta">
 <script src="config.js?v=111126-20"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=051226-gaveta"></script>
+<script src="assets/app.js?v=061226-ponto"></script>
 <script src="assets/sidebar.js?v=031226-2"></script>
 <script src="assets/novavenda.js?v=041226-0490"></script>
 <style>
@@ -485,7 +485,7 @@
     else {
       const [rot, cls, det] = NG.manchaRotulo(mancha.m);
       const c = cls === 'mute' ? 'dim' : cls;
-      pM = passo(3, c === 'dim' ? '' : c, 'Mancha Nio', mancha.m.precisao === 'provavel' ? 'ponto provável (CEP)' : 'ponto confirmado', esc(det || '—'), rot, c);
+      pM = passo(3, c === 'dim' ? '' : c, 'Mancha Nio', NG.manchaOrigem(mancha.m) || 'ponto confirmado', esc(det || '—'), rot, c);
     }
     // 4 · Crédito (só admin/backoffice)
     let p3 = '';
@@ -627,7 +627,7 @@
     let lm = '';   // 0492: o trecho da mancha
     if (mancha && mancha.estado === 'pronto') {
       const [rot, , det] = NG.manchaRotulo(mancha.m);
-      lm = `Mancha Nio: ${rot}${det ? ` (${det})` : ''}${mancha.m.precisao === 'provavel' ? ' · ponto provável (CEP)' : ''}`;
+      lm = `Mancha Nio: ${rot}${det ? ` (${det})` : ''}${mancha.m.precisao === 'provavel' ? ` · ${NG.manchaOrigem(mancha.m)}` : ''}`;
     }
     const linhas = [`📍 *${end}*`, lp, ld, lm, lc, conc ? `➡️ *${conc}*` : ''].filter(Boolean);
     return linhas.join('\n');

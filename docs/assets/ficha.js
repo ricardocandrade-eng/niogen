@@ -3672,7 +3672,7 @@ Registrar?`)) return;
     // uma resposta só no topo (a regra única), as 4 fontes em linhas curtas (elas mesmas são o "por quê"), mapa e coordenada lado a
     // lado só quando a ação pede, e o resto recolhido em Detalhes. O "Por quê" numerado, as notas e o diagnóstico vão para o ⓘ.
     const P = (k, rot, cls, det) => `<li><span class="fc-vf2-k">${k}</span><span class="fc-pill ${cls}">${esc(rot)}</span><small title="${esc(det || '')}">${esc(det || '')}</small></li>`;
-    const mDet2 = [mDet, mc && mc.precisao === 'provavel' && !['sem_ponto', 'sem_carga'].includes(mc.situacao) ? 'ponto provável (CEP)' : ''].filter(Boolean).join(' · ');
+    const mDet2 = [mDet, mc && mc.precisao === 'provavel' ? NG.manchaOrigem(mc) : ''].filter(Boolean).join(' · ');
     const passosV = `<ul class="fc-vf2-l">
       ${P('Portal', parcial ? 'viabilidade parcial' : '✕ sem viabilidade', parcial ? 'warn' : 'bad', [parcial ? 'a Nio precisa cadastrar o endereço' : '', ruaP ? `consultou ${ruaP}` : '', quando].filter(Boolean).join(' · '))}
       ${P('DFV', dRot, dCls, ver === 'viavel' ? ruaD : ver === 'elegivel' && r ? `${r.total_fachadas_no_cep} viáveis no CEP` : '')}

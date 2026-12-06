@@ -1033,6 +1033,10 @@
         : [manchaCelula(m), ocup].filter(Boolean).join(' · ');
     return [rot, cls, det];
   }
+  // de onde veio o ponto (06/12, L-1151: o rótulo dizia "(CEP)" também quando o ponto era o da vizinha do DFV)
+  const manchaOrigem = (m) => (!m || ['sem_ponto', 'sem_carga'].includes(m.situacao) ? ''
+    : m.precisao !== 'provavel' ? (m.origem === 'dfv' ? 'ponto da fachada no DFV' : 'ponto confirmado')
+      : m.origem === 'rua' ? `ponto provável (vizinha nº ${m.ref || '?'} no DFV)` : 'ponto provável (CEP)');
   const manchaSelo = (m) => (m && m.precisao === 'provavel' && !['sem_ponto', 'sem_carga'].includes(m.situacao)
     ? '<span class="fc-pill warn" title="O pino veio só do CEP: cole a coordenada da casa (Maps) para confirmar">provável · confirme com a coordenada do Maps</span>' : '');
   const geoMem = new Map();
@@ -1069,14 +1073,24 @@
     if (colada.length === 2 && colada[0] != null && colada[1] != null) p = { lat: colada[0], lon: colada[1], origem: 'atendente', precisao: 'confirmada' };
     const f = (o.dfv && o.dfv.fonte !== 'base_congelada' && o.dfv.fachada) || null;
     if (!p && f && coordNum(f.lat) != null && coordNum(f.lon) != null) p = { lat: coordNum(f.lat), lon: coordNum(f.lon), origem: 'dfv', precisao: 'confirmada' };
+    // 06/12 (L-1151, Ricardo: "pela ficha deu célula livre e pelo Cobertura deu fora da mancha"): a ficha usava o ponto gravado pela
+    // Mari, o da viável mais próxima pela numeração (nº 4000 para a casa 6900, uns 2,9 km pela numeração métrica), e a Cobertura o
+    // do CEP. Regra única nas duas telas: a vizinha do DFV só vale como ponto se estiver a até 200 números da casa; senão, o CEP.
+    const alvo = parseInt(String(e.numero || '').replace(/\D/g, ''), 10);
+    const rDfv = o.dfv && o.dfv.fonte !== 'base_congelada' ? o.dfv : null;
+    if (!p && rDfv && Number.isFinite(alvo)) {
+      const viz = (rDfv.fachadas_no_cep || []).map((x) => ({ n: String(x.numero || ''), k: parseInt(String(x.numero || '').replace(/\D/g, ''), 10), lat: coordNum(x.lat), lon: coordNum(x.lon) }))
+        .filter((x) => Number.isFinite(x.k) && x.lat != null && x.lon != null && Math.abs(x.k - alvo) <= 200).sort((a, b) => Math.abs(a.k - alvo) - Math.abs(b.k - alvo));
+      if (viz[0]) p = { lat: viz[0].lat, lon: viz[0].lon, origem: 'rua', precisao: 'provavel', ref: viz[0].n };
+    }
     const g = o.gravada;
-    if (!p && g && g.lat != null && g.lon != null) p = { lat: Number(g.lat), lon: Number(g.lon), origem: g.origem || 'cep', precisao: g.precisao || 'provavel' };
+    if (!p && g && g.lat != null && g.lon != null && g.origem !== 'rua') p = { lat: Number(g.lat), lon: Number(g.lon), origem: g.origem || 'cep', precisao: g.precisao || 'provavel' };
     if (!p) { const x = await geoCep(e.cep); if (x) p = { ...x, precisao: 'provavel' }; }
     if (!p) return { m: { situacao: 'sem_ponto' }, viz: [], p: null };
     const [a, b] = await Promise.all([sb.rpc('mancha_ponto', { p_lat: p.lat, p_lon: p.lon }),
       sb.rpc('mancha_vizinhas', { p_lat: p.lat, p_lon: p.lon, p_raio_m: 700 })]);
     if (a.error) throw a.error;
-    return { m: { ...(a.data || {}), origem: p.origem, precisao: p.precisao, lat: p.lat, lon: p.lon }, viz: (b && b.data) || [], p };
+    return { m: { ...(a.data || {}), origem: p.origem, precisao: p.precisao, lat: p.lat, lon: p.lon, ref: p.ref || null }, viz: (b && b.data) || [], p };
   }
   // mini-mapa em SVG: a célula do ponto e as vizinhas, cor = ocupação (preto = bloqueada), pino no centro, régua de 100 m
   function manchaMapa(r, uf) {
@@ -1233,7 +1247,7 @@
       return R('mancha_semi', 'Conferir', 'info', 'Conferir com a Nio: célula semi bloqueada', 'Abra a pendência para conferir com a Nio (revisar em 2 dias). Não descarte.');
     }
     if (ruim) {
-      t.push(`Mancha: ${sit === 'bloqueada' ? 'célula bloqueada' : 'fora da mancha'}${conf ? ' (ponto confirmado)' : ' (ponto provável, só do CEP)'}.`);
+      t.push(`Mancha: ${sit === 'bloqueada' ? 'célula bloqueada' : 'fora da mancha'}${conf ? ' (ponto confirmado)' : (m.origem === 'rua' ? ` (ponto provável, da vizinha nº ${m.ref || '?'} no DFV)` : ' (ponto provável, só do CEP)')}.`);
       if (!conf) return R('colar_coordenada', 'Conferir', 'info', 'Conferir: cole a coordenada da casa', 'O ponto veio só do CEP, que erra. Antes de descartar, abra o endereço no Maps e cole a coordenada da casa — a regra refaz com o ponto certo.', { coord: true });
       if (caido || dv !== 'sem') { t.push('Falta uma fonte (portal ou DFV): não descarta.'); return R('repetir_portal', 'Conferir', 'info', 'Conferir: repita a consulta que faltou', 'Portal ou DFV não respondeu. Repita antes de decidir.'); }
       return R('sem_cobertura', 'Sem cobertura', 'bad', 'Sem cobertura', 'Portal, DFV e mancha (ponto confirmado) dizem não. Confira o CEP e o número com o cliente; estando certos, Saída › Fachada não atendida.');
@@ -2520,7 +2534,7 @@
     CHATWOOT_NIO_ACCOUNT, linkChatwoot, carregarCaixas, carregarCaixasConversas, numeroConversa, chipNumero, chipNumeroConversa,   // 0467: número da conversa (1265 / 0150)
     QUEM_DESTRAVA, RESULTADO_PENDENCIA, pendencia, diaCurto,   // 0064: "Em espera"
     DFV_OPCOES, DFV_OK, TEXTOS_DFV, DFV_MAPA, DFV_RESULTADO, DFV_ROTULO, dadosDfv, dfvValido, seloDfv, dfvCampos, dfvLer, ligarLinkDfv,
-    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, regraCobertura, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
+    dfvConsultar, dfvAoVivo, dfvVeredito, formsNioUrl, urlRespostaNio, coordBloco, semViabDecisao, regraCobertura, manchaConsultar, manchaMapa, manchaRotulo, manchaCelula, manchaSelo, manchaOrigem, geoCep, OCUP_URL, creditoIniciar, creditoStatus, viabIniciar, portalPrint, osConsultar, osResumo, osModal, bioModal, ehMeu, linkConfig, dfvPreencher, ligarDfvAuto, exigirLogin, sair, modal,
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n
