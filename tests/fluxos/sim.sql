@@ -436,8 +436,17 @@ create or replace function sim.porta_manda(p_evento text, p_antes text) returns 
 -- As regras que valem em QUALQUER cenário, conferidas no estado final. Cada uma tem um código fixo (R1…): o relatório
 -- soma por código, para mostrar qual regra mais quebra.
 create or replace function sim.invariantes(p_conversa uuid) returns void language plpgsql as $$
-declare f jsonb := sim.foto(p_conversa); cw jsonb; esp jsonb; l jsonb; saida boolean; n_lead int; n_sit int; v_sit text;
+declare f jsonb := sim.foto(p_conversa); cw jsonb; esp jsonb; l jsonb; saida boolean; n_lead int; n_sit int; v_sit text; n_janela int := 0;
 begin
+  -- 06/12/2026 (E3, X152, X194, X195, X197, X198, X204 vermelhos só à noite): o relógio do simulador é o de verdade. Rodada começada
+  -- fora do horário dos toques (9h–21h): a mensagem automática ao cliente nasce agendada para a abertura da janela (regra de ouro 6:
+  -- "nunca de madrugada") e fica pendente no fim do cenário — de dia ela sai na hora. Essa espera é o comportamento certo, não ordem
+  -- presa: a R3 não conta a ordem pendente que vence até a próxima abertura da janela. Dentro do horário nada muda (R3 inteira).
+  if not public.mari_no_horario(now(), null) then
+    select count(*)::int into n_janela from public.chatwoot_acoes a
+     where a.conversa_id = p_conversa and a.status = 'pendente' and a.executar_apos > now()
+       and a.executar_apos <= public.mari_proximo_horario(now(), null);
+  end if;
   cw := f -> 'cw'; esp := f -> 'espelho'; l := f -> 'lead' -> 0; n_lead := coalesce(jsonb_array_length(f -> 'lead'), 0);
   saida := coalesce(l ->> 'destino', f ->> 'destino') not in ('em_andamento', 'instalada') or coalesce(f -> 'venda' ->> 'status', '') = 'saida';
 
@@ -450,8 +459,9 @@ begin
      (f ->> 'humano')::boolean = (cw ->> 'agente' is not null) and (f ->> 'time')::boolean = (cw ->> 'time' is not null),
      'NIOGEN: pessoa=' || (f ->> 'humano') || ' time=' || (f ->> 'time') || ' · Chatwoot: dono=' || coalesce(cw ->> 'agente', '—') || ' time=' || coalesce(cw ->> 'time', '—')),
   ('R3', 'Não sobra ordem ao Chatwoot pendente nem em erro',
-     (f ->> 'fila_pendente')::int = 0 and (f ->> 'fila_erro')::int = 0,
-     'pendentes=' || (f ->> 'fila_pendente') || ' em erro=' || (f ->> 'fila_erro')),
+     (f ->> 'fila_pendente')::int - n_janela = 0 and (f ->> 'fila_erro')::int = 0,
+     'pendentes=' || (f ->> 'fila_pendente') || ' em erro=' || (f ->> 'fila_erro')
+       || case when n_janela > 0 then ' (esperando a janela das 9h, não contam: ' || n_janela || ')' else '' end),
   ('R4', 'Cada lead aparece uma vez só na escada', n_lead = 1, 'linhas na escada: ' || n_lead),
   ('R5', 'Lead em andamento tem de quem é a vez',
      saida or coalesce(l ->> 'destino', '') = 'instalada' or l ->> 'vez' is not null,

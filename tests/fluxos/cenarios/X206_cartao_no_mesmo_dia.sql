@@ -91,24 +91,30 @@ select sim.confere('OS fora de Aguardando Pagamento: nem lembrete nem reforço',
   'CARTAO2: ' || sim.envios_de(:'p', 'cadencia:CARTAO2') || ' · CARTAO3: ' || sim.envios_de(:'p', 'cadencia:CARTAO3'));
 
 -- 4) sem cadastro às 9h do dia seguinte → "agora" para o time (antes: 48 h)
+-- 06/12/2026: a âncora desta parte é ONTEM (d1), não hoje. Com "biometria ontem às 20h → prazo hoje às 9h" o cenário só fechava
+-- em rodada começada depois das 9h (à 0h10 o prazo ainda não venceu: "atrasado" = false). Com anteontem às 20h → ontem às 9h, o
+-- prazo já venceu a qualquer hora em que a rodada comece. A regra conferida é a mesma (_cartao_prazo_time, v_jornada, v_leads).
+select (:'d0'::timestamptz - interval '1 day') as d1 \gset
 select sim.venda_pronta('Fabi X206') as q \gset
 select sim.como('backoffice');
 select public.backoffice_momento(sim.venda(:'q'), 'os_agendar', jsonb_build_object('os', '64' || sim._conv(:'q'), 'dia', (current_date + 5)::text, 'periodo', '08:00', 'forma', 'cartao'));
 select sim.fila_rodar();
 select sim._servico();
-update public.vendas set biometria_validada_em = :'d0'::timestamptz - interval '4 hours' where id = sim.venda(:'q');   -- ontem, 20h
+update public.vendas set biometria_validada_em = :'d1'::timestamptz - interval '4 hours' where id = sim.venda(:'q');   -- anteontem, 20h
 select sim.confere('_cartao_prazo_time: 9h do dia seguinte à biometria',
-  public._cartao_prazo_time(:'d0'::timestamptz - interval '4 hours') = :'d0'::timestamptz + interval '9 hours', '');
+  public._cartao_prazo_time(:'d1'::timestamptz - interval '4 hours') = :'d1'::timestamptz + interval '9 hours', '');
 select coalesce((select nivel || ' | ' || o_que_fazer from public.v_jornada where venda_id = sim.venda(:'q') limit 1), 'sem linha') as j1 \gset
-select sim.confere('biometria ontem às 20h, sem cadastro, hoje depois das 9h: "agora" para o time ligar',
+select sim.confere('biometria anteontem às 20h, sem cadastro, prazo ontem às 9h: "agora" para o time ligar',
   :'j1' like 'agora | Cartão sem cadastro%', :'j1');
-select sim.confere('v_leads: prazo do aguarda_cartao às 9h de hoje, atrasado',
+select sim.confere('v_leads: prazo do aguarda_cartao às 9h do dia seguinte à biometria, atrasado',
   exists (select 1 from public.v_leads l where l.venda_id = sim.venda(:'q') and l.status = 'aguarda_cartao'
-           and l.prazo_em = :'d0'::timestamptz + interval '9 hours' and l.atrasado),
+           and l.prazo_em = :'d1'::timestamptz + interval '9 hours' and l.atrasado),
   (select string_agg(l.status || ' ' || coalesce(l.prazo_em::text, '-') || ' ' || l.atrasado::text, '; ') from public.v_leads l where l.venda_id = sim.venda(:'q')));
 -- a da biometria às 10h de hoje (Cora) ainda não: prazo amanhã às 9h
 select coalesce((select nivel from public.v_jornada where venda_id = sim.venda(:'c') limit 1), 'sem linha') as j2 \gset
 select sim.confere('biometria hoje às 10h: ainda não é "agora" (prazo amanhã às 9h)', :'j2' <> 'agora', :'j2');
+-- o item da conferência olha a biometria aprovada ONTEM (qualquer hora de hoje serve): a da Fabi volta para ontem às 20h
+update public.vendas set biometria_validada_em = :'d0'::timestamptz - interval '4 hours' where id = sim.venda(:'q');
 select sim.como('admin');
 select sim.confere('conferência: "Cartão sem cadastro desde ontem" acha a venda da Fabi',
   exists (select 1 from jsonb_array_elements(public.conferencia_itens('dharma')) i
