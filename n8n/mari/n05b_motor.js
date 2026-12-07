@@ -528,9 +528,14 @@ if (V7 && (conv.dados || {}).abertura && !conv.cep) {
 // 24/11 (L-276): sem cidade resolvida pelo CEP, a Mari recebe a lista das cidades atendidas (config_area, nó 4c) para reconhecer,
 // pelo texto, a cidade que está fora — antes ela só sabia pelo CEP e pedia o CEP de uma cidade que a gente não atende.
 const cidadesAtendidas = (Array.isArray(inter.cidades) ? inter.cidades : []).map((x) => x && x.cidade).filter(Boolean);
+// 07/12 (custo da API, Ricardo: "Temos que atacar o gargalo primeiro"): a lista (~2.300 tokens) ia no estado, sem cache, em toda
+// resposta antes do CEP. Agora vai num bloco próprio do system, com cache (abaixo); o estado só aponta para ele. A ordem vem do
+// banco (order by cidade), então o texto é o mesmo em toda conversa e o cache vale para todas.
+let blocoCidades = '';
 if (V7 && !cluster && conv.dentro_area !== false && cidadesAtendidas.length) {
   // 26/11 (0417/0418, área nacional): a lista vem da config_area — as cidades ativas de todos os estados; não é mais só Minas.
-  L.push(`cidades_atendidas: ${cidadesAtendidas.join(', ')} (as cidades onde a gente vende, em vários estados — a lista é do sistema). `
+  blocoCidades = `## [CIDADES_ATENDIDAS] — as cidades onde a gente vende, em vários estados (a lista é do sistema)\n${cidadesAtendidas.join(', ')}\n`;
+  L.push('cidades_atendidas: a lista está no bloco [CIDADES_ATENDIDAS], acima (as cidades onde a gente vende, em vários estados — a lista é do sistema). '
     + 'Se o cliente disser que o endereço da instalação é numa cidade que NÃO está nesta lista (de qualquer estado — inclusive de Minas), '
     + 'a cidade já é o filtro: NÃO peça CEP, número nem confirmação — despedida fora_de_area (Bloco 6b) com o nome da cidade '
     + 'que ele disse + handoff fora_de_area com [ELEGIBILIDADE: fora_area] e [CIDADE_DETECTADA: cidade]. '
@@ -546,7 +551,12 @@ const dinamico = (corte > 0 ? conteudo.promptBase.slice(corte) : '')
   .replace('{{HORARIO_COMERCIAL}}', horarioTxt)
   .replace('{{ESTADO_ATUAL}}', estadoTxt)
   .replace('{{INTERNAL_DATA}}', internalData);
-const system = [{ type: 'text', text: fixo, cache_control: { type: 'ephemeral' } }];
+// 07/12 (custo da API): cache de 1 h (era 5 min). As conversas chegam espaçadas e o cache de 5 min vencia várias vezes por
+// hora: em 06–07/12, 46 de 306 respostas regravaram o prompt fixo inteiro (~33 mil tokens), ~40% do gasto. Escrever no cache de
+// 1 h custa 2× a entrada (o de 5 min, 1,25×), mas acontece poucas vezes por dia. A lista de cidades é o 2º ponto de cache.
+const CACHE_1H = { type: 'ephemeral', ttl: '1h' };
+const system = [{ type: 'text', text: fixo, cache_control: CACHE_1H }];
+if (blocoCidades) system.push({ type: 'text', text: blocoCidades, cache_control: CACHE_1H });
 if (dinamico) system.push({ type: 'text', text: dinamico });
 
 // ── mensagens: histórico do banco + mensagem nova; alternância user/assistant ──

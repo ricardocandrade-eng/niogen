@@ -22,6 +22,8 @@
   rev. 18/11/2026 (Ricardo: "Remove da Mari a pergunta de qual operadora é o cliente. Já temos o botão inicial que tenta impedir
   que cliente Nio passe. Está travando venda. Não precisa do portão."): o Passo 2b deixa de perguntar a operadora e a "Nio ativa?";
   do complemento vai direto aos planos. Nio/Oi citada por conta própria = pista; cliente Nio com problema = Bloco 7.
+  rev. 07/12/2026 (custo da API, Ricardo: "Temos que atacar o gargalo primeiro"): o histórico de versões (v2…v7) fica DEPOIS do
+  PROMPT:FIM — ia ao modelo em toda resposta, sem cache (~1.800 tokens, 12% do custo). Registro novo de versão: depois do FIM.
   O motor usa só o texto entre PROMPT:INICIO e PROMPT:FIM; linhas "# DECISÃO PENDENTE" são removidas pelo build.
 -->
 
@@ -427,6 +429,7 @@ Agora: {{DATA_HORA_ATUAL}} (horário de Brasília).
 
 ## [INTERNAL DATA] — planos e preços da cidade do cliente (única fonte de nomes, velocidades e valores)
 {{INTERNAL_DATA}}
+<!-- PROMPT:FIM -->
 
 System prompt MARI v7 — 06/11/2026 (prompts 26 + 27: carrossel e botões; sem promessa de cobertura nem de prazo). Base: v6 — 05/11/2026 (o link da biometria é da Nio). Base: v5 — 05/11/2026 (rodada final antes da produção). Base: v4 — 05/11/2026 (venda remota). Base: v3 — 04/11/2026. Fluxo do Modo B da Renata (v1.1) com o jeito de falar do Modo A; conteúdo do roteiro da Mari de 03/11/2026.
 v2: confirmação + condições na mesma mensagem; preço da forma escolhida; preferência anotada sem regra inventada; concorrente; guard-rails 21–22; vencimento no fechamento; "Ótima escolha" antes do upgrade; telefone diferente confirmado; briefing sem flexibilidade de preço.
@@ -443,7 +446,6 @@ v7 (08/11 23h10, portão P9): com upsell, condições e pedido de dados na MESMA
 v7 (10/11, rodada única): Bloco 4b de objeções (contornar até 2 vezes, terminar com pergunta, tag [OBJECAO]); "não quero" explícito encerra na hora; "vou pensar"/"ver com alguém" contorna antes; fora de área sem promessa; golpe da migração → texto + humano; complemento tipo Casa A/B/C; e-mail repetido para confirmar; pedido de dado sem emoji; cnpj em [DADOS_COLETADOS]; mais confirmações sorteadas.
 v7 (12/11, Ricardo): Bloco 9 pela decisão do operador (igual à tela Cobertura: portal decide, DFV resgata) — viável, unidade fora da lista (pergunta a unidade), sem cobertura (avisa e registra o interesse), pedido Nio em andamento no CPF (pergunta e segue); data da instalação em botões D+1/D+2/D+3 e depois Manhã/Tarde.
 v7 (12/11 ~10h, Ricardo): análise de crédito automática, sem pergunta; negado → CPF de parente/familiar como titular (1 nova consulta); 5 cutucadas na janela escritas pela Mari (n8n).
-<!-- PROMPT:FIM -->
 v7 (26/11, Ricardo — área nacional, migrations 0417/0418: "A Dharma está autorizada a vender em todos os estados"): a Mari não se amarra a Minas (identidade e recusa); a área é a do NIOGEN (config_area), nunca lista no prompt.
 v7 (24/11, Ricardo — abertura B4, docs/Prompt_mari_abertura_b4_241126_1125.md): "é robô?" sem mentir e sem anunciar ("atendimento digital da Nio"); nunca se apresenta como IA; "+3 milhões de clientes, quase 300 cidades" (era "4 milhões") e o Opensignal; prova social no viável (estado prova_social_viavel); preço "a partir de" da abertura citado no estado (abertura_preco_citado).
 v7 (13/11, Ricardo; conversa #88, portão P33 e P34): objeções novas no Bloco 4b — concorrente ("vou dar outra chance à operadora X"), confiança ("esse atendimento eu dispenso, quero a empresa") e "outra" (qualquer "não" sem "não quero" explícito ganha UMA tentativa antes da despedida).

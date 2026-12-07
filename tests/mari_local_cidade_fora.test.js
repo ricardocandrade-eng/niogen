@@ -25,7 +25,10 @@ function motor(msg, conv, db = {}) {
 const r1 = motor('Cabo Frio no pêro', {});
 const e1 = String((r1.ctx || {}).estado || '');
 assert.ok(!r1.fixo || !r1.fixo.texto, 'cidade fora não deve virar texto fixo');
-assert.match(e1, /cidades_atendidas: Contagem, Juiz de Fora, Ipatinga/, 'lista das cidades atendidas no estado');
+// 07/12 (custo da API): a lista saiu do estado e vai num bloco do system com cache; o estado aponta para ele.
+const blocoCid = (r1.system || []).find((b) => /\[CIDADES_ATENDIDAS\]/.test(b.text)) || { text: '' };
+assert.match(blocoCid.text, /Contagem, Juiz de Fora, Ipatinga/, 'lista das cidades atendidas no bloco do system');
+assert.match(e1, /cidades_atendidas: a lista está no bloco \[CIDADES_ATENDIDAS\]/, 'o estado aponta para a lista');
 assert.match(e1, /NÃO peça CEP/, 'ordem de não pedir CEP');
 assert.match(e1, /handoff fora_de_area com \[ELEGIBILIDADE: fora_area\]/, 'ordem de encerrar como fora_de_area');
 const linhaAb = e1.split('\n').find((l) => l.startsWith('abertura_pediu_cidade')) || '';
