@@ -35,11 +35,11 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-varredura"></script>
-<script src="assets/sidebar.js?v=071226-varredura"></script>
+<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/sidebar.js?v=071226-paginas"></script>
 <script src="assets/vendasos.js?v=041226-busca2"></script>
-<script src="assets/conversa.js?v=071226-varredura"></script>
-<script src="assets/ficha.js?v=071226-varredura"></script>
+<script src="assets/conversa.js?v=071226-paginas"></script>
+<script src="assets/ficha.js?v=071226-paginas"></script>
 <style>
   :root { --db-inst: #32E000; --db-venda: #4C97EA; --db-rec: #22D3EE; --db-rosa: #FF4D6D; --db-laranja: #F2B84B; --db-roxo: #A78BFA; }
   .db-bloco { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -304,7 +304,7 @@
       NG.sb.from('importacoes').select('aplicado_em, dt_ref').eq('tipo', 'osab').not('aplicado_em', 'is', null).order('aplicado_em', { ascending: false }).limit(1),
       NG.sb.rpc('painel_meta_ritmo', { p_hoje: hoje }),
       NG.sb.from('config_regras').select('chave, valor'),
-      NG.sb.from('v_leads').select('etapa, etapa_ordem, destino, saida_motivo, saida_nome, criado_em, vez, atrasado, em_espera').limit(5000),
+      NG.todas(() => NG.sb.from('v_leads').select('etapa, etapa_ordem, destino, saida_motivo, saida_nome, criado_em, vez, atrasado, em_espera').order('criado_em').order('conversa_id')),   // 07/12: páginas de 1.000
       NG.jornada(),
       NG.sb.from('config_lead').select('tipo, codigo, nome, ordem, ajuda').order('ordem'),
       veMari ? NG.sb.rpc('biometria_radar') : null,

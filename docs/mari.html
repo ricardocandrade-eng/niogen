@@ -35,10 +35,10 @@
 <link rel="stylesheet" href="assets/app.css?v=061226-avisos">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-varredura"></script>
-<script src="assets/sidebar.js?v=071226-varredura"></script>
-<script src="assets/conversa.js?v=071226-varredura"></script>
-<script src="assets/ficha.js?v=071226-varredura"></script>
+<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/sidebar.js?v=071226-paginas"></script>
+<script src="assets/conversa.js?v=071226-paginas"></script>
+<script src="assets/ficha.js?v=071226-paginas"></script>
 </head>
 <body>
 <div class="app">
@@ -237,7 +237,7 @@
     const pOp = NG.rpcOportunidades();   // 0108: em paralelo com o resto · 14/11: a mesma resposta dividida entre abas
     teto = await NG.tetoContato();
     const [rc, rk, rp, re, rq, rcol] = await Promise.all([
-      NG.sb.from('mari_conversas').select(COLS).order('updated_at', { ascending: false }).limit(2000),
+      NG.todas(() => NG.sb.from('mari_conversas').select(COLS).order('updated_at', { ascending: false }).order('id')),   // 07/12: páginas de 1.000 (a API corta em 1.000)
       NG.sb.from('v_mari_cadencia').select('*'),
       NG.sb.from('config_planos').select('codigo, nome, nome_curto, preco, preco_cartao'),
       NG.sb.from('mari_erros').select('id, conversa_id, no_n8n, mensagem, created_at').gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(1000),
@@ -270,7 +270,7 @@
       NG.tplCadencia(),
       NG.sb.from('v_mari_sem_resposta').select('id, minutos'),   // 0081: alarme de silêncio
       NG.jornada(),   // 0090: a regra única de "precisa de ação" (a mesma do Live e do menu)
-      NG.sb.from('v_leads').select('conversa_id, etapa, etapa_nome, destino, saida_nome, status_nome, vez, plano, valor_mensal, dono').not('conversa_id', 'is', null).limit(3000),
+      NG.todas(() => NG.sb.from('v_leads').select('conversa_id, etapa, etapa_nome, destino, saida_nome, status_nome, vez, plano, valor_mensal, dono').not('conversa_id', 'is', null).order('conversa_id')),   // 07/12
     ]);
     leadDe = rl && !rl.error ? Object.fromEntries((rl.data || []).map((l) => [l.conversa_id, l])) : {};
     jorConv = rj && !rj.erro ? rj.porConversa : {};

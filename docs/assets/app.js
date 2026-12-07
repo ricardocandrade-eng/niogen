@@ -2455,10 +2455,22 @@
   // 04/12 (Ricardo: "Faz o mesmo com todas as telas"): o mesmo mapa também por venda — Vendas, Operações, Adimplência e
   // Conciliação (linha de venda) — e pronto() para a Consulta e a Cobertura, que buscam no banco.
   let nomesConvMapa = null, nomesConvVenda = null, nomesConvP = null;
+  // 07/12 (varredura): a API devolve no máximo 1.000 linhas por leitura (medido no site: limit(5000) → 1.000). Leads e conversas
+  // já passam de 600 e chegam a 1.000 em ~2 semanas. todas() lê em páginas de 1.000; fabrica() devolve a consulta nova, sem limit.
+  async function todas(fabrica, teto = 20000) {
+    const out = [];
+    for (let de = 0; de < teto; de += 1000) {
+      const r = await fabrica().range(de, de + 999);
+      if (r.error) return r;
+      out.push(...(r.data || []));
+      if ((r.data || []).length < 1000) break;
+    }
+    return { data: out, error: null };
+  }
   function nomesConversa(aoChegar, porVenda) {
     if (nomesConvMapa) return porVenda ? nomesConvVenda : nomesConvMapa;
     if (!nomesConvP) {
-      const p = Promise.resolve(sb.from('mari_conversas').select('id, venda_id, nome_contato, dnome:dados->>nome').limit(5000))
+      const p = Promise.resolve(todas(() => sb.from('mari_conversas').select('id, venda_id, nome_contato, dnome:dados->>nome').order('created_at')))
         .then((r) => {
           if (r.error) throw r.error;
           const m = {}, mv = {};
@@ -2590,7 +2602,7 @@
     aoVoltarAba, guardado, aCada,   // 13/11: aliviar a carga do Supabase
     mudou,   // 14/11 (0190): timer só refaz a leitura pesada se o banco foi gravado
     abrirLeadNumero,   // 0296: busca por L-n
-    busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD, nomesVenda, nomesConversa, nomesConversaVenda, buscaOutroNome, juntaLeads,   // 04/12: uma regra de busca para todas as telas
+    todas, busca, buscaCasa, buscaVazio, ligarBusca, semAcento, buscaNomeBanco, RE_LEAD, nomesVenda, nomesConversa, nomesConversaVenda, buscaOutroNome, juntaLeads,   // 04/12: uma regra de busca para todas as telas
     moverStatus,   // arrastar no Quadro (modais); na ficha, os mesmos campos em formulário dentro dela
     carregarUsuarios, preencherSelect,
     tplCadencia, renderTpl, nomeCadencia, cadEnviados, cadBolinhas,   // prompt 28: bolinhas da cadência
