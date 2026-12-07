@@ -333,7 +333,15 @@
     // 11/11 (Live lenta): leve = a atualização de 4 s. Antes cada rodada baixava de novo as 400 mensagens, as 200 ações e a
     // v_jornada; agora traz só as mensagens novas (depois da última), o cabeçalho e as ações. A carga completa fica para a
     // abertura, a volta à aba e depois de uma ação. A linha da jornada vem da carga compartilhada (NG.jornadaLinha).
-    async function carregar(leve) {
+    // 07/12 (varredura): com a resposta do banco acima de 4 s, cada tique começava uma carga nova e descartava a anterior
+    // (st.seq) — a conversa ficava em "Carregando…" e parava de atualizar. Agora o tique pula enquanto há carga em voo (até 20 s: carga presa não trava a tela).
+    function carregar(leve) {
+      const p = carregar0(leve);
+      st.voo = p; st.vooEm = Date.now();
+      p.catch(() => {}).finally(() => { if (st.voo === p) st.voo = null; });
+      return p;
+    }
+    async function carregar0(leve) {
       const id = o.conversaId;
       const meu = ++st.seq;
       const ult = leve === true && st.d && st.d.turnos.length ? st.d.turnos[st.d.turnos.length - 1].created_at : null;
@@ -995,6 +1003,7 @@
       anexoDesenhar();
     }
     function gravarParar(descartar) { const g = st.grav; if (!g) return; g.descartar = !!descartar; try { g.rec.stop(); } catch (e) { st.grav = null; anexoDesenhar(); } }
+    const nomeAviso = () => { const c = (st.d && st.d.c) || {}; return NG.primeiroNome((c.dados || {}).nome || c.nome_contato) || 'outro cliente'; };
     async function enviarMidia() {
       const a = st.anexo;
       if (!a || !st.d) return;
@@ -1007,7 +1016,7 @@
         const caminho = `bo/${o.conversaId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${EXT_MIME[a.mime] || 'bin'}`;
         const up = await NG.sb.storage.from('midia_conversas').upload(caminho, a.file, { contentType: a.mime, upsert: false });
         const r = up.error ? { error: up.error } : await NG.sb.rpc('backoffice_midia', { p_conversa: o.conversaId, p_caminho: caminho, p_tipo: a.tipo, p_mime: a.mime, p_nome: a.nome, p_legenda: legenda || null });
-        if (!st.vivo) return;
+        if (!st.vivo) { if (r.error) NG.toast(`Arquivo NÃO enviado (${nomeAviso()}): ${NG.msgErro(r.error)}`, 'bad'); return; }   // 07/12
         if (r.error) { item.estado = 'erro'; item.erro = NG.msgErro(r.error); NG.toast(item.erro, 'bad'); }
         else { item.acao_id = r.data && r.data.acao_id; if (r.data && r.data.assumiu) NG.toast('Conversa assumida: a Mari calou', 'ok'); if (o.aoMudar) o.aoMudar(r.data); }
         desenharMsgs();
@@ -1028,7 +1037,8 @@
         ? await NG.sb.rpc('oportunidade_enviar', { p_conversa: o.conversaId, p_texto: item.tpl ? '' : item.texto, p_assumir: !!item.op.assumir, p_template: item.tpl })
         : await NG.sb.rpc('backoffice_responder', { p_conversa: o.conversaId, p_texto: item.tpl ? '' : item.texto, p_nota: item.nota, p_template: item.tpl });
       if ((item.op || item.sopro) && !error) NG.toast(data && data.resumo ? data.resumo : 'Mensagem enviada', 'ok');
-      if (!st.vivo) return;
+      // 07/12 (varredura): o atendente trocou de cliente antes da resposta — o erro sumia sem aviso e a mensagem não tinha saído.
+      if (!st.vivo) { if (error) NG.toast(`Mensagem NÃO enviada (${nomeAviso()}): ${NG.msgErro(error)}`, 'bad'); return; }
       if (error) {
         if (item.op && !o.oportunidade) o.oportunidade = item.op;   // não saiu: o reenvio volta pela oportunidade
         item.estado = 'erro';
@@ -1270,7 +1280,7 @@
         ta.setSelectionRange(ta.value.length, ta.value.length);
       }
     });
-    const intervalo = setInterval(() => { if (document.visibilityState === 'visible') carregar(true); }, 4000);
+    const intervalo = setInterval(() => { if (document.visibilityState === 'visible' && (!st.voo || Date.now() - st.vooEm > 20000)) carregar(true); }, 4000);
     const aoVoltar = () => { if (document.visibilityState === 'visible') carregar(); };
     document.addEventListener('visibilitychange', aoVoltar);
 

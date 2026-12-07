@@ -563,13 +563,14 @@
       return { pronto, est, faltaQ, faltaV, confs, ocupado };
     }
 
+    let salvando = false;   // 07/12: ver salvar()
     function atualizar() {
       const a = avaliar();
       a.est.forEach((e, i) => { passos[i].dataset.estado = e; indEl.querySelectorAll('button')[i].dataset.estado = e; });
       if (estado.area === false && passoAtual > 1) irPara(1);
 
-      btnQualif.disabled = a.faltaQ.length > 0;
-      btnVenda.disabled = a.faltaV.length > 0;
+      btnQualif.disabled = salvando || a.faltaQ.length > 0;
+      btnVenda.disabled = salvando || a.faltaV.length > 0;
       const falta = $('g-falta');
       falta.className = `g-falta${a.faltaV.length ? '' : ' ok'}`;
       falta.textContent = a.faltaQ.length ? `Falta: ${a.faltaQ.join(' · ')}`
@@ -688,7 +689,14 @@
       atualizar();
     }
 
+    // 07/12 (varredura): uma consulta que chegava durante o salvar (DFV, duplicidade) rodava atualizar() e reacendia o botão —
+    // o 2º clique criava a venda duas vezes. Enquanto salva, nenhum botão de salvar volta.
     async function salvar(status, botao, saida) {
+      if (salvando) return;
+      salvando = true;
+      try { return await salvar0(status, botao, saida); } finally { salvando = false; }
+    }
+    async function salvar0(status, botao, saida) {
       const [linha, falta] = montar(status, saida);
       if (falta.length) { NG.toast(`Falta: ${falta.join(', ')}.`, 'bad'); return; }
       // 0490 (L-1004): a tela não grava "vendido". A venda nasce qualificada e vira venda pela porta (venda_manual_registrar):
@@ -708,8 +716,9 @@
           .then((x) => (x.error ? x : { data: { id: (x.data || {}).venda_id }, error: null }))
         : await NG.sb.from('vendas').insert(linha).select('id').single();
       if (!error && recompra) {
-        await NG.sb.from('eventos_venda').insert({ venda_id: data.id, tipo: 'alerta_recompra', detalhe: {
+        const rr = await NG.sb.from('eventos_venda').insert({ venda_id: data.id, tipo: 'alerta_recompra', detalhe: {
           cep: linha.cep, numero: linha.numero, complemento: linha.complemento, anteriores: recompra.anteriores, ultima_em: recompra.ultima_em } });
+        if (rr.error) NG.toast(`Venda salva, mas o alerta de recompra não: ${NG.msgErro(rr.error)}`, 'bad');   // 07/12
       }
       if (!error && ads.length) {
         const r = await NG.sb.from('venda_adicionais').insert(ads.map((x) => ({ venda_id: data.id, adicional_id: x.a.id, qtd: x.qtd })));

@@ -35,11 +35,11 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=061226-avisos"></script>
-<script src="assets/sidebar.js?v=061226-avisos"></script>
+<script src="assets/app.js?v=071226-varredura"></script>
+<script src="assets/sidebar.js?v=071226-varredura"></script>
 <script src="assets/vendasos.js?v=041226-busca2"></script>
-<script src="assets/conversa.js?v=051226-2"></script>
-<script src="assets/ficha.js?v=061226-avisos"></script>
+<script src="assets/conversa.js?v=071226-varredura"></script>
+<script src="assets/ficha.js?v=071226-varredura"></script>
 <style>
   :root { --db-inst: #32E000; --db-venda: #4C97EA; --db-rec: #22D3EE; --db-rosa: #FF4D6D; --db-laranja: #F2B84B; --db-roxo: #A78BFA; }
   .db-bloco { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -257,10 +257,19 @@
   const nomeMes = (m) => MESES[Number(m.slice(5, 7)) - 1];
   const mesAnterior = (m) => { const a = Number(m.slice(0, 4)), n = Number(m.slice(5, 7)); return n === 1 ? `${a - 1}-12` : `${a}-${String(n - 1).padStart(2, '0')}`; };
   const diasNoMes = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).getUTCDate();
-  const hoje = NG.diaSP(), ontem = NG.somaDias(hoje, -1), amanha = NG.somaDias(hoje, 1);
-  const mesAtual = hoje.slice(0, 7);
+  // 07/12 (varredura): hoje/ontem/mês eram fixados ao abrir a aba — passada a meia-noite, "Hoje" mostrava o dia anterior.
+  // virouDia() recalcula no começo de cada carga (botão Atualizar, volta à aba, mudança na ficha).
+  let hoje = NG.diaSP(), ontem = NG.somaDias(hoje, -1), amanha = NG.somaDias(hoje, 1);
+  let mesAtual = hoje.slice(0, 7);
   const fMes = document.getElementById('f-mes');
   let mes = mesAtual;
+  const virouDia = () => {
+    const h = NG.diaSP();
+    if (h === hoje) return;
+    const eraAtual = mes === mesAtual;
+    hoje = h; ontem = NG.somaDias(h, -1); amanha = NG.somaDias(h, 1); mesAtual = h.slice(0, 7);
+    if (eraAtual) mes = mesAtual;
+  };
   // o mês escolhido como "período" das partes que vieram do Painel (escada, saídas)
   const per = () => {
     const de = `${mes}-01`, ate = mes === mesAtual ? hoje : `${mes}-${String(diasNoMes(mes)).padStart(2, '0')}`;
@@ -283,6 +292,7 @@
   // ---------- carga ----------
   let extrasPedidos = false;
   async function carregar() {
+    virouDia();
     const iniAnt = `${mesAnterior(mesAnterior(mesAtual))}-01`;
     const pConv = time ? NG.sb.rpc('placar_conversas_dia', { p_desde: iniAnt }).then((r) => r, (e) => ({ error: e })) : Promise.resolve(null);
     const pAds = time ? NG.sb.rpc('meta_ads_dia').then((r) => (r.error ? r : { data: (r.data || []).filter((x) => x.dia >= iniAnt) }), (e) => ({ error: e })) : Promise.resolve(null);

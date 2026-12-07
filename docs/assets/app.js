@@ -497,7 +497,9 @@
 
   // ---------- formatação ----------
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const dt = (v) => (v ? new Date(v) : null);
+  // 07/12 (varredura): coluna date (AAAA-MM-DD) virava meia-noite UTC = 21h do dia anterior em São Paulo, e fmtData mostrava
+  // um dia antes em 7 pontos (volta, revisar, em espera até, "Por dia" da Live 2.0). Data pura → meio-dia de São Paulo.
+  const dt = (v) => (v ? (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? new Date(`${v}T12:00:00-03:00`) : new Date(v)) : null);
   const parts = (d, opts) => new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, ...opts }).format(d);
   const fmtData = (v) => (v ? parts(dt(v), { day: '2-digit', month: '2-digit' }) : '—');
   const fmtDataAno = (v) => (v ? parts(dt(v), { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—');

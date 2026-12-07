@@ -299,7 +299,7 @@
       daVenda('adics', () => NG.sb.from('venda_adicionais').select('qtd, comissao_prevista, config_adicionais(nome, preco)').eq('venda_id', id).order('id')),
       // Conversa da Mari que gerou a venda (a tabela só abre para admin/backoffice; para os outros vem vazia).
       ['admin', 'backoffice'].includes(perfil)
-        ? daVenda('conv', () => NG.sb.from('mari_conversas').select('id, lead_numero, chatwoot_conversation_id, chatwoot_agente, chatwoot_time, chatwoot_status, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, handoff_briefing, handoff_em, handoff_motivo, cobertura_decisao, nio_viab_resultado, nio_viab_velocidade, credito_resultado, credito_em, credito_endereco, credito_formas, credito_consultas, forma_pagamento, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, funil_etapa, funil_destino, funil_detalhe, funil_alerta, status, origem, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, venda_id, bio_lembrete_em, instalacao_avisada_para, instalacao_avisada_em, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim').eq('venda_id', id).order('created_at', { ascending: false }).limit(1))
+        ? daVenda('conv', () => NG.sb.from('mari_conversas').select('id, lead_numero, chatwoot_conversation_id, chatwoot_agente, chatwoot_time, chatwoot_status, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, handoff_briefing, handoff_em, handoff_motivo, cobertura_decisao, nio_viab_resultado, nio_viab_velocidade, credito_resultado, credito_em, credito_endereco, credito_formas, credito_consultas, forma_pagamento, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, funil_etapa, funil_destino, funil_detalhe, funil_alerta, status, origem, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, venda_id, bio_lembrete_em, instalacao_avisada_para, instalacao_avisada_em, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim, retomada_ligacao_em, janela_acao, janela_acao_em').eq('venda_id', id).order('created_at', { ascending: false }).limit(1))
         : Promise.resolve({ data: [] }),
       daVenda('contatos', () => NG.sb.from('contatos_cliente').select('id, canal, direcao, por, em, resumo, toque').eq('venda_id', id).order('em', { ascending: false }).limit(30)),
       usuariosCache ? Promise.resolve(usuariosCache) : NG.carregarUsuarios(),
@@ -420,6 +420,17 @@
       leadNum: (((rc.data || [])[0] || {}).lead_numero) || (rx27.data || {}).lead_numero || null,   // 0296: L-n
       nomeCurto,
     };
+    // 07/12 (varredura, Ricardo: "Publicar após testes"): a Live 1.0 saiu e o "Casar pedido" do portal ficou sem tela. Na ficha
+    // da venda: pedido do portal sem venda cuja sugestão é esta venda → botão Casar (portal_pedido_casar, como na Live 1.0).
+    if (ehBO()) {
+      NG.sb.from('v_andamento_pendencias').select('tipo, chave, rotulo, nome, sugestoes').eq('tipo', 'casar_pedido').then((r) => {
+        if (r.error || d !== res) return;
+        const meus = (r.data || []).filter((p) => (p.sugestoes || []).some((x) => x.venda_id === v.id));
+        if (!meus.length) return;
+        res.casar = meus;
+        if (!formAtivo && !edicao) render();
+      }, () => {});
+    }
     // 4b (b): a linha nova da jornada chega depois da ficha desenhada — troca e redesenha só se mudou
     if (pJorDepois) {
       pJorDepois.then((j) => {
@@ -1153,7 +1164,8 @@
       const antes = `${d.nomeCurto || d.v.plano_nome || '—'} · ${FORMAS[d.v.forma_pagamento] || '—'}`;
       const ok = await gravar({ plano_id: id, forma_pagamento: forma }, `Plano trocado: ${p ? p.nome : 'novo plano'} · ${FORMAS[forma]}`);
       if (ok) {
-        await NG.sb.from('eventos_venda').insert({ venda_id: d.v.id, tipo: 'plano_trocado', detalhe: { antes, depois: `${p ? p.nome : id} · ${FORMAS[forma]}` } });
+        const { error: eEv } = await NG.sb.from('eventos_venda').insert({ venda_id: d.v.id, tipo: 'plano_trocado', detalhe: { antes, depois: `${p ? p.nome : id} · ${FORMAS[forma]}` } });
+        if (eEv) NG.toast(`Plano trocado, mas o histórico não registrou: ${NG.msgErro(eEv)}`, 'bad');   // 07/12
       }
       return ok;
     },
@@ -1249,9 +1261,11 @@
   }
   async function confGerar() {
     const { data, error } = await NG.sb.rpc('parceiro_lancar_instalacao_admin', { p_venda: d.v.id });
-    if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); return false; }
     NG.toast(data && data.lancado ? `Lançamentos gerados: ${data.pontos_novos} de pontos · ${data.pagamentos_novos} de pagamento` : `Nada gerado: ${(data || {}).motivo || 'sem motivo'}`, data && data.lancado ? 'ok' : 'bad');
     await recarregar();
+    avisarOuvintes(null);
+    return true;
   }
 
   // Cartão da conferência: só venda de parceiro. Admin e backoffice agem; o resto só lê o estado.
@@ -1464,7 +1478,8 @@
   async function registrarCopia(oQue) {
     if (ultimaCopia.id === d.v.id && Date.now() - ultimaCopia.em < 600000) return;
     ultimaCopia = { id: d.v.id, em: Date.now() };
-    await NG.sb.from('eventos_venda').insert({ venda_id: d.v.id, tipo: 'portal_dados_copiados', detalhe: { o_que: oQue } });
+    const { error } = await NG.sb.from('eventos_venda').insert({ venda_id: d.v.id, tipo: 'portal_dados_copiados', detalhe: { o_que: oQue } });
+    if (error) { ultimaCopia = { id: null, em: 0 }; console.warn('portal_dados_copiados', error.message); }   // 07/12: tenta de novo na próxima cópia
   }
   async function copiar(texto, ok) {
     try { await navigator.clipboard.writeText(texto); NG.toast(ok, 'ok'); return true; } catch (e) { NG.toast('Não deu para copiar — selecione e copie à mão.', 'bad'); return false; }
@@ -2562,7 +2577,7 @@
     const credP = Promise.resolve(NG.sb.from('operador_consultas').select('origem, resultado, criado_em').eq('conversa_id', cid).eq('tipo', 'credito').order('criado_em', { ascending: false }).limit(1))
       .then((r) => (r && !r.error && r.data && r.data[0]) || null, () => null);
     const [rc, jo, rq, rk, rn, rt, rb, ultFala, fnome, lead, lcfg] = await Promise.all([
-      NG.sb.from('mari_conversas').select('id, lead_numero, venda_id, telefone, cidade, cep, numero, complemento, endereco_cep, rua_conferir, rua_conferir_em, nio_viab_em, nio_viab_velocidade, cobertura_decisao, cobertura_em, cobertura_detalhe, forma_pagamento, instalacao_preferencia, cluster, segmento, uf, origem, nome_contato, dados, plano_escolhido, chatwoot_conversation_id, chatwoot_status, chatwoot_agente, chatwoot_time, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, nio_viab_resultado, credito_resultado, credito_em, credito_origem, credito_endereco, credito_formas, credito_consultas, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, status, handoff_motivo, handoff_briefing, handoff_em, quadro_encerrada_motivo, espera_ate, espera_motivo, espera_em, funil_etapa, funil_destino, funil_detalhe, funil_alerta, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim').eq('id', cid).maybeSingle(),
+      NG.sb.from('mari_conversas').select('id, lead_numero, venda_id, telefone, cidade, cep, numero, complemento, endereco_cep, rua_conferir, rua_conferir_em, nio_viab_em, nio_viab_velocidade, cobertura_decisao, cobertura_em, cobertura_detalhe, forma_pagamento, instalacao_preferencia, cluster, segmento, uf, origem, nome_contato, dados, plano_escolhido, chatwoot_conversation_id, chatwoot_status, chatwoot_agente, chatwoot_time, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, nio_viab_resultado, credito_resultado, credito_em, credito_origem, credito_endereco, credito_formas, credito_consultas, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, status, handoff_motivo, handoff_briefing, handoff_em, quadro_encerrada_motivo, espera_ate, espera_motivo, espera_em, funil_etapa, funil_destino, funil_detalhe, funil_alerta, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim, retomada_ligacao_em, janela_acao, janela_acao_em').eq('id', cid).maybeSingle(),
       NG.jornadaLinha({ conversa: cid }),
       NG.sb.from('v_mari_quadro_jornada').select('coluna, itens, itens_total, itens_validados, faltam, plano_nome, trava_cliente_nio, trava_endereco_nio, trava_viabilidade').eq('id', cid).maybeSingle(),
       NG.sb.rpc('mari_cadencia_avaliar', { p_conversa: cid }).maybeSingle(),   // 13/11: só esta conversa (60 ms; a view avalia todas)
@@ -3184,7 +3199,7 @@ Registrar?`)) return;
       if (acao === 'conf-tent-ok' || acao === 'conf-tent-nao') { b.disabled = true; await confTentativa(acao === 'conf-tent-ok'); return; }
       if (acao === 'conf-aprovar') { b.disabled = true; const ok = await gravar({ conferencia_status: 'aprovada' }, 'Conferência aprovada'); if (!ok && b.isConnected) b.disabled = false; return; }
       if (acao === 'conf-form-reprovar' || acao === 'conf-form-devolver') { formAtivo = acao === 'conf-form-reprovar' ? 'conf_reprovar' : 'conf_devolver'; render(); return; }
-      if (acao === 'conf-gerar') { b.disabled = true; await confGerar(); return; }
+      if (acao === 'conf-gerar') { b.disabled = true; if (!(await confGerar()) && b.isConnected) b.disabled = false; return; }   // 07/12: erro não deixa o botão morto
       if (acao === 'conf-form-indevida') { formAtivo = 'conf_indevida'; render(); return; }
       if (acao === 'conf-desmarcar-indevida') { b.disabled = true; if (!(await confIndevida(false, null)) && b.isConnected) b.disabled = false; return; }
       if (acao === 'and-visto') {
@@ -3246,6 +3261,7 @@ Registrar?`)) return;
     NG.toast(`${NG.primeiroNome(v.cliente_nome)} → ${STATUS_MAP[destino].curto}`, 'ok');
     NG.limparCache();
     await recarregar();
+    avisarOuvintes(null);   // 07/12 (varredura): a lista atrás da ficha não sabia da mudança
   }
 
   document.addEventListener('click', (ev) => {
@@ -4638,7 +4654,8 @@ Registrar?`)) return;
     if (lig) {
       const ligou = (d.contatos || []).find((x) => x.canal === 'ligacao' && ms(x.em) > lig.prev - 24 * HMS);
       const d3R = lig.ret && seq.find((p) => p.ret && p.cod === 'D3' && p.st === 'ok');
-      if (ligou) { lig.st = 'ok'; lig.em = ms(ligou.em); } else if (k && k.ligar_sugerido) lig.st = 'agora';
+      const ligouR = lig.ret && c.retomada_ligacao_em && ms(c.retomada_ligacao_em) >= ms(c.retomada_passo_em);   // 07/12: retomada_ligacao (0315)
+      if (ligou || ligouR) { lig.st = 'ok'; lig.em = ms(ligouR ? c.retomada_ligacao_em : ligou.em); } else if (k && k.ligar_sugerido) lig.st = 'agora';
       else if (lig.ret) lig.st = d3R && agora >= lig.prev ? (agora < (lig.ate || ms(c.retomada_desde) + 4 * 24 * HMS) ? 'agora' : 'pul') : 'fut';   // Retomada: liga entre D3 + 1 dia e o D7
       else if (agora > lig.prev + 2 * 24 * HMS) lig.st = 'pul';
     }
@@ -4679,12 +4696,16 @@ Registrar?`)) return;
     const verTexto = prox && prox.texto ? `<button type="button" class="fc-link" data-f="fc-cadp" data-c="${prox.cod}">Ver o texto</button>` : '';
     const emSaida = (v && v.status === 'saida') || lead.destino === 'saida' || lead.destino === 'teste_duplicada';
     const ligR = retAtiva && lig && lig.ret && lig.st === 'agora';
+    const RL_BTS = '<button type="button" class="btn btn-sm" data-f="fc-rl" data-res="atendeu" title="O cliente atendeu: registra e abre a conversa para você anotar.">Atendeu</button>'
+      + '<button type="button" class="btn btn-sm" data-f="fc-rl" data-res="nao_atendeu" title="Registra a tentativa. O D7 sai na data se ele não responder.">Não atendeu</button>'
+      + '<button type="button" class="btn btn-sm btn-ghost" data-f="fc-rl" data-res="pular" title="Não vai ligar (com motivo). A Mari segue com o D7.">Pular</button>';
     const proxR = retAtiva ? seq.find((p) => p.ret && p.st === 'prox') : null;
     if (retAtiva && !c.nao_contatar) {
       // 18/11: a Retomada continua mandando mensagem mesmo com o lead em Saída — a ficha não pode dizer "encerrada".
       const ondeSaida = emSaida ? ` O lead está em Saída${lead.saida_nome ? ` · ${esc(lead.saida_nome)}` : ''}, mas a Retomada segue.` : '';
       const proxRTxt = proxR ? `Próximo: <b>${esc(proxR.rot)} · ${esc(proxR.cod === 'FIM' ? cadDia(proxR.em) : cadQuando(proxR.em))}</b>.` : '';
-      if (ligR) set('warn', 'ligar', `Retomada: hora de ligar — o D3 saiu e o cliente não respondeu. A Mari não liga.${ondeSaida} ${proxRTxt}`, v ? '<button type="button" class="btn btn-sm" data-f="fc-reg">Registrar a ligação</button>' : '');
+      // 07/12 (varredura): o resultado da ligação era dado na Live 1.0 (93 vezes em 7 dias); agora aqui, pela mesma porta (retomada_ligacao).
+      if (ligR) set('warn', 'ligar', `Retomada: hora de ligar — o D3 saiu e o cliente não respondeu. A Mari não liga.${ondeSaida} ${proxRTxt}`, RL_BTS);
       else set('ok', 'retomada', `Retomada no ar (D3 → Ligar → D7 → D15).${ondeSaida} ${proxRTxt} Se o cliente responder, a Mari atende.`);
     } else if (emSaida) {
       const sr = lead.saida_motivo === 'sem_resposta';
@@ -4721,6 +4742,22 @@ Registrar?`)) return;
     } else if (!seq.length) set('mute', 'sem cadência', 'Sem cadência: o cliente ainda não escreveu e o lead não veio de formulário.');
     else if (seq.every((p) => p.st === 'ok' || p.st === 'pul')) set('mute', 'terminou', 'Todos os lembretes desta rodada já saíram ou passaram.');
     else set('ok', 'andando', 'Nada marcado agora: o próximo lembrete aparece aqui quando o banco agendar.');
+    // 07/12 (varredura): venda esperando o cliente com a janela de 24 h fechada — o que a Live 1.0 dava (venda_janela, 0324).
+    const jfVenda = v && ['0_qualificado', '1_vendido'].includes(v.status) && !c.nao_contatar && L && agora - L > 24 * HMS
+      && !(c.janela_acao_em && agora - ms(c.janela_acao_em) < 24 * HMS);
+    if (jfVenda) {
+      P.linha = `${P.linha} · <b>Janela de 24 h fechada</b>: ligue ou mande o template aprovado.`;
+      P.acao = `${P.acao || ''}<button type="button" class="btn btn-sm" data-f="fc-jf" data-acao="atendeu" title="Registra que o cliente atendeu e abre a conversa.">Atendeu</button>`
+        + '<button type="button" class="btn btn-sm" data-f="fc-jf" data-acao="nao_atendeu" title="Registra a ligação. Volta amanhã se ele seguir calado.">Não atendeu</button>'
+        + '<button type="button" class="btn btn-sm" data-f="fc-jf" data-acao="template" title="Manda o template aprovado do degrau. Se ele responder, a janela abre de novo.">✉ Template</button>';
+      if (P.tom === 'ok' || P.tom === 'mute') { P.tom = 'warn'; P.pill = 'janela fechada'; P.pillCls = 'warn'; }
+    }
+    if (d.casar && d.casar.length) {
+      const p0 = d.casar[0];
+      P.linha = `${P.linha} · Portal: pedido nº <b>${esc(p0.chave)}</b> (${esc(p0.rotulo || '')}${p0.nome ? ` · ${esc(p0.nome)}` : ''}) sem venda no NIOGEN — é desta venda?`;
+      P.acao = `${P.acao || ''}<button type="button" class="btn btn-sm btn-acc" data-f="fc-casar" data-pedido="${esc(p0.chave)}" title="O status do portal passa a valer para esta venda.">Casar pedido</button>`;
+      if (P.tom === 'ok' || P.tom === 'mute') { P.tom = 'warn'; P.pill = 'casar pedido'; P.pillCls = 'warn'; }
+    }
     if (P.tom !== 'ok') seq.forEach((p) => { if (p.st === 'fut') p.sub = ''; });
     // Resumo de uma linha (faixa acima da caixa da conversa).
     const nOk = seq.filter((p) => p.st === 'ok').length;
@@ -4728,6 +4765,47 @@ Registrar?`)) return;
     P.resumo = P.tom === 'ok' && prR ? `Lembretes${nOk ? ` · ${nOk} enviado${nOk > 1 ? 's' : ''}` : ''} · próximo ${prR.rot} ${prR.cod === 'FIM' ? cadDia(prR.em) : cadQuando(prR.em)}`
       : `Lembretes · ${P.pill}${P.tom === 'warn' && /com /.test(P.linha) && comPessoa ? `: com ${quem}` : ''}`;
     return P;
+  }
+  // 07/12 (varredura, Ricardo: "Publicar após testes"): as três ações que só a Live 1.0 tinha — resultado da ligação da Retomada
+  // (retomada_ligacao, 0315), ligação/template da venda com a janela fechada (venda_janela, 0324) e casar o pedido do portal
+  // (portal_pedido_casar, 0105). Mesmas funções do banco; a ficha só chama.
+  async function acaoLive1(a, b) {
+    const cv = d && (d.soConversa ? d.conv : d.convInfo);
+    let fn, arg, abrirConversa = false;
+    if (a === 'fc-rl') {
+      if (!cv || !cv.id) return;
+      let motivo = null;
+      if (b.dataset.res === 'pular') {
+        const fd = await NG.modal(`<h3>Pular a ligação da Retomada</h3>
+          <p>A Mari segue: se o cliente não responder, o D7 sai na data.</p>
+          <label class="campo">Por quê?<select name="motivo" required><option value="">Escolha…</option><option>Telefone inválido</option><option>Já falei por mensagem</option><option>Não vale ligar</option><option>Outro</option></select></label>`);
+        if (!fd) return;
+        motivo = String(fd.get('motivo') || '') || null;
+      }
+      [fn, arg] = ['retomada_ligacao', { p_conversa: cv.id, p_resultado: b.dataset.res, p_motivo: motivo }];
+      abrirConversa = b.dataset.res === 'atendeu';
+    } else if (a === 'fc-jf') {
+      if (!cv || !cv.id) return;
+      if (b.dataset.acao === 'template') {
+        const ok = await NG.modal(`<h3>Mandar o template</h3>
+          <p>A janela de 24 h fechou: só sai mensagem aprovada pela Meta. Vai o template do degrau — <b>Lead qualificado</b>: retomada com o seu nome; <b>Pedido</b>: o lembrete da biometria.</p>
+          <p class="apagado">Se ele responder, a janela abre de novo.</p>`);
+        if (!ok) return;
+      }
+      [fn, arg] = ['venda_janela', { p_conversa: cv.id, p_acao: b.dataset.acao, p_motivo: null }];
+      abrirConversa = b.dataset.acao === 'atendeu';
+    } else {
+      if (!d.v || !confirm(`Casar o pedido ${b.dataset.pedido} do portal com a venda de ${NG.primeiroNome(d.v.cliente_nome)}? O status do portal passa a valer para esta venda.`)) return;
+      [fn, arg] = ['portal_pedido_casar', { p_pedido: b.dataset.pedido, p_venda: d.v.id }];
+    }
+    b.disabled = true;
+    const { data, error } = await NG.sb.rpc(fn, arg);
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); if (b.isConnected) b.disabled = false; return; }
+    NG.toast((data && (data.resumo || data.feito)) || 'Registrado', data && data.alerta ? 'bad' : 'ok');
+    if (a === 'fc-casar' && d) d.casar = null;
+    await recarregar();
+    avisarOuvintes(null);
+    if (abrirConversa) { fc.aba = 'conv'; render(); }
   }
   // Nunca derruba a ficha: se a leitura falhar, a faixa some e a ficha abre igual.
   function posPassos() {
@@ -5612,6 +5690,7 @@ Registrar?`)) return;
     if (a === 'fc-hf') { fc.histF = b.dataset.h; render(); return; }
     if (a === 'fc-reg') { fc.reg = !fc.reg; fc.cad = false; if (fc.reg) fc.aba = 'conv'; render(); if (fc.reg) { const i = raiz.querySelector('[data-fc-resumo]'); if (i) i.focus(); } return; }
     if (a === 'fc-cad') { fc.cad = !fc.cad; fc.reg = false; render(); return; }
+    if (a === 'fc-rl' || a === 'fc-jf' || a === 'fc-casar') { acaoLive1(a, b).catch((e) => NG.toast(e.message || String(e), 'bad')); return; }   // 07/12: ações que eram da Live 1.0
     if (a === 'fc-cadp') { fc.cadp = fc.cadp === b.dataset.c ? null : b.dataset.c; render(); return; }
     if (a === 'fc2-et') { const k = b.dataset.k; if (b.dataset.on === '1') { fc.etapa = null; fc.etapaX = true; } else { fc.etapa = k; fc.etapaX = false; } fc.passo = false; fc.ver = null; fc.conf = false; fc.pend = false; if (fc.aba !== 'jor' && window.matchMedia('(max-width: 900px)').matches) fc.aba = 'jor'; render(); return; }
     if (a === 'fc2-abre') { fc.etapa = b.dataset.k; fc.etapaX = false; fc.passo = false; fc.ver = null; fc.aba = 'jor'; render(); return; }

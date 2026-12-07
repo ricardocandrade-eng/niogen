@@ -35,10 +35,10 @@
 <link rel="stylesheet" href="assets/app.css?v=061226-avisos">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=061226-avisos"></script>
-<script src="assets/sidebar.js?v=061226-avisos"></script>
-<script src="assets/conversa.js?v=051226-2"></script>
-<script src="assets/ficha.js?v=061226-avisos"></script>
+<script src="assets/app.js?v=071226-varredura"></script>
+<script src="assets/sidebar.js?v=071226-varredura"></script>
+<script src="assets/conversa.js?v=071226-varredura"></script>
+<script src="assets/ficha.js?v=071226-varredura"></script>
 <style>
   /* 22/11 (novo layout, passo 3) — só desta tela. O celular (≤ 640 px) e a tela estreita (≤ 900 px) seguem as regras do app.css. */
   .cv-busca { display: flex; gap: 8px; align-items: center; }
@@ -308,7 +308,29 @@
     return filtro(NG.sb.rpc('conversas_lista')).order('ultima_em', { ascending: false }).limit(modo === 'topo' ? 60 : 500)
       .then((r) => (r.error ? filtro(NG.sb.from('v_conversas').select('*')).order('ultima_em', { ascending: false }).limit(500) : r));
   };
-  const guardar = (data) => { lista = (data || []).map((c) => ({ ...c, nome: NG.nomeLegivel(c.nome, c.telefone) })); };   // 16/11: nome legível (conversa 119)
+  const guardar = (data) => { lista = (data || []).map((c) => ({ ...c, nome: NG.nomeLegivel(c.nome, c.telefone) })); buscaBancoQ = null; };   // 16/11: nome legível (conversa 119)
+  // 07/12 (varredura): a lista local tem as 500 mais recentes (já são mais de 600 conversas) — a busca por nome ou telefone
+  // não achava as antigas. Com a lista cheia, a busca também pergunta ao banco e junta as que casarem (até 100).
+  let buscaBancoQ = null, buscaBancoT = null;
+  function buscarNoBanco(q) {
+    if (!q || lista.length < 500 || q === buscaBancoQ) return;
+    buscaBancoQ = q;
+    clearTimeout(buscaBancoT);
+    buscaBancoT = setTimeout(async () => {
+      const b = NG.busca(q);
+      if (!b || b.lead != null) return;   // número de lead: a regra única já abre a ficha (buscaVazio)
+      let qy = NG.sb.rpc('conversas_lista'), confere = () => true;
+      if (b.dig != null) { if (b.dig.length < 4) return; qy = qy.ilike('telefone', `%${b.dig}%`).limit(100); }
+      else { const r = NG.buscaNomeBanco(qy, q); qy = r.q; confere = r.confere; }
+      const { data, error } = await qy;
+      if (error || !data || buscaBancoQ !== q) return;
+      const ids = new Set(lista.map((c) => c.id));
+      const novos = data.filter((c) => !ids.has(c.id) && confere(c.nome || ''));
+      if (!novos.length) return;
+      lista = lista.concat(novos.map((c) => ({ ...c, nome: NG.nomeLegivel(c.nome, c.telefone) })));
+      render();
+    }, 350);
+  }
   async function carregar() {
     // 22/11 (regra 19): as três leituras saem juntas; a lista aparece assim que a v_conversas chega, e os selos que dependem
     // das outras duas (nome da etapa, "fora da Live") entram quando elas chegarem.
@@ -340,6 +362,7 @@
 
   function render() {
     const q = buscaEl.value.trim().toLowerCase();
+    buscarNoBanco(q);
     // 04/12: a regra única de busca (NG.busca): "641" ou "L-641" = o lead; 6+ dígitos = telefone; texto sem acento.
     const b = NG.busca(q, render);
     const nv = b && b.palavras ? NG.nomesVenda(render) : null;   // 04/12: o nome do cliente na venda também (chega na 1ª busca)
