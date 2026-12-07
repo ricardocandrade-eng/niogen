@@ -693,6 +693,25 @@ if (!erroApi) {
 } else {
   erro = { no: tentativa === 2 ? '6r · Claude (correção)' : '6 · Claude', mensagem: `Claude API: ${erroApi}`, payload: { prompt: ctx.promptVersao } };
   texto = 'Tive uma instabilidade aqui 😕 Pode me mandar sua última mensagem de novo?';
+  // 07/12 (varredura; Ricardo: "Só o C publicado"): em 06/12 13h28–14h52 a API ficou sem crédito e a Mari mandou esta frase
+  // 11 vezes a 3 leads, sem chamar ninguém ("deve ser golpe tô fora"). Erro que não passa com o reenvio (crédito, cobrança,
+  // chave, permissão) ou a 2ª falha seguida na mesma conversa → uma frase só e o time chamado (handoff pedido_humano).
+  const ERRO_FIXO = /credit balance|billing|insufficient|quota|invalid x-api-key|authentication|permission|not_found_error|model:/i;
+  const histE = Array.isArray((prep.consolidado || {}).historico) ? prep.consolidado.historico : [];
+  const ultMariE = [...histE].reverse().find((h) => h && h.papel === 'mari');
+  const repetiu = !!(ultMariE && /tive uma instabilidade aqui/i.test(String(ultMariE.texto || '')));
+  if (ERRO_FIXO.test(String(erroApi)) || repetiu) {
+    texto = 'Só um instante, já chamei o nosso time para te responder por aqui 😊';
+    if (!handoffYaml) {
+      handoffYaml = {
+        motivo_handoff: 'pedido_humano',
+        briefing_humano: `A Mari está fora do ar (${String(erroApi).slice(0, 160)}) e disse ao cliente que o time responde. `
+          + `Responder a última mensagem dele: «${String((prep.consolidado || {}).mensagem || '').slice(0, 200)}».`,
+      };
+      tags.handoff = handoffYaml;
+    }
+    erro.payload.chamou_time = ERRO_FIXO.test(String(erroApi)) ? 'erro_fixo' : 'falha_repetida';
+  }
 }
 
 // ── 4b. balões ("||", até 3) e regra de emoji da v3 (correção determinística, contada em emojiAjustes) ──
@@ -2033,7 +2052,8 @@ if (posVenda) {
   const promessaTime = !!(erro && /filtro de sa[ií]da/.test(String(erro.mensagem || '')));
   let porque = null;
   if (promessaTime) porque = 'a resposta da Mari foi barrada pelo filtro e ela disse que o time confirma';
-  else if (erro) porque = null;   // instabilidade do Claude: o cliente reenvia, sem chamar ninguém
+  else if (erro && erro.payload && erro.payload.chamou_time) porque = 'a Mari está fora do ar (API) e disse que o time responde';   // 07/12
+  else if (erro) porque = null;   // instabilidade do Claude (1ª falha): o cliente reenvia, sem chamar ninguém
   else if (assunto === 'pedido_os') porque = cancelar ? 'cliente fala em cancelar' : 'pedido, OS, visita ou remarcação';
   else if (cancelar) porque = 'cliente fala em cancelar (retenção)';
   else if (assunto === 'outro') porque = 'assunto fora da matriz';
