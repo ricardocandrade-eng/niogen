@@ -29,6 +29,10 @@ WF_NOME = 'auditoria_mari'
 ID_KEY = 'auditoria_mari_workflow_id'
 MODELO = 'claude-sonnet-5-5'
 ROTA_TESTE = 'niogen-auditoria-mari-teste'
+# 07/12 (custo da API, P190 — Ricardo: "pausa a auditoria"): a diária das 7h30 fica desligada (nó desativado, ~US$ 10/mês).
+# O pedido avulso pelo NIOGEN ("Auditar esta conversa", enquete de 2 min) continua: só chama o Claude quando alguém pede.
+# Religar: DIARIA_PAUSADA = False e "estrutura".
+DIARIA_PAUSADA = True
 
 SISTEMA = """Você audita a Mari, assistente de IA que atende no WhatsApp os leads de uma revenda credenciada (PAP) da Nio Internet
 (fibra). O objetivo da Mari é VENDA QUALIFICADA: cliente com cobertura, plano escolhido, dados completos e pedido aberto pelo time,
@@ -158,7 +162,9 @@ def build(ids):
             'options': {'timeout': 60000}}, x, y, credentials=sb_cred, retryOnFail=True, maxTries=2, waitBetweenTries=5000)
 
     add('1 · 7h30 diária', 'n8n-nodes-base.scheduleTrigger', 1.2,
-        {'rule': {'interval': [{'field': 'cronExpression', 'expression': '30 7 * * 1-6'}]}}, 0, 0)
+        {'rule': {'interval': [{'field': 'cronExpression', 'expression': '30 7 * * 1-6'}]}}, 0, 0,
+        **({'disabled': True, 'notes': 'PAUSADA em 07/12 (custo da API) — DIARIA_PAUSADA no deploy_auditoria_mari.py.',
+            'notesInFlow': True} if DIARIA_PAUSADA else {}))
     add('1p · pedidos a cada 2 min', 'n8n-nodes-base.scheduleTrigger', 1.2,
         {'rule': {'interval': [{'field': 'cronExpression', 'expression': '*/2 8-22 * * *'}]}}, 0, 160,
         notes='Pedido feito no NIOGEN (auditoria_mari_pedir). Sem pedido, o nó 3 encerra sem chamar o Claude.', notesInFlow=True)

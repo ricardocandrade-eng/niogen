@@ -19,7 +19,10 @@
         0,
         0
       ],
-      "id": "f2614591-e209-539c-a9eb-4a3835476bb5"
+      "id": "f2614591-e209-539c-a9eb-4a3835476bb5",
+      "disabled": true,
+      "notes": "PAUSADA em 07/12 (custo da API) — DIARIA_PAUSADA no deploy_auditoria_mari.py.",
+      "notesInFlow": true
     },
     {
       "parameters": {
