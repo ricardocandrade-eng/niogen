@@ -3954,3 +3954,10 @@ button.at-chip { cursor: pointer; }
 .at-lead span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-lead em { font-style: normal; color: var(--bad-fg); white-space: nowrap; }
 @media (max-width: 640px) { .at-lead { grid-template-columns: 1fr auto; } .at-lead span { display: none; } }
+
+/* 06/12: botão × dos avisos fecháveis (NG.fecharBt) — o aviso volta só se o conteúdo mudar */
+.ng-x { flex: 0 0 auto; margin-left: auto; width: 26px; height: 26px; border-radius: 6px; border: 1px solid transparent; background: none; color: inherit; opacity: .7; font-size: 18px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.ng-x:hover, .ng-x:focus-visible { opacity: 1; border-color: currentColor; }
+[data-ng-aviso][hidden] { display: none !important; }
+.faixa[data-ng-aviso] { position: relative; padding-right: 40px; }
+.faixa > .ng-x { position: absolute; top: 6px; right: 6px; }

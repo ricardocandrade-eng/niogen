@@ -32,13 +32,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=051226-gaveta">
+<link rel="stylesheet" href="assets/app.css?v=061226-avisos">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=061226-cepgeral"></script>
-<script src="assets/sidebar.js?v=031226-2"></script>
+<script src="assets/app.js?v=061226-avisos"></script>
+<script src="assets/sidebar.js?v=061226-avisos"></script>
 <script src="assets/conversa.js?v=051226-2"></script>
-<script src="assets/ficha.js?v=061226-cepgeral"></script>
+<script src="assets/ficha.js?v=061226-avisos"></script>
 </head>
 <body>
 <div class="app">
@@ -638,7 +638,7 @@
       }).join('')}</div>
       <div class="mp-fun-pe">
         <div title="Vendas criadas no mês (sem Saída). A meta conta as instaladas."><span class="mp-k">Vendas no mês</span><b>${NG.fmtNum(f.vendas_mes || 0)}</b><small>${NG.fmtNum(inst)} instaladas · meta ${NG.fmtNum(meta)}</small><span class="mp-meta"><i style="width:${pm}%"></i></span></div>
-        <div class="rs" title="Soma do valor por mês das conversas abertas sem venda que já viram os planos ou escolheram um. 🔥 = oportunidades no Live."><span class="mp-k">Em negociação</span><b>${NG.fmtMoeda(neg.valor || 0)}<small>/mês</small></b><small>${NG.fmtNum(neg.conversas || 0)} ${neg.conversas === 1 ? 'conversa' : 'conversas'} · <a href="fila.html">🔥 ${nOp}</a></small></div>
+        <div class="rs" title="Soma do valor por mês das conversas abertas sem venda que já viram os planos ou escolheram um. 🔥 = oportunidades no Live."><span class="mp-k">Em negociação</span><b>${NG.fmtMoeda(neg.valor || 0)}<small>/mês</small></b><small>${NG.fmtNum(neg.conversas || 0)} ${neg.conversas === 1 ? 'conversa' : 'conversas'} · <a href="live2.html">🔥 ${nOp}</a></small></div>
       </div>`;
   }
   const chaveFeed = (r) => `${r.em}|${r.tipo}|${r.conversa_id || ''}|${r.texto}`;
@@ -712,7 +712,7 @@
         <div class="mp-rit-n">
           <div title="Conversas (últimas 3 h) em que a última fala é do cliente: ainda sem resposta da Mari ou do time."><b class="${espMax >= alerta ? 'bad-txt' : esp ? 'warn-txt' : ''}">${NG.fmtNum(esp)}</b><small>${esp ? `esperando · a maior há ${espMax < 1 ? '<1' : NG.fmtNum(Math.round(espMax))} min` : 'esperando resposta'}</small></div>
           <div title="Na última hora: da fala do cliente até a próxima resposta (Mari ou time). Típico = metade sai até esse tempo; lento = 9 em 10."><b>${r.resposta_p50_s ? segTxt(r.resposta_p50_s) : '—'}</b><small>resposta típica${r.resposta_p90_s ? ` · lenta ${segTxt(r.resposta_p90_s)}` : ''}</small></div>
-          <div title="Conversas com ${lim.quente_falas ?? 3} ou mais mensagens do cliente na última hora — estão no Na mira da Live."><b class="${r.quentes ? 'warn-txt' : ''}">${NG.fmtNum(r.quentes || 0)} 🔥</b><small>quentes na última hora · <a href="fila.html">Na mira</a></small></div>
+          <div title="Conversas com ${lim.quente_falas ?? 3} ou mais mensagens do cliente na última hora — estão no Na mira da Live."><b class="${r.quentes ? 'warn-txt' : ''}">${NG.fmtNum(r.quentes || 0)} 🔥</b><small>quentes na última hora · <a href="live2.html">Na mira</a></small></div>
         </div>
       </div>`;
     // conversa por hora (24 h): cliente × Mari × média da semana
@@ -1181,7 +1181,7 @@
     const op = opDe[c.id];
     return `<section class="d-sec"><h3>Agora</h3>
       ${linha('O que está acontecendo', esc(agoraTxt(c).txt))}
-      ${op ? linha('🔥 Oportunidade', `${esc(op.motivo)} · <a href="fila.html">no Live →</a>`) : ''}
+      ${op ? linha('🔥 Oportunidade', `${esc(op.motivo)} · <a href="live2.html">no Live →</a>`) : ''}
       <div class="d-l"${og.title ? ` title="${esc(og.title)}"` : ''}><span>Origem · anúncio</span><b>${esc(og.txt || '—')}</b></div>
       ${linha('Próximo toque', esc(toq ? toq.txt : '—'))}
       ${linha('Janela de 24 h', esc(jan ? jan.txt : '—'))}

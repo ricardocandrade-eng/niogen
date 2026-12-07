@@ -31,15 +31,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/app.css?v=051226-gaveta">
+<link rel="stylesheet" href="assets/app.css?v=061226-avisos">
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=061226-cepgeral"></script>
-<script src="assets/sidebar.js?v=031226-2"></script>
+<script src="assets/app.js?v=061226-avisos"></script>
+<script src="assets/sidebar.js?v=061226-avisos"></script>
 <script src="assets/vendasos.js?v=041226-busca2"></script>
 <script src="assets/conversa.js?v=051226-2"></script>
-<script src="assets/ficha.js?v=061226-cepgeral"></script>
+<script src="assets/ficha.js?v=061226-avisos"></script>
 <style>
   :root { --db-inst: #32E000; --db-venda: #4C97EA; --db-rec: #22D3EE; --db-rosa: #FF4D6D; --db-laranja: #F2B84B; --db-roxo: #A78BFA; }
   .db-bloco { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -216,7 +216,7 @@
     </section>
 
     <!-- 0107: oportunidades · 0302: canais 7 dias (só admin/backoffice) -->
-    <a class="painel-op" id="op-linha" href="fila.html" hidden></a>
+    <a class="painel-op" id="op-linha" href="live2.html" hidden></a>
     <section class="painel" id="canais-7d" aria-labelledby="t-canais" hidden></section>
 
     <section class="db-bloco so-time" aria-labelledby="t-onde" hidden>
@@ -472,14 +472,14 @@
     document.getElementById('t-fazer').innerHTML = `Para fazer agora <em>· ${acao.length ? `${pl(acao.length, 'precisa', 'precisam')} de ação${verm ? `, ${N(verm)} para agora` : ''}` : 'nada pendente ✓'}</em>`;
     const etJ = (j) => (NG.JORNADA.find((e) => e.n === j.etapa) || { id: '', nome: j.etapa_nome });
     document.getElementById('lista-acao').innerHTML = acao.length ? acao.slice(0, 8).map((j) => `
-      <a class="la" href="${j.venda_id ? `#venda=${esc(j.venda_id)}` : `fila.html#conversa=${esc(j.conversa_id)}`}">
+      <a class="la" href="${j.venda_id ? `#venda=${esc(j.venda_id)}` : `live2.html#conversa=${esc(j.conversa_id)}`}">
         <span class="la-cli"><b>${esc(j.nome)}</b><small>${esc(j.cidade || '—')}</small></span>
         <span class="pill ${etJ(j).id}">${esc(etJ(j).nome)}</span>
         <span class="la-prox">${NG.proxPasso(NG.passoJornada(j))}</span>
       </a>`).join('') : '<div class="vazio-curto">Nada pendente agora ✓</div>';
     const va = document.getElementById('ver-acao');
     va.textContent = acao.length > 8 ? `ver todas (${N(acao.length)}) →` : 'ver no Live →';
-    va.href = time ? 'fila.html' : 'leads.html?aba=acao';
+    va.href = time ? 'live2.html' : 'leads.html?aba=acao';
 
     const blocos = [], lado = [], pe = [];
     if (ehAdmin) {
@@ -542,9 +542,9 @@
     if (veMari) {
       const lista = jor.lista.filter((j) => j.conversa_id && j.precisa_acao).sort(NG.ordemJornada);
       blocos.push(`<section class="painel bloco-curto">
-        <div class="q-linha"><h2>Conversas · precisam de ação</h2><a class="muted" href="fila.html">Live →</a></div>
+        <div class="q-linha"><h2>Conversas · precisam de ação</h2><a class="muted" href="live2.html">Live →</a></div>
         <div class="bc-num"><span class="mono ${lista.length ? 'warn-txt' : ''}">${N(lista.length)}</span><span class="muted">conversa${lista.length === 1 ? '' : 's'} esperando o time</span></div>
-        ${lista.slice(0, 4).map((j) => `<a class="bc-linha" href="${j.venda_id ? `#venda=${esc(j.venda_id)}` : `fila.html#conversa=${esc(j.conversa_id)}`}"><span>${esc(NG.primeiroNome(j.nome))}</span><span class="muted">${esc(j.o_que_fazer)}</span></a>`).join('')}
+        ${lista.slice(0, 4).map((j) => `<a class="bc-linha" href="${j.venda_id ? `#venda=${esc(j.venda_id)}` : `live2.html#conversa=${esc(j.conversa_id)}`}"><span>${esc(NG.primeiroNome(j.nome))}</span><span class="muted">${esc(j.o_que_fazer)}</span></a>`).join('')}
         ${mari && (mari.semVenda || []).length ? (mari.semVenda.slice(0, 3).map((c) => `<a class="prox bad" href="mari.html?conversa=${esc(c.id)}" title="Dados completos, mas a venda não foi criada (duplicidade ou outro erro) — o backoffice decide">⚠️ Venda não criada · ${esc(c.nome_contato || 'Contato')} · ${esc(NG.quando(c.handoff_em))} ${esc(NG.fmtHora(c.handoff_em))}</a>`).join('')) : ''}
         ${portal && portal.ok === false && !portal.nunca ? `<span class="prox bad" title="${esc(portal.ultimo_erro || 'sessão vencida')}">Portal PAP sem sessão${portal.sem_sessao_desde ? ` desde ${esc(NG.quando(portal.sem_sessao_desde))} ${esc(NG.fmtHora(portal.sem_sessao_desde))}` : ''} · a Mari fala por cidade</span>` : ''}
       </section>`);
@@ -851,8 +851,16 @@
     } else if (cf) {
       itens.push(`<div class="faixa cinza"><span>Conferência "a conta fecha": ainda não rodou — roda sozinha todo dia às 7h10. ${NG.dicaTxt(NG.ajuda.painel_conta)} <button type="button" class="btn btn-sm btn-ghost" data-conf-rodar>Conferir agora</button></span></div>`);
     }
-    el.hidden = !itens.length;
-    el.innerHTML = itens.join('');
+    // 06/12 (Ricardo: "Depois de lido, precisa ter um botão para fechar. Não só essas, mas todas as notificações"): cada faixa ganha o ×;
+    // fechada, só volta quando o texto dela mudar (outro número, outro dia, outro erro).
+    const txtDe = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const vivos = itens.map((h) => {
+      const t = txtDe(h); const chave = `dash:${t.replace(/[0-9]/g, '').slice(0, 50)}`;
+      if (NG.fechado(chave, t)) return '';
+      return h.replace('<div class="faixa', '<div data-ng-aviso class="faixa').replace(/<\/div>\s*$/, `${NG.fecharBt(chave, t)}</div>`);
+    }).filter(Boolean);
+    el.hidden = !vivos.length;
+    el.innerHTML = vivos.join('');
     const bc = el.querySelector('[data-conf-rodar]');
     if (bc) bc.addEventListener('click', async () => {
       bc.disabled = true; bc.textContent = 'conferindo…';
@@ -864,7 +872,7 @@
     const card = document.getElementById('and-card');
     if (card && an) {
       const lista = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="chip dim">${esc(k)} <b>${N(n)}</b></span>`).join(' ') || '<span class="nota-campo">nenhum</span>';
-      card.innerHTML = `<div class="q-linha"><h2>Andamento na Nio</h2><a class="muted" href="fila.html">Live →</a></div>
+      card.innerHTML = `<div class="q-linha"><h2>Andamento na Nio</h2><a class="muted" href="live2.html">Live →</a></div>
         <div><span class="nota-campo">Portal PAP (pedidos de Venda):</span> ${lista(an.por_status_portal)}</div>
         <div><span class="nota-campo">Biometria GED360 (30 dias):</span> ${lista(an.por_resultado_bio)}</div>
         <span class="nota-campo">Portal lido ${an.portal_ultima_leitura ? esc(NG.fmtDataHora(an.portal_ultima_leitura)) : '—'} · GED360 ${an.ged360_ultima_ok ? esc(NG.fmtDataHora(an.ged360_ultima_ok)) : '—'}${an.casar_pedido ? ` · <b>${N(an.casar_pedido)} pedido(s) para casar</b>` : ''}</span>`;

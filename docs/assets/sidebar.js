@@ -34,8 +34,8 @@
       // 26/11 (Ricardo: "Coloque o link da Live 2.0 no topo, com notificação caso tenha coisa pra fazer. E deixe a Live 1.0 abaixo,
       // sem indicadores e sem a bolinha vermelha, até eu decidir removê-la"): a 2.0 é a 1ª, com o número da fila dela (live2_fila);
       // a 1.0 fica logo abaixo, só o link.
-      { id: 'live2', ico: '', nome: 'Live 2.0', vivo: true, href: 'live2.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'fila2', badge2: 'oport' },
-      { id: 'minhavez', ico: '▤', nome: 'Live 1.0', href: 'fila.html', perfis: ['admin', 'backoffice'], esconder: true },
+      { id: 'live2', ico: '', nome: 'Live 2.0', vivo: true, href: 'live2.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'fila2' },   // 06/12: o 🔥 saiu do menu (as oportunidades seguem na aba Reforço)
+      // 06/12 (Ricardo: "Pode remover do menu lateral e desativar a Live 1.0"): saiu; fila.html só redireciona para a Live 2.0.
       { id: 'conversas', ico: '✉', nome: 'Conversas', href: 'conversas.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'conversas' },
       { id: 'cobertura', ico: '⌖', nome: 'Cobertura', href: 'cobertura.html' },   // 11/11: + crédito (antiga credito.html)
     ]],
@@ -86,8 +86,9 @@
     // esconder: o item some (em vez de "em breve") para quem não tem o perfil — ex.: vendedor não vê a Mari.
     if (it.esconder && it.perfis && !it.perfis.includes((NG.usuario || {}).perfil)) return '';
     const conteudo = `<span class="ico" aria-hidden="true">${it.vivo ? '<span class="live-dot"></span>' : it.ico}</span>${NG.esc(it.nome)}` +
-      (it.badge ? `<span class="badge" data-badge="${it.badge}" hidden></span>` : '') +
-      (it.badge2 ? `<span class="badge fogo" data-badge="${it.badge2}" hidden></span>` : '') +
+      // 06/12 (Ricardo: "não sei nem do que se tratam e incomodam muito" → "Deixar só o da Live"): o menu mostra um número só,
+      // o das tarefas da Live 2.0. Conversas, Leads, Instalações, Mari e Configurações ficam sem número (o que pede ação entra na Live).
+      (it.badge === 'fila2' ? `<span class="badge" data-badge="${it.badge}" hidden></span>` : '') +
       (it.breve ? '<span class="tag-breve">em breve</span>' : '');
     // Telas "em breve" (05/11): abrem embreve.html com a frase do que vão mostrar, e o menu marca a atual.
     if (it.breve) return `<a class="nav-item breve${ativo ? ' ativo' : ''}" href="embreve.html?tela=${it.id}"${ativo ? ' aria-current="page"' : ''}>${conteudo}</a>`;
@@ -580,6 +581,8 @@
       st.textContent = `
 .ativar { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 38; display: flex; flex-direction: column; align-items: center; gap: 6px; font-family: var(--sans); }
 .ativar[hidden] { display: none; }
+.at-topo { display: flex; align-items: flex-start; gap: 2px; }
+.at-topo .ng-x { width: 22px; height: 22px; font-size: 15px; border-radius: 0 0 8px 8px; background: var(--surface); border: 1px solid var(--border-strong); border-top: 0; opacity: .85; }
 .at-pilula { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 12px; border-radius: 0 0 11px 11px; border-top: 0 !important; font: 600 12px/1 var(--sans); cursor: pointer; white-space: nowrap; background: var(--ok-bg); color: var(--ok-fg); border: 1px solid #2E5A36; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
 .at-pilula.amarelo { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
 .at-pilula.vermelho { background: var(--bad-bg); color: var(--bad-fg); border-color: var(--bad-border); animation: at-pulso 2s ease-in-out infinite; }
@@ -670,7 +673,11 @@
     if (!el || !d) return;
     const pr = d.prontas || [];
     if (!pr.length) { el.hidden = true; el.innerHTML = ''; AT.aberta = false; return; }
+    // 06/12 (Ricardo: "todas as notificações" com botão para fechar): o × some com a lingueta até entrar outra venda na lista
+    const atAssin = pr.map((x) => x.venda_id).sort().join(',');
+    if (NG.fechado('ativar', atAssin)) { el.hidden = true; el.innerHTML = ''; AT.aberta = false; return; }
     el.hidden = false;
+    el.setAttribute('data-ng-aviso', '');
     const esc = NG.esc;
     const maior = Math.max(...pr.map(atMin));
     const nv = atNivel(maior);
@@ -678,7 +685,7 @@
     const txt = `${pr.length} para ativar${nv === 'verde' ? '' : ` · ${atTempo(maior)}`}`;
     const titulo = nv === 'vermelho' ? `Venda pronta esperando o pedido no portal há ${atTempo(maior)} — passou do prazo de ${d.vermelho_min} min.`
       : `${pr.length === 1 ? 'Venda pronta' : 'Vendas prontas'} para fazer o pedido no portal da Nio (todos os dados do cliente na ficha).`;
-    let h = `<button type="button" class="at-pilula ${nv}" data-at-pilula aria-expanded="${AT.aberta}" title="${esc(titulo)}"><span aria-hidden="true">${ico}</span>${esc(txt)}</button>`;
+    let h = `<div class="at-topo"><button type="button" class="at-pilula ${nv}" data-at-pilula aria-expanded="${AT.aberta}" title="${esc(titulo)}"><span aria-hidden="true">${ico}</span>${esc(txt)}</button>${NG.fecharBt('ativar', atAssin, 'Fechar este aviso. Ele volta quando entrar outra venda para ativar.')}</div>`;
     if (AT.aberta) {
       const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);   // Brasília (UTC−3, sem horário de verão)
       const teto = new Date(Date.now() - 3 * 3600000 + 30 * 86400000).toISOString().slice(0, 10);

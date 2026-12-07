@@ -128,18 +128,22 @@
       <span class="pl-linhas">conversas · qualificada${h.qualificadas === 1 ? '' : 's'} · venda${h.vendas === 1 ? '' : 's'}<br>ontem fechou em ${o.conversas} · ${o.qualificadas} · ${o.vendas}</span></div>`;
   }
 
+  // 06/12 (Ricardo: "Depois de lido, precisa ter um botão para fechar"): o × some com o aviso até ele mudar (outro alarme, outro texto)
   function alerta(cinza) {
     if (cinza) {
-      return `<div class="pl-alerta pl-n-sem_leitura" role="alert"><div class="pl-atxt"><strong>A faixa não consegue ler o estado da máquina${recebido ? ` desde ${hm(new Date(recebido - desvio).toISOString())}` : ''}.</strong>
-        <span>Os números acima podem estar velhos. Confira a internet e aperte Atualizar.</span></div></div>`;
+      if (NG.fechado('pulso', 'sem_leitura')) return '';
+      return `<div class="pl-alerta pl-n-sem_leitura" role="alert" data-ng-aviso><div class="pl-atxt"><strong>A faixa não consegue ler o estado da máquina${recebido ? ` desde ${hm(new Date(recebido - desvio).toISOString())}` : ''}.</strong>
+        <span>Os números acima podem estar velhos. Confira a internet e aperte Atualizar.</span></div>${NG.fecharBt('pulso', 'sem_leitura')}</div>`;
     }
     const a = dados && dados.alerta;
     if (!a) return '';
+    const assin = `${a.elo}|${a.nivel}|${a.texto}`;
+    if (NG.fechado('pulso', assin)) return '';
     const bt = [];
     if (a.acao === 'esperando' && a.n > 0) bt.push(`<a class="pl-bt pl-bt-pri" href="conversas.html?filtro=esperando" data-visto>Responder ${a.n === 1 ? 'o cliente' : `os ${a.n} clientes`}</a>`);
     if (a.acao === 'meta') bt.push('<a class="pl-bt pl-bt-pri" href="metaads.html" data-visto>Abrir Meta Ads</a>');
     bt.push(`<button type="button" class="pl-bt" data-ver="${esc(a.elo)}" data-visto>Ver o erro</button>`);
-    return `<div class="pl-alerta pl-n-${a.nivel}" role="alert"><div class="pl-atxt"><strong>${esc(a.texto)}</strong></div><div class="pl-abts">${bt.join('')}</div></div>`;
+    return `<div class="pl-alerta pl-n-${a.nivel}" role="alert" data-ng-aviso><div class="pl-atxt"><strong>${esc(a.texto)}</strong></div><div class="pl-abts">${bt.join('')}</div>${NG.fecharBt('pulso', assin)}</div>`;
   }
 
   function detalhe(cinza) {

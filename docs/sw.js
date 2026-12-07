@@ -7,7 +7,7 @@
  *     e sem Cache-Control private/no-store. Supabase (outro domínio) é sempre rede — o navegador nem passa por aqui;
  *   · Web Push: mostra o aviso que o n8n mandou (título, texto, url) e o clique abre/foca o NIOGEN na linha do Live.
  */
-const CACHE = 'niogen-061226-03';
+const CACHE = 'niogen-061226-04';
 const ARQUIVOS = [
   './', 'index.html', 'dashboard.html', 'painel.html', 'funil.html', 'instalacoes.html', 'operacoes.html', 'vendas.html', 'venda.html', 'configuracoes.html', 'tabela.html', 'metaads.html', 'cobertura.html', 'credito.html', 'mari.html', 'embreve.html', 'adimplencia.html', 'conciliacao.html', 'parceiros.html', 'pagamentos.html', 'guia.html', 'fila.html', 'live2.html', 'conversas.html', 'leads.html', 'pulso.html', 'placar.html', 'radar.html', 'funil_anuncio.html', 'ferramentas.html',
   'assets/app.css', 'assets/app.js', 'assets/ficha.js', 'assets/conversa.js', 'assets/novavenda.js', 'assets/vendasos.js', 'assets/listas.css', 'assets/sidebar.js', 'assets/consulta.js', 'assets/pulso.js', 'assets/movel.js', 'assets/osab.js', 'assets/dfv.js', 'assets/markdown.js', 'assets/icon.svg', 'manifest.webmanifest',
@@ -73,7 +73,7 @@ self.addEventListener('push', (ev) => {
     tag: d.tag || 'niogen',
     renotify: false,
     lang: 'pt-BR',
-    data: { url: d.url || 'fila.html', envio: d.envio || null },
+    data: { url: d.url || 'live2.html', envio: d.envio || null },
   };
   ev.waitUntil(self.registration.showNotification(titulo, opcoes));
 });
@@ -83,7 +83,7 @@ self.addEventListener('push', (ev) => {
 self.addEventListener('notificationclick', (ev) => {
   ev.notification.close();
   const d = ev.notification.data || {};
-  const alvo = new URL(d.url || 'fila.html', self.registration.scope);
+  const alvo = new URL(d.url || 'live2.html', self.registration.scope);
   if (d.envio) alvo.searchParams.set('envio', d.envio);
   ev.waitUntil((async () => {
     const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

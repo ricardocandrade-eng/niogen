@@ -3327,7 +3327,7 @@ Registrar?`)) return;
   }
   function abrir(id) {
     if (!id) return;
-    if (modo === 'pagina') { location.href = String(id).startsWith('c:') ? `fila.html#conversa=${id.slice(2)}` : `venda.html?id=${id}`; return; }
+    if (modo === 'pagina') { location.href = String(id).startsWith('c:') ? `live2.html#conversa=${id.slice(2)}` : `venda.html?id=${id}`; return; }
     if (idDoHash() !== id) {
       if (idDoHash()) history.replaceState(null, '', `${semHash()}${hashDe(id)}`);   // troca de venda sem empilhar
       else { history.pushState({ ficha: id }, '', `${semHash()}${hashDe(id)}`); empurrou = true; }

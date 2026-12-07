@@ -2552,8 +2552,28 @@
     return true;
   }
 
+  // ---------- 06/12 (Ricardo: "Depois de lido, precisa ter um botão para fechar. Não só essas, mas todas as notificações") ----------
+  // Aviso fechável: o × guarda (neste navegador) a "assinatura" do que foi lido; o aviso só volta quando o conteúdo muda
+  // (outro alarme, outro cliente, outra venda). Uso: NG.fechado(chave, assin) antes de desenhar; NG.fecharBt(chave, assin) no aviso;
+  // o aviso leva data-ng-aviso para sumir na hora do clique.
+  const FECHADO_K = 'ng_fechado:';
+  const assinTxt = (a) => String(a == null ? '' : a).slice(0, 400);
+  function fechado(chave, assin) { try { return localStorage.getItem(FECHADO_K + chave) === assinTxt(assin); } catch (e) { return false; } }
+  function fecharBt(chave, assin, titulo) {
+    return `<button type="button" class="ng-x" data-ng-fechar="${esc(chave)}" data-ng-assin="${esc(assinTxt(assin))}" title="${esc(titulo || 'Fechar este aviso. Ele volta só se mudar.')}" aria-label="Fechar o aviso">×</button>`;
+  }
+  document.addEventListener('click', (ev) => {
+    const b = ev.target.closest && ev.target.closest('[data-ng-fechar]');
+    if (!b) return;
+    ev.preventDefault(); ev.stopPropagation();
+    try { localStorage.setItem(FECHADO_K + b.dataset.ngFechar, b.dataset.ngAssin || ''); } catch (e) { /* bloqueado */ }
+    const av = b.closest('[data-ng-aviso]');
+    if (av) av.hidden = true;
+    document.dispatchEvent(new CustomEvent('ng:fechou', { detail: { chave: b.dataset.ngFechar } }));
+  }, true);
+
   window.NG = {
-    origemTxt, PARCEIRO_STATUS, PARCEIRO_FORMA, MOTIVOS_CONFERENCIA, CONFERENCIA_STATUS, PAGAMENTO_TIPO, PAGAMENTO_STATUS,
+    fechado, fecharBt, origemTxt, PARCEIRO_STATUS, PARCEIRO_FORMA, MOTIVOS_CONFERENCIA, CONFERENCIA_STATUS, PAGAMENTO_TIPO, PAGAMENTO_STATUS,
     sb, TZ, STATUS, STATUS_MAP, ETAPAS, etapaDe, naBiometria, ORIGENS, FORMAS, SEGMENTOS, BIOMETRIA, CREDITO, VIAB_NIO, PORTAL_PAP_NOVO_PEDIDO, opcoes, PERFIS, MOTIVOS_SAIDA, SAIDA_SUBS, pedirSaida, osMorreDe, AVISO_OS_MORRE, SAIDA_SO_VENDA, saidaLista, saidaCampos, funilNomes, FUNIL_ALERTA,
     VIAB_PORTAL_REGISTRO, portalViavel, fmtCep, ajuda,
     esc, fmtData, fmtDataAno, fmtHora, fmtDataHora, fmtDiaSemana, fmtMoeda, fmtDiaISO, fmtNum, fmtHoras, diaSP, diasEntre, janela, primeiroNome, nomeLegivel, fmtFone,
