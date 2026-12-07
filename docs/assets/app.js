@@ -1662,8 +1662,13 @@
   function comoAgencia(u) {
     try {
       const q = new URLSearchParams(location.search).get('como');
-      if (q === 'agencia') sessionStorage.setItem(COMO, 'agencia');
-      if (q === 'eu') sessionStorage.removeItem(COMO);
+      if (q === 'agencia') {
+        sessionStorage.setItem(COMO, 'agencia');
+        // 0507: com mais de uma agência, a prévia diz QUAL (?ag=<id>); sem isso, as campanhas de todas as agências juntas
+        const ag = new URLSearchParams(location.search).get('ag');
+        if (ag) sessionStorage.setItem(COMO + '.ag', ag); else sessionStorage.removeItem(COMO + '.ag');
+      }
+      if (q === 'eu') { sessionStorage.removeItem(COMO); sessionStorage.removeItem(COMO + '.ag'); }
       if (q) history.replaceState(null, '', location.pathname);
       if (!u || u.perfil !== 'admin' || sessionStorage.getItem(COMO) !== 'agencia') return u;
     } catch (e) { return u; }
@@ -1673,11 +1678,13 @@
       d.id = 'ng-previa';
       d.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;background:#b45309;color:#fff;font:600 13px/1.2 system-ui,sans-serif;padding:8px 8px 8px 16px;border-radius:999px;box-shadow:0 4px 16px rgba(0,0,0,.45);display:flex;gap:12px;align-items:center;white-space:nowrap';
       d.innerHTML = '<span>Você está vendo como a Agência</span><button type="button" style="background:#fff;color:#7c2d12;border:0;border-radius:999px;padding:7px 12px;font:inherit;cursor:pointer">Voltar à minha visão</button>';
-      d.querySelector('button').addEventListener('click', () => { try { sessionStorage.removeItem(COMO); } catch (e) { /* */ } location.href = 'metaads.html'; });
+      d.querySelector('button').addEventListener('click', () => { try { sessionStorage.removeItem(COMO); sessionStorage.removeItem(COMO + '.ag'); } catch (e) { /* */ } location.href = 'metaads.html'; });
       document.body.appendChild(d);
     };
     if (document.body) faixa(); else document.addEventListener('DOMContentLoaded', faixa);
-    return { ...u, perfil: 'agencia', previa: true };
+    let previaAgencia = null;
+    try { previaAgencia = sessionStorage.getItem(COMO + '.ag') || null; } catch (e) { /* */ }
+    return { ...u, perfil: 'agencia', previa: true, previaAgencia };
   }
   async function exigirLogin() {
     const { data } = await sb.auth.getSession();

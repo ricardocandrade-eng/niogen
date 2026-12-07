@@ -61,7 +61,7 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/app.js?v=071226-agencias"></script>
 <script src="assets/sidebar.js?v=071226-paginas"></script>
 <style>
   .ma-lido { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -356,10 +356,24 @@
   const t0 = performance.now();
   const { esc } = NG;
   const eu = await NG.exigirLogin();
+  // 0507: mais de uma agência. O login de agência recebe do banco só as campanhas dela (nada a fazer aqui). Na prévia do admin,
+  // agPrevia diz QUAL agência (vem de ?ag= em "Ver como"); as funções recebem p_agencia_id só quando ele existe.
+  const agPrevia = (eu.previa && eu.previaAgencia) || null;
+  const comAg = (o) => (agPrevia ? { ...o, p_agencia_id: agPrevia } : o);
   const agencia = eu.perfil === 'agencia';   // 0361: a agência da Meta Ads — só contagens, sem o saldo em aberto
   NGSidebar.montar();
   // 23/11: o admin abre, noutra aba, a tela exatamente como a agência a vê (para conversar com ela olhando a mesma coisa)
-  if (eu.perfil === 'admin') document.getElementById('lido').insertAdjacentHTML('beforebegin', '<a class="btn btn-ghost" href="metaads.html?como=agencia" target="_blank" rel="noopener" title="Abre noutra aba as telas como a agência de anúncios as vê: Meta Ads (só as campanhas liberadas) e Tabela, sem saldo, comissão ou vendedor.">Ver como a agência ↗</a>');
+  if (eu.perfil === 'admin') document.getElementById('lido').insertAdjacentHTML('beforebegin', '<a class="btn btn-ghost" id="lk-como" href="metaads.html?como=agencia" target="_blank" rel="noopener" title="Abre noutra aba as telas como a agência de anúncios as vê: Meta Ads (só as campanhas liberadas) e Tabela, sem saldo, comissão ou vendedor.">Ver como a agência ↗</a>');
+  if (eu.perfil === 'admin') NG.sb.from('agencias').select('id, nome').eq('ativo', true).order('criada_em').then(({ data }) => {   // 0507: um link por agência
+    const lk = document.getElementById('lk-como');
+    if (!lk || !data || data.length < 2) return;
+    const t = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    lk.outerHTML = data.map((a) => `<a class="btn btn-ghost" href="metaads.html?como=agencia&ag=${encodeURIComponent(a.id)}" target="_blank" rel="noopener" title="Abre noutra aba as telas como esta agência as vê: Meta Ads (só as campanhas marcadas para ela) e Tabela.">Ver como ${t(a.nome)} ↗</a>`).join('');
+  }, () => {});
+  if (agPrevia) NG.sb.from('agencias').select('nome').eq('id', agPrevia).maybeSingle().then(({ data }) => {   // a faixa da prévia diz qual agência
+    const f = document.querySelector('#ng-previa span');
+    if (f && data && data.nome) f.textContent = `Você está vendo como ${data.nome}`;
+  }, () => {});
   if (agencia) document.getElementById('ma-pe').textContent = 'Esta tela só mostra, em números, as campanhas liberadas para a agência: nenhum dado de cliente passa por aqui. Venda = OS gerada.';
   // 0406 (Ricardo 25/11): a agência vê só as campanhas que o admin liberou (Configurações › Agência), e o Google Ads não é dela.
   // O banco segura o recorte; na prévia do admin ("Ver como a agência") as funções recebem p_agencia e a tela filtra as linhas.
@@ -420,7 +434,7 @@
     const [rTudo, rAds, rDias, rCfg, rSaldo, rPos, rPosDia, rConj, rRes, rCampAg] = await Promise.all([
       NG.sb.from('meta_ads_diario').select('dia, ad_id, ad_nome, adset_id, adset_nome, campanha_id, campanha_nome, gasto, conversas, atualizado_em'),
       NG.sb.from('meta_ads_anuncios').select('ad_id, ad_nome, adset_id, adset_nome, campanha_id, campanha_nome, status_efetivo, atualizado_em'),
-      NG.sb.rpc('meta_ads_dia', { p_agencia: agencia }),   // 0361: o dia a dia, sem coluna de venda nem de comissão · 0406: recorte da agência
+      NG.sb.rpc('meta_ads_dia', comAg({ p_agencia: agencia })),   // 0361: o dia a dia, sem coluna de venda nem de comissão · 0406: recorte da agência
       lerCfg(),
       agencia ? Promise.resolve({ data: [] })   // 0361: o saldo em aberto é cobrança nossa; a agência não lê (o banco também nega)
         : NG.sb.from('meta_ads_conta_saldo').select('saldo, imposto_estimado, limite_cobranca, proxima_cobranca_em, fonte_data, coletado_em').order('coletado_em', { ascending: false }).limit(1),
@@ -428,8 +442,8 @@
       NG.sb.from('meta_ads_posicionamento_diario').select('campanha_id, dia, plataforma, posicao, gasto').gte('dia', trinta),
       NG.sb.from('meta_ads_conjuntos').select('campanha_id, adset_id, status_efetivo, publisher_platforms'),   // 0056
       // 0361: o que vem das conversas e das vendas de anúncio, já contado por dia × anúncio (nenhuma linha de cliente)
-      NG.sb.rpc('meta_ads_resultado', { p_agencia: agencia }),
-      agencia ? NG.sb.rpc('agencia_campanhas') : Promise.resolve({ data: null }),   // 0406: as campanhas liberadas
+      NG.sb.rpc('meta_ads_resultado', comAg({ p_agencia: agencia })),
+      agencia ? (agPrevia ? NG.sb.rpc('agencia_campanhas', { p_agencia_id: agPrevia }) : NG.sb.rpc('agencia_campanhas')) : Promise.resolve({ data: null }),   // 0406: as campanhas liberadas
     ]);
     const erro = rTudo.error || rAds.error || rDias.error || rCfg.error;
     if (erro) {
@@ -920,7 +934,7 @@
     motPeriodo = chave;
     const alvo = document.getElementById('c-motivos');
     alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
-    const { data, error } = await NG.sb.rpc('meta_ads_motivos_saida', { p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia });
+    const { data, error } = await NG.sb.rpc('meta_ads_motivos_saida', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia }));
     if (motPeriodo !== chave) return;
     if (error || !data) { motPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura dos motivos.')}</div>`; return; }
     const linhasBanco = data.linhas || [];
@@ -1037,7 +1051,7 @@
     const alvo = painel, nota = document.getElementById('nota-painel');
     const aviso = (txt) => { grafPlots = null; nota.hidden = true; alvo.innerHTML = `<div class="ma-nada">${esc(txt)}</div>`; };
     if (!grafPlots) aviso('Carregando os gráficos…');   // na troca de período o painel antigo fica até o novo chegar (não pisca)
-    const { data, error } = await NG.sb.rpc('meta_ads_graficos', { p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia });
+    const { data, error } = await NG.sb.rpc('meta_ads_graficos', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia }));
     if (grafPeriodo !== chave) return;
     if (error || !data) { grafPeriodo = null; aviso(error ? NG.msgErro(error) : 'Sem leitura dos gráficos.'); return; }
     const porDia = new Map();
@@ -1125,7 +1139,7 @@
     atendPeriodo = chave;
     const alvo = document.getElementById('c-atend');
     alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
-    const { data, error } = await NG.sb.rpc('meta_ads_atendimento', { p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia });
+    const { data, error } = await NG.sb.rpc('meta_ads_atendimento', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia }));
     if (atendPeriodo !== chave) return;
     if (error || !data) { atendPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura do atendimento.')}</div>`; return; }
     const t = data.total || {};
