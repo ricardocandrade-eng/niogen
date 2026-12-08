@@ -1142,19 +1142,25 @@
   function telaFila() {
     // A matrícula é sempre a TT837725: o "falta a matrícula do vendedor" que a RPC ainda devolve (0050) não vale.
     const faltasDe = (x) => (x.faltas || []).filter((f) => f !== 'a matrícula do vendedor');
-    const itens = (S.fila || []).map((x) => h('button', { class: 'item', type: 'button', onclick: () => abreVenda(x) },
+    // 0.13.3 (0508): o banco separa 'ativar' (dá para trabalhar no portal agora) de 'aguardando' (biometria ou pendência do cliente).
+    const item = (x) => h('button', { class: 'item', type: 'button', onclick: () => abreVenda(x) },
       h('b', {}, x.cliente_nome || '—'),
       h('span', { class: 'meta' }, [x.bairro, x.cidade].filter(Boolean).join(' · ') || 'sem endereço'),
       h('span', { class: 'meta' }, x.plano_nome || 'sem plano'),
-      faltasDe(x).length ? h('span', { class: 'chip bad' }, `falta ${faltasDe(x).join(', ')}`) : h('span', { class: 'chip ok' }, 'dados completos')));
+      faltasDe(x).length ? h('span', { class: 'chip bad' }, `falta ${faltasDe(x).join(', ')}`) : h('span', { class: 'chip ok' }, 'dados completos'));
+    const itens = (S.fila || []).filter((x) => x.grupo !== 'aguardando').map(item);
+    const espera = (S.fila || []).filter((x) => x.grupo === 'aguardando').map(item);
     return [
       h('div', { class: 'card' },
         h('div', { style: 'display:flex;align-items:center;gap:8px' }, h('h2', { style: 'flex:1' }, 'Prontas para o portal'),
           h('button', { class: 'btn btn-sm', type: 'button', onclick: carregaFila, disabled: S.carregando }, S.carregando ? 'Atualizando…' : 'Atualizar')),
         h('span', { class: 'sub' }, 'Vendas Qualificadas, ainda sem número de pedido. Escolha uma para ver os dados.'),
         S.filaErro ? h('div', { class: 'erro' }, S.filaErro) : null),
-      S.fila && !S.fila.length && !S.filaErro ? h('p', { class: 'sub' }, 'Nenhuma venda pronta agora.') : null,
+      S.fila && !itens.length && !S.filaErro ? h('p', { class: 'sub' }, 'Nenhuma venda pronta agora.') : null,
       h('div', { class: 'fila' }, itens),
+      espera.length ? h('div', { class: 'card' }, h('h2', {}, `Aguardando o cliente · ${espera.length}`),
+        h('span', { class: 'sub' }, 'Já foram ao portal: falta a biometria ou uma resposta do cliente. Voltam para cima quando ele resolver.')) : null,
+      espera.length ? h('div', { class: 'fila' }, espera) : null,
     ];
   }
 

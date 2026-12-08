@@ -299,7 +299,7 @@
   }
 
   // ================================================================ Minhas vendas
-  const COR = { nao_aprovada: 'vermelho', cancelada: 'cinza', precisa: 'amarelo', enviada: 'azul', ligando: 'azul', biometria: 'azul', agendando: 'azul', instalacao: 'azul', instalada: 'verde', paga: 'verde' };
+  const COR = { nao_aprovada: 'vermelho', sem_viabilidade: 'vermelho', negado: 'vermelho', aprovado: 'verde', cancelada: 'cinza', precisa: 'amarelo', enviada: 'azul', ligando: 'azul', biometria: 'azul', agendando: 'azul', instalacao: 'azul', instalada: 'verde', paga: 'verde' };
   async function telaVendas() {
     render('<div class="carregando">Carregando…</div>', 'vendas');
     try { if (!RES) await carregarResumo(); await carregarVendas(); } catch (e) { return erroCarga(e); }

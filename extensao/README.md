@@ -11,6 +11,12 @@ a biometria e o pagamento são da pessoa. Prompt 28 · regra 5 do `CLAUDE.md` (r
 4. Abra `https://pap.niointernet.com.br/administrativo/…` logado no portal e clique no ícone **N** da extensão (painel lateral).
 5. Atualizar = `git pull` + recarregar a extensão em `chrome://extensions` + F5 no portal.
 
+## 0.13.3 (07/12/2026) — a lista só traz o que dá para ativar
+
+Ricardo: "Não estou conseguindo dar baixa nas ativações". A lista "Prontas para o portal" (migration 0508) deixa de trazer a venda
+sem viabilidade e a de crédito negado, e separa embaixo, em "Aguardando o cliente", a que já foi ao portal e espera a biometria ou
+uma resposta do cliente. Nenhum clique novo no portal.
+
 ## 0.13.2 (05/12/2026) — a rua da venda desempata o endereço da Etapa 2
 
 Ricardo: "ela sempre para nessa etapa e eu preciso marcar manualmente" (CEP 36705-120, a mesma rua cadastrada duas vezes no portal,
