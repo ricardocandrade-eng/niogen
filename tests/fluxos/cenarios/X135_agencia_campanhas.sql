@@ -9,7 +9,7 @@ select distinct x.campanha_id, 'dharma', now()
   from (select campanha_id from public.meta_ads_diario union select campanha_id from public.meta_ads_anuncios) x where x.campanha_id is not null
 on conflict (campanha_id) do update set dono = 'dharma';
 update public.meta_ads_campanhas_dono set dono = 'dharma' where dono is distinct from 'dharma';
-update public.usuarios set perfil = 'agencia', ativo = true
+update public.usuarios set perfil = 'agencia', ativo = true, agencia_id = (select id from public.agencias where ativo order by id limit 1)   -- 09/12: com mais de uma agência (0507) o banco exige dizer qual; o cenário usa a primeira ativa
  where id = (select id from public.usuarios where perfil = 'vendedor' and not ativo order by id limit 1);
 
 -- as campanhas que já existiam ficaram com a Dharma
@@ -93,7 +93,7 @@ select sim.confere('agência e backoffice não mudam o dono da campanha (só o a
 
 -- 2) o admin libera a campanha da agência
 select sim.como('admin');
-select public.meta_ads_campanha_dono('cX135', 'agencia') ->> 'dono' as dono_novo \gset
+select public.meta_ads_campanha_dono('cX135', 'agencia', (select id from public.agencias where ativo order by id limit 1)) ->> 'dono' as dono_novo \gset
 select (select count(*) from jsonb_array_elements(public.meta_ads_campanhas_lista()) x where x ->> 'campanha_id' = 'cX135' and (x ->> 'parece_agencia')::boolean) as lista_ok \gset
 select sim.como('agencia');
 set session authorization authenticator; set role authenticated;

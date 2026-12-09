@@ -5,7 +5,7 @@ select sim.como('servico');
 select sim.lead_novo('Ana X87') as a \gset
 update public.mari_conversas set origem = 'meta_ads' where id = :'a';
 select sim.venda_pronta('Beto X87', true) as b \gset
-update public.usuarios set perfil = 'agencia', ativo = true
+update public.usuarios set perfil = 'agencia', ativo = true, agencia_id = (select id from public.agencias where ativo order by id limit 1)   -- 09/12: com mais de uma agência (0507) o banco exige dizer qual; o cenário usa a primeira ativa
  where id = (select id from public.usuarios where perfil = 'vendedor' and not ativo order by id limit 1);
 
 -- o que cada papel LÊ de verdade: conta as linhas com o RLS valendo (papel authenticated); negado ou inexistente = -1

@@ -17,7 +17,7 @@ values ('adX137', 'AG_anuncio_X137', 'asX137', 'AG_conjunto_X137', 'cX137', 'AG_
 insert into public.meta_ads_diario (dia, ad_id, ad_nome, adset_id, adset_nome, campanha_id, campanha_nome, gasto, impressoes, cliques, conversas, atualizado_em)
 values ((now() at time zone 'America/Sao_Paulo')::date, 'adX137', 'AG_anuncio_X137', 'asX137', 'AG_conjunto_X137', 'cX137', 'AG_campanha_X137', 30, 900, 12, 1, now());
 select public.agente_trafego_retrato(14) as r1 \gset
-update public.meta_ads_campanhas_dono set dono = 'agencia', classificada_em = now() where campanha_id = 'cX137';
+update public.meta_ads_campanhas_dono set dono = 'agencia', agencia_id = (select id from public.agencias where ativo order by id limit 1), classificada_em = now() where campanha_id = 'cX137';   -- 09/12: 0507, mais de uma agência
 select public.agente_trafego_retrato(14) as r2 \gset
 
 select sim.confere('campanha nova aparece no retrato do agente como sem_dono (anúncio, conjunto e lista)',

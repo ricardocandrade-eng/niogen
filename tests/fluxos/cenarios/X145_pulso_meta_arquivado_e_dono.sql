@@ -9,7 +9,7 @@ values ('adX145a', 'C1_anuncio_X145', 'asX145d', 'C1_conjunto_X145', 'cX145d', '
        ('adX145b', 'AG_ativo_X145',   'asX145g', 'AG_conjunto_X145', 'cX145g', 'AG_campanha_X145', 'ACTIVE',      now() - interval '1 day'),
        ('adX145c', 'AG_problema_X145','asX145g', 'AG_conjunto_X145', 'cX145g', 'AG_campanha_X145', 'WITH_ISSUES', now() - interval '1 day');
 update public.meta_ads_campanhas_dono set dono = 'dharma',  classificada_em = now() where campanha_id = 'cX145d';
-update public.meta_ads_campanhas_dono set dono = 'agencia', classificada_em = now() where campanha_id = 'cX145g';
+update public.meta_ads_campanhas_dono set dono = 'agencia', agencia_id = (select id from public.agencias where ativo order by id limit 1), classificada_em = now() where campanha_id = 'cX145g';   -- 09/12: 0507, mais de uma agência
 
 -- 1) coleta que voltou vazia (falha da chamada) não arquiva ninguém
 select public.meta_ads_gravar('[]'::jsonb, '[]'::jsonb) \gset

@@ -48,7 +48,7 @@ reset session authorization;
 
 -- 2) a agência (para tudo o que já existia é um login sem perfil)
 select sim.como('servico');
-update public.usuarios set perfil = 'agencia', ativo = true
+update public.usuarios set perfil = 'agencia', ativo = true, agencia_id = (select id from public.agencias where ativo order by id limit 1)   -- 09/12: com mais de uma agência (0507) o banco exige dizer qual; o cenário usa a primeira ativa
  where id = (select id from public.usuarios where perfil = 'vendedor' and not ativo order by id desc limit 1);
 select sim.como('agencia');
 set session authorization authenticator;
