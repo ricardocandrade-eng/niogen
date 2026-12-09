@@ -91,6 +91,9 @@ p { margin: 0; }
 .pill.vermelho { background: var(--vermelho-fundo); color: var(--vermelho); }
 .pill.cinza { background: var(--borda); color: var(--suave); }
 .plano-nome { font-size: 14px; color: var(--apagado); }
+.venda .datas { font-size: 12px; color: var(--apagado); }
+.resumo-num.quatro { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.resumo-num.quatro span { font-size: 11px; }
 .vazio { color: var(--apagado); text-align: center; padding: 24px 8px; font-size: 15px; }
 .aviso-link { display: flex; justify-content: space-between; align-items: center; background: var(--amarelo-fundo); border: 1px solid var(--amarelo-borda); border-radius: 14px;
               padding: 14px 16px; color: var(--texto); text-decoration: none; gap: 10px; min-height: 52px; }

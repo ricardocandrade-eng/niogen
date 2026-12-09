@@ -311,12 +311,21 @@
     const vis = lista.filter((v) => (filtroVendas === 'precisa' ? v.precisa_de_voce : String(v.mes).slice(0, 7) === filtroVendas));
     const chips = [...meses.map((m) => `<button type="button" class="chip${filtroVendas === m ? ' ativo' : ''}" data-f="${m}">${esc(nomeMes(m + '-01'))} · ${lista.filter((v) => String(v.mes).slice(0, 7) === m).length}</button>`),
       `<button type="button" class="chip${filtroVendas === 'precisa' ? ' ativo' : ''}" data-f="precisa">Precisa de você · ${nPrec}</button>`].join('');
+    // 0512: totais do topo — do mês escolhido (ou de tudo, no filtro "Precisa de você"), contados sobre a mesma lista
+    const base = filtroVendas === 'precisa' || !filtroVendas ? lista : lista.filter((v) => String(v.mes).slice(0, 7) === filtroVendas);
+    const conta = (sits) => base.filter((v) => sits.includes(v.situacao)).length;
+    const totais = [[base.length, base.length === 1 ? 'realizada' : 'realizadas'], [conta(['instalada', 'paga']), 'instaladas'], [conta(['instalacao']), 'agendadas'],
+      [conta(['cancelada', 'negado', 'sem_viabilidade', 'nao_aprovada']), 'canceladas']];
+    const datas = (v) => [`Venda ${ddmm(v.venda_em || v.enviada_em)}`, v.instalada_em ? `Instalada ${ddmm(v.instalada_em)}` : v.agendada_para ? `Instalação ${ddmm(v.agendada_para)}` : '']
+      .filter(Boolean).join(' · ');
     render(`<h1>Minhas vendas</h1>
       ${lista.length ? `<div class="chips" role="group" aria-label="Filtro">${chips}</div>` : ''}
+      ${lista.length ? `<div class="resumo-num quatro" aria-label="Totais${filtroVendas && filtroVendas !== 'precisa' ? ' de ' + esc(nomeMes(filtroVendas + '-01')) : ''}">${totais.map(([n, r]) => `<div><b>${numero(n)}</b><span>${r}</span></div>`).join('')}</div>` : ''}
       <div class="lista">${vis.length ? vis.map((v) => `<div class="cartao pequeno venda${v.precisa_de_voce ? ' precisa' : ''}">
-          <div class="linha"><b style="font-size:16px">${esc(v.primeiro_nome)}${v.bairro ? ` · ${esc(v.bairro)}` : ''}</b>
+          <div class="linha"><b style="font-size:16px">${esc(v.cliente_nome || v.primeiro_nome)}</b>
             <span class="num" style="font-size:16px${v.valor == null ? ';color:var(--mudo)' : ''}">${v.valor == null ? '—' : moeda(v.valor)}</span></div>
           <div class="linha centro"><span class="plano-nome">${esc(v.plano || '')}</span><span class="pill ${COR[v.situacao] || 'cinza'}">${esc(v.status_texto)}</span></div>
+          <div class="datas">${esc(datas(v))}</div>
           ${v.detalhe ? `<div class="obs">${v.situacao === 'nao_aprovada' ? 'Motivo: ' : ''}${esc(v.detalhe)}</div>` : ''}
           ${v.pode_reenviar ? `<button type="button" class="bt peq" data-reenviar="${esc(v.venda_id)}">Já falei com o cliente — pode ligar de novo</button>` : ''}
         </div>`).join('') : `<div class="vazio">${lista.length ? 'Nada neste filtro.' : 'Você ainda não enviou vendas.'}</div>`}</div>
