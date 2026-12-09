@@ -4,54 +4,80 @@
  * RPCs checar_duplicidade/checar_recompra e gravação iguais); só mudou: o HTML é injetado daqui, os seletores ficam presos
  * à gaveta e, depois de salvar, quem recarrega a lista é a tela (aoSalvar).
  * Uso: const nv = await NGNovaVenda.montar({ eu, aoSalvar }); nv.abrir() · nv.abrir({ cep, numero, complemento }).
+ * 09/12 (Ricardo: "a tela de pedido pode abrir mais… menos cliques e uma trilha mais intuitiva"): uma página só, sem
+ * "Continuar"; no computador a gaveta tem 1.100 px e o lado direito fica fixo (passos com o estado, valor, o que falta,
+ * a confirmação com o cliente e o Salvar); conferências e pedido no portal ficam num bloco recolhido que abre só com OS;
+ * colar a ficha já lê; depois de salvar uma ficha colada, a próxima entra sozinha. Regras, travas e gravação iguais.
  */
 (function () {
   'use strict';
   const HTML = `
-<!-- Nova venda de rua: gaveta lateral, 5 passos, um por vez. Regras, travas e gravação iguais às da v0.6.3. -->
+<!-- Nova venda de rua: gaveta lateral, uma página (09/12). Regras, travas e gravação iguais às da v0.6.3. -->
 <aside class="gaveta" id="gaveta-venda" aria-label="Nova venda de rua" aria-hidden="true">
   <form class="g-form" id="venda-rua" novalidate>
     <div class="g-cab">
       <div>
         <h2>Nova venda de rua</h2>
-        <p>PAP, indicação ou parceiro. Salve como qualificado agora: o robô consulta a viabilidade no portal PAP em até 2 min (7h–23h), como na coleta da Mari; o pedido sai no portal e a biometria vai por link.</p>
+        <p>Cole a ficha do vendedor ou preencha. Salve como qualificado: o robô consulta a viabilidade no portal PAP em até 2 min (7h–23h).</p>
       </div>
       <button type="button" class="g-fechar" data-fechar aria-label="Fechar">×</button>
     </div>
 
-    <!-- 09/12: colar a ficha que o vendedor manda corrida no WhatsApp (assets/colar.js). Só preenche: quem grava é o "Salvar" de sempre. -->
-    <details class="colar-zap" id="colar-zap">
-      <summary>Colar do WhatsApp <small>(uma ou várias fichas do vendedor)</small></summary>
-      <textarea id="colar-txt" form="colar-fora-do-form" rows="5" placeholder="Cole aqui a mensagem do vendedor, como veio (NOME : …, CPF : …). Várias fichas separadas por ===== viram uma lista."></textarea>
-      <div class="cz-acoes"><button type="button" class="btn btn-sm" id="colar-ler">Ler</button><span class="nota-campo">O texto não sai do computador. Nada é salvo antes do seu clique em Salvar.</span></div>
-      <div id="colar-res" aria-live="polite"></div>
-    </details>
-    <style>
-      .colar-zap { padding: 8px 20px; border-bottom: 1px solid var(--border); }
-      .colar-zap summary { cursor: pointer; font-weight: 600; }
-      .colar-zap summary small { font-weight: 400; color: var(--muted); }
-      .colar-zap textarea { width: 100%; margin-top: 8px; font: inherit; font-size: 12px; }
-      .colar-zap .cz-acoes { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
-      #colar-res { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-      .cz-f { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
-      .cz-f.atual { box-shadow: 0 0 0 1px var(--accent); }
-      .cz-f.feita { opacity: .55; }
-      .cz-f .cz-l { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-      .cz-f .cz-l span { color: var(--muted); font-size: 12px; }
-      .cz-f .cz-av { color: var(--bad-fg, #c0392b); font-size: 12px; }
-      .cz-f .cz-nt { color: var(--muted); font-size: 12px; }
-      .cz-f .cz-seg { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
-    </style>
-
-    <ol class="g-passos" id="passos-ind" aria-label="Passos da venda">
-      <li><button type="button" data-ir="1"><i></i>1. Endereço</button></li>
-      <li><button type="button" data-ir="2"><i></i>2. Cliente</button></li>
-      <li><button type="button" data-ir="3"><i></i>3. Oferta</button></li>
-      <li><button type="button" data-ir="4"><i></i>4. Conferências</button></li>
-      <li><button type="button" data-ir="5"><i></i>5. Pedido</button></li>
-    </ol>
-
     <div class="g-corpo" id="g-corpo">
+      <!-- 09/12: colar a ficha que o vendedor manda corrida no WhatsApp (assets/colar.js). Só preenche: quem grava é o "Salvar" de sempre. -->
+      <details class="colar-zap" id="colar-zap">
+        <summary>Colar do WhatsApp <small>(uma ou várias fichas do vendedor)</small></summary>
+        <textarea id="colar-txt" form="colar-fora-do-form" rows="4" placeholder="Ctrl+V aqui: a mensagem do vendedor, como veio (NOME : …, CPF : …). Já lê ao colar; várias fichas separadas por ===== viram uma fila."></textarea>
+        <div class="cz-acoes"><button type="button" class="btn btn-sm" id="colar-ler">Ler</button><span class="nota-campo">O texto não sai do computador. Nada é salvo antes do seu clique em Salvar.</span></div>
+        <div id="colar-res" aria-live="polite"></div>
+      </details>
+      <style>
+        .colar-zap { padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; }
+        .colar-zap:not([open]) { border-color: var(--border); }
+        .colar-zap summary { cursor: pointer; font-weight: 600; }
+        .colar-zap summary small { font-weight: 400; color: var(--muted); }
+        .colar-zap textarea { width: 100%; margin-top: 8px; font: inherit; font-size: 12px; }
+        .colar-zap .cz-acoes { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+        #colar-res { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+        .cz-f { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+        .cz-f.atual { box-shadow: 0 0 0 1px var(--accent); }
+        .cz-f.feita { opacity: .55; }
+        .cz-f .cz-l { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+        .cz-f .cz-l span { color: var(--muted); font-size: 12px; }
+        .cz-f .cz-av { color: var(--bad-fg, #c0392b); font-size: 12px; }
+        .cz-f .cz-nt { color: var(--muted); font-size: 12px; }
+        .cz-f .cz-seg { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+        /* 09/12: uma página; no computador, gaveta larga com o lado direito fixo */
+        #venda-rua .passo-g + .passo-g, #venda-rua .bloco-pedido { border-top: 1px solid var(--border); padding-top: 16px; }
+        #venda-rua .bloco-pedido > summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+        #venda-rua .bloco-pedido > summary small { font-weight: 400; font-size: 12px; color: var(--muted); }
+        #venda-rua .bloco-pedido[open] > summary { margin-bottom: 14px; }
+        #venda-rua .bloco-pedido .passo-g + .passo-g { margin-top: 16px; }
+        #venda-rua .conf-rapida { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        #venda-rua .g-pe .check { font-size: 12px; }
+        #venda-rua .g-lado { display: contents; }
+        #venda-rua .g-lado > .g-passos { order: 1; }
+        #venda-rua > .g-corpo { order: 2; }
+        #venda-rua .g-lado > .g-pe { order: 3; }
+        @media (min-width: 1000px) {
+          #gaveta-venda { width: min(1100px, 100vw); }
+          #venda-rua { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr); }
+          #venda-rua > .g-cab { grid-column: 1 / -1; }
+          #venda-rua > .g-corpo { grid-column: 1; grid-row: 2; padding: 18px 24px 40px; }
+          #venda-rua .g-lado { display: flex; flex-direction: column; grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto;
+            border-left: 1px solid var(--border); background: var(--surface-dim); }
+          #venda-rua .g-lado > .g-passos { flex-direction: column; gap: 2px; padding: 14px 16px; }
+          #venda-rua .g-lado .g-passos button { flex-direction: row; align-items: center; gap: 10px; padding: 6px 4px; font-size: 13px; border-radius: 6px; }
+          #venda-rua .g-lado .g-passos button:hover { background: var(--surface-2); color: var(--text); }
+          #venda-rua .g-lado .g-passos button i { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
+          #venda-rua .g-lado > .g-pe { border-top: 1px solid var(--border); background: none; padding: 14px 16px; gap: 10px; }
+          #venda-rua .g-lado .g-resumo { flex-direction: column; gap: 4px; }
+          #venda-rua .g-lado .g-resumo span { display: flex; justify-content: space-between; }
+          #venda-rua .g-lado .g-botoes, #venda-rua .g-lado .g-botoes .dir { flex-direction: column; align-items: stretch; margin: 0; }
+          #venda-rua .planos-op { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+        }
+      </style>
+
       <!-- 1 · Endereço e cobertura -->
       <section class="passo-g" data-passo="1">
         <h3>Endereço e cobertura</h3>
@@ -83,7 +109,7 @@
       </section>
 
       <!-- 2 · Cliente -->
-      <section class="passo-g" data-passo="2" hidden>
+      <section class="passo-g" data-passo="2">
         <h3>Cliente</h3>
         <p class="ajuda">Quem compra. Confirme telefone e endereço com a pessoa: erro de cadastro é venda indevida.</p>
         <div class="seg" role="radiogroup" aria-label="Segmento">
@@ -102,11 +128,10 @@
             <span class="nota-campo" id="nota-parceiro">A venda nasce em conferência de qualidade: o nosso time liga para o cliente antes de seguir. Nada de pedido, biometria ou "Registrar venda" agora.</span></label>
         </div>
         <span class="nota-campo">PJ · NMEI recebe o bônus NMEI por cima da comissão.</span>
-        <label class="check"><input type="checkbox" name="contato_ok"> WhatsApp, e-mail e endereço confirmados com o cliente (erro de cadastro conta como venda indevida)</label>
       </section>
 
       <!-- 3 · Oferta -->
-      <section class="passo-g" data-passo="3" hidden>
+      <section class="passo-g" data-passo="3">
         <h3>Oferta</h3>
         <p class="ajuda">Só a tabela vigente. Plano depende da cidade; o preço depende da forma de pagamento.</p>
         <div class="seg" role="radiogroup" aria-label="Forma de pagamento">
@@ -127,10 +152,13 @@
         <div class="resumo-venda" id="resumo" aria-live="polite"></div>
       </section>
 
-      <!-- 4 · Conferências do contrato -->
-      <section class="passo-g" data-passo="4" hidden>
+      <!-- 4 e 5 · só quando o pedido já foi feito no portal (09/12): recolhido; abre sozinho ao digitar a OS ou pelo passo 4/5 -->
+      <details class="bloco-pedido" id="bloco-pedido">
+      <summary>Pedido já feito no portal? <small>conferências do contrato, OS e agenda · libera o "Registrar venda"</small></summary>
+      <section class="passo-g" data-passo="4">
         <h3>Conferências do contrato</h3>
         <p class="ajuda">As três perguntas que valem estorno de 100 %.</p>
+        <div class="conf-rapida"><button type="button" class="btn btn-sm" id="conf-nenhum">Nenhum dos três · conferi no portal</button><span class="nota-campo">marca "Não" nas três e a conferência no portal; um "Sim" se marca abaixo.</span></div>
         <div class="faixa vermelho" id="aviso-ocupado" hidden>A base DFV indica Nio ativo neste endereço: pergunte com atenção e confira no portal.</div>
         <div class="confs" role="group" aria-label="Conferências do contrato">
           <div class="conf"><span>Cancelou a Nio nos últimos 30 dias?</span>
@@ -148,7 +176,7 @@
       </section>
 
       <!-- 5 · Pedido no portal e biometria por link (venda remota, 05/11: não existe biometria em campo) -->
-      <section class="passo-g" data-passo="5" hidden>
+      <section class="passo-g" data-passo="5">
         <h3>Pedido no portal e biometria</h3>
         <p class="ajuda">O pedido é aberto no portal PAP (perfil BO); ao concluir o pedido, a própria Nio manda ao cliente o link da biometria (WhatsApp + e-mail) e ele faz pelo celular. É o que transforma qualificado em vendido.</p>
         <div class="f-form-acoes"><a class="btn btn-ghost" href="https://pap.niointernet.com.br/administrativo/novo-pedido" target="_blank" rel="noopener">Abrir no portal PAP ↗</a></div>
@@ -161,17 +189,27 @@
         </div>
         <span class="nota-campo">Pedido já feito no portal: preencha o nº da OS, o dia e o período da instalação e o dia em que o pedido foi feito, e use "Registrar venda" — a viabilidade e o crédito entram juntos (o portal só abre pedido com os dois). Sem pedido ainda: salve como qualificado.</span>
       </section>
+      </details>
     </div>
 
-    <div class="g-pe">
-      <div class="g-resumo"><span>Valor ao cliente<b id="r-valor">—</b></span><span>Comissão prevista<b id="r-com">—</b></span></div>
-      <div class="g-falta" id="g-falta" aria-live="polite"></div>
-      <div class="g-botoes">
-        <button type="button" class="btn btn-ghost" id="btn-voltar">← Voltar</button>
-        <div class="dir">
-          <button type="button" class="btn" id="btn-qualificado" disabled title="Antes do pedido no portal: cria a venda em 0 · Qualificado">Salvar como qualificado</button>
-          <button type="button" class="btn btn-acc" id="btn-avancar">Continuar →</button>
-          <button type="button" class="btn btn-acc" id="btn-venda" disabled hidden title="Pedido já feito no portal: exige nº da OS, dia e período da instalação e as conferências">Registrar venda</button>
+    <div class="g-lado">
+      <ol class="g-passos" id="passos-ind" aria-label="Passos da venda">
+        <li><button type="button" data-ir="1"><i></i>1. Endereço</button></li>
+        <li><button type="button" data-ir="2"><i></i>2. Cliente</button></li>
+        <li><button type="button" data-ir="3"><i></i>3. Oferta</button></li>
+        <li><button type="button" data-ir="4"><i></i>4. Conferências <small>(portal)</small></button></li>
+        <li><button type="button" data-ir="5"><i></i>5. Pedido <small>(portal)</small></button></li>
+      </ol>
+
+      <div class="g-pe">
+        <div class="g-resumo"><span>Valor ao cliente<b id="r-valor">—</b></span><span>Comissão prevista<b id="r-com">—</b></span></div>
+        <div class="g-falta" id="g-falta" aria-live="polite"></div>
+        <label class="check"><input type="checkbox" name="contato_ok"> WhatsApp, e-mail e endereço confirmados com o cliente (erro de cadastro conta como venda indevida)</label>
+        <div class="g-botoes">
+          <div class="dir">
+            <button type="button" class="btn btn-acc" id="btn-qualificado" disabled title="Antes do pedido no portal: cria a venda em 0 · Qualificado">Salvar como qualificado</button>
+            <button type="button" class="btn btn-acc" id="btn-venda" disabled hidden title="Pedido já feito no portal: exige nº da OS, dia e período da instalação e as conferências">Registrar venda</button>
+          </div>
         </div>
       </div>
     </div>
@@ -202,8 +240,7 @@
     const travasEl = $('travas');
     const btnQualif = $('btn-qualificado');
     const btnVenda = $('btn-venda');
-    const btnAvancar = $('btn-avancar');
-    const btnVoltar = $('btn-voltar');
+    const blocoPedido = $('bloco-pedido');
     const corpoEl = $('g-corpo');
 
     const hoje = NG.diaSP();
@@ -519,26 +556,30 @@
     const passos = [...form.querySelectorAll('.passo-g')];
     const indEl = $('passos-ind');
     const btnConfSaida = $('btn-conf-saida');
-    let passoAtual = 1;
     const radio = (n) => (form.querySelector(`input[name="${n}"]:checked`) || {}).value || '';
     const diaMais = (n) => NG.diaSP(new Date(Date.now() + n * 86400000));
     const hojeISO = () => NG.diaSP();
 
     // Um passo por vez. Fora da área de atuação a venda não passa do passo 1 (mesma regra da v0.6.3).
     function irPara(n) {
-      if (n > 1 && estado.area === false) { NG.toast('Cidade fora da área de atuação: a venda não segue.', 'bad'); return false; }
-      passoAtual = Math.max(1, Math.min(5, n));
-      passos.forEach((s, i) => { s.hidden = i !== passoAtual - 1; });
-      [...indEl.querySelectorAll('button')].forEach((b, i) => {
-        b.classList.toggle('atual', i === passoAtual - 1);
-        if (i === passoAtual - 1) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
-      });
-      btnVoltar.hidden = passoAtual === 1;
-      btnAvancar.hidden = passoAtual === 5;
-      btnVenda.hidden = passoAtual !== 5;
-      corpoEl.scrollTop = 0;
+      if (n >= 4) blocoPedido.open = true;
+      const alvo = passos[n - 1];
+      if (n <= 1 || !alvo) corpoEl.scrollTop = 0;
+      else alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return true;
     }
+    // Com o bloco do pedido aberto, o "Registrar venda" aparece e o qualificado vira a 2ª opção.
+    function mostrarPedido() {
+      btnVenda.hidden = !blocoPedido.open;
+      btnQualif.classList.toggle('btn-acc', !blocoPedido.open);
+    }
+    blocoPedido.addEventListener('toggle', mostrarPedido);
+    F.pedido.addEventListener('input', () => { if (F.pedido.value.trim()) blocoPedido.open = true; });
+    $('conf-nenhum').addEventListener('click', () => {
+      ['cf_cancelou', 'cf_cliente', 'cf_endereco'].forEach((n) => { form.querySelector(`input[name="${n}"][value="nao"]`).checked = true; });
+      F.app_ok.checked = true;
+      atualizar();
+    });
 
     // Estado de cada passo: '' vazio · ok · warn (atenção) · bad. "pronto" = o mínimo para seguir (libera o qualificado).
     function avaliar() {
@@ -592,7 +633,6 @@
     function atualizar() {
       const a = avaliar();
       a.est.forEach((e, i) => { passos[i].dataset.estado = e; indEl.querySelectorAll('button')[i].dataset.estado = e; });
-      if (estado.area === false && passoAtual > 1) irPara(1);
 
       btnQualif.disabled = salvando || a.faltaQ.length > 0;
       btnVenda.disabled = salvando || a.faltaV.length > 0;
@@ -626,8 +666,6 @@
     }
 
     indEl.addEventListener('click', (ev) => { const b = ev.target.closest('[data-ir]'); if (b) irPara(Number(b.dataset.ir)); });
-    btnAvancar.addEventListener('click', () => irPara(passoAtual + 1));
-    btnVoltar.addEventListener('click', () => irPara(passoAtual - 1));
 
     F.cep.addEventListener('input', () => { if (NG.soDigitos(F.cep.value).length === 8) buscarCep(); });
     F.numero.addEventListener('change', () => { checarDuplicidade(); consultarDfv(); });
@@ -711,6 +749,8 @@
       $('campo-parceiro').hidden = true;
       montarDfv();
       renderPlanos();
+      blocoPedido.open = false;
+      mostrarPedido();
       irPara(1);
       atualizar();
     }
@@ -759,8 +799,7 @@
           botao.disabled = false;
           NG.toast(`${NG.primeiroNome(linha.cliente_nome)} salvo como qualificado, mas não virou venda: ${NG.msgErro(r.error)} Siga pela ficha.`, 'bad');
           await colarSalvo(data);
-          limpar();
-          NG.gaveta.fechar();
+          await seguir();
           if (aoSalvar) await aoSalvar(data);
           return data;
         }
@@ -771,10 +810,20 @@
       NG.toast(registrar ? `${NG.primeiroNome(linha.cliente_nome)}: VENDA registrada · OS ${linha.nio_pedido} · aguardando instalação` : `${NG.primeiroNome(linha.cliente_nome)} salvo como ${status === 'saida' ? `saída · ${linha.motivo_saida}` : STATUS_MAP[status].curto}`
         + (!registrar && status === '0_qualificado' ? ' · a viabilidade do portal sai sozinha em até 2 min (robô)' : ''), 'ok');
       await colarSalvo(data);
-      limpar();
-      NG.gaveta.fechar();
+      await seguir();
       if (aoSalvar) await aoSalvar(data);
       return data;
+    }
+
+    // 09/12: depois de salvar, se a colagem ainda tem ficha por fazer, a gaveta fica aberta com a próxima (sem CNPJ já entra
+    // preenchida; com CNPJ, espera o tipo). Sem ficha pendente, limpa e fecha como antes.
+    async function seguir() {
+      limpar();
+      const prox = colar.fichas.findIndex((f) => !f.feita);
+      if (prox < 0) { NG.gaveta.fechar(); return; }
+      $('colar-zap').open = true;
+      if (!colar.fichas[prox].cnpj) await colarAplicar(prox, 'PF', 'Próxima ficha');
+      else { colarDesenhar(); NG.toast(`Próxima ficha: ${NG.primeiroNome(colar.fichas[prox].nome || 'cliente')} · escolha o tipo da venda (veio CNPJ).`, 'ok'); }
     }
 
     // 13/11 (etapa 4a): a venda que já nasce em Saída usa a lista única (config_lead) — o mesmo motivo, porquê e data que a
@@ -819,12 +868,14 @@
       if (!fichas.length) { NG.toast('Não achei nenhuma ficha (nome ou CPF) no texto colado.', 'bad'); return; }
       Object.assign(colar, { fichas, atual: null, seg: null });
       colarDesenhar();
-      // uma ficha só, sem CNPJ: já preenche
-      if (fichas.length === 1 && !fichas[0].cnpj) colarAplicar(0, 'PF');
-      else NG.toast(fichas.length === 1 ? 'Escolha o tipo da venda (veio CNPJ).' : `${fichas.length} fichas: preencha uma por vez.`, 'ok');
+      // 09/12: a primeira ficha sem CNPJ já entra preenchida; com CNPJ, espera o tipo (a Nio pede CNPJ e CPF na de empresa)
+      const prim = fichas.findIndex((f) => !f.cnpj);
+      const fila = fichas.length > 1 ? `${fichas.length} fichas na fila` : '';
+      if (prim >= 0) colarAplicar(prim, 'PF', fila);
+      else NG.toast(`${fila ? `${fila}: ` : ''}escolha o tipo da venda (veio CNPJ).`, 'ok');
     }
     const disparar = (el, tipo) => el.dispatchEvent(new Event(tipo, { bubbles: true }));
-    async function colarAplicar(i, seg) {
+    async function colarAplicar(i, seg, prefixo) {
       const f = colar.fichas[i];
       if (!f) return;
       limpar();
@@ -854,17 +905,27 @@
       if (F.doc.value) disparar(F.doc, 'change');
       if (F.whatsapp.value) disparar(F.whatsapp, 'change');
       renderPlanos();
-      const preco = (p) => (F.forma.value === 'cartao' && p.preco_cartao != null ? p.preco_cartao : p.preco);
-      const cands = [...$('planos-op').querySelectorAll('input[name="plano"]')].map((r) => vigentes.find((p) => String(p.id) === r.value)).filter(Boolean);
-      const pl = NGColar.planoPorTexto(cands, f, { nome: (p) => p.nome, velocidade: (p) => p.velocidade, preco });
-      if (pl) { const r = $('planos-op').querySelector(`input[value="${pl.id}"]`); if (r) { r.checked = true; renderResumo(); } }
+      const pl = colarPlano(f);
       atualizar();
       // ex.: "1gb 200" numa venda de empresa — o 1 Giga Empresas da tabela custa outro valor: o backoffice confirma com o cliente
-      const difPreco = pl && f.plano_preco && Math.abs(Number(preco(pl)) - f.plano_preco) >= 0.5
-        ? `o vendedor escreveu ${NG.fmtMoeda(f.plano_preco)}, a tabela diz ${NG.fmtMoeda(preco(pl))}` : null;
+      const difPreco = pl && f.plano_preco && Math.abs(Number(precoForma(pl)) - f.plano_preco) >= 0.5
+        ? `o vendedor escreveu ${NG.fmtMoeda(f.plano_preco)}, a tabela diz ${NG.fmtMoeda(precoForma(pl))}` : null;
       const falta = [...f.avisos, !pl && 'escolher o plano', difPreco, !f.forma && 'escolher a forma de pagamento'].filter(Boolean);
-      NG.toast(`${NG.primeiroNome(f.nome || 'Cliente')}: dados preenchidos. Confira os passos antes de salvar.${falta.length ? ` Falta: ${falta.join(', ')}.` : ''}`, falta.length ? 'bad' : 'ok');
+      NG.toast(`${prefixo ? `${prefixo}: ` : ''}${NG.primeiroNome(f.nome || 'Cliente')} preenchido. Confira e salve.${falta.length ? ` Falta: ${falta.join(', ')}.` : ''}`, falta.length ? 'bad' : 'ok');
     }
+    // O plano escrito pelo vendedor ("1gb 200") vira o plano da tabela quando só um bate. 09/12: se a forma de pagamento não
+    // veio e dois planos empatam, escolher a forma depois tenta de novo (o preço muda com a forma).
+    const precoForma = (p) => (F.forma.value === 'cartao' && p.preco_cartao != null ? p.preco_cartao : p.preco);
+    function colarPlano(f) {
+      const cands = [...$('planos-op').querySelectorAll('input[name="plano"]')].map((r) => vigentes.find((p) => String(p.id) === r.value)).filter(Boolean);
+      const pl = NGColar.planoPorTexto(cands, f, { nome: (p) => p.nome, velocidade: (p) => p.velocidade, preco: precoForma });
+      if (pl) { const r = $('planos-op').querySelector(`input[value="${pl.id}"]`); if (r) { r.checked = true; renderResumo(); } }
+      return pl;
+    }
+    form.addEventListener('change', (ev) => {
+      if (ev.target.name !== 'forma' || colar.atual == null || planoEscolhido()) return;
+      if (colarPlano(colar.fichas[colar.atual])) atualizar();
+    });
     // depois do Salvar: o que não tem campo vira post-it do lead, e a ficha fica marcada como salva na lista
     async function colarSalvo(data) {
       if (colar.atual == null) return;
@@ -879,6 +940,8 @@
       colarDesenhar();
     }
     $('colar-ler').addEventListener('click', colarLer);
+    // colar já lê (o botão Ler fica para quem digita ou edita o texto)
+    $('colar-txt').addEventListener('paste', () => setTimeout(colarLer, 0));
     $('colar-res').addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-cz]');
       if (b) colarAplicar(Number(b.dataset.cz), b.dataset.seg);
@@ -902,7 +965,11 @@
         F.cep.value = NG.soDigitos(e.cep);
         await buscarCep();
       } else {
-        setTimeout(() => F.cep.focus(), 300);
+        // 09/12: gaveta vazia abre com a caixa de colar à mão (o caminho mais comum: a ficha do vendedor). A colagem que já foi
+        // toda salva some; a que tem ficha pendente fica.
+        if (colar.fichas.length && colar.fichas.every((f) => f.feita)) { colar.fichas = []; $('colar-txt').value = ''; colarDesenhar(); }
+        $('colar-zap').open = true;
+        setTimeout(() => $('colar-txt').focus(), 300);
       }
     }
     return { abrir };
