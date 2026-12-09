@@ -1,0 +1,456 @@
+<!doctype html>
+<!-- NIOGEN | docs/relatorios.html | 08/12/2026 — Claude Code / Fable 5.2
+     Tela Relatórios, fase 1 (Ricardo, 01/12/2026: "uma tela única, com diversos tipos de filtros, de forma bem dinâmica, em que eu consiga
+     gerar qualquer tipo de relatório"; 08/12: "simples, que funciona com todos os filtros possíveis").
+     Plano: PLANO_tela_relatorios_011226_1013.md (governança). Migration 0510.
+     Cinco faixas: o quê e quando · filtros · montagem (linhas, colunas, medidas) · resultado · prateleira (prontos, meus, salvar, link, CSV).
+     Dados: relatorio_catalogo() ao abrir (1 chamada) e relatorio_consultar() por consulta (1 chamada; 3 quando há "abrir em colunas",
+     para os totais de linha e de coluna). A tela lê só as bases planas rel_leads / rel_vendas, refeitas a cada 15 min — nunca view de tela
+     (regra 19). Nenhum dado de cliente: só contagens; o "quem são" (só admin) traz o código do lead, cidade e UF.
+     Perfis: admin e backoffice. Só leitura: não muda lead (regra 20). Live intocada. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Relatórios · NIOGEN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css?v=061226-avisos">
+<link rel="stylesheet" href="assets/listas.css?v=231126-1">
+<script src="config.js?v=111126-12"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="assets/app.js?v=071226-agencias"></script>
+<script src="assets/sidebar.js?v=081226-relatorios"></script>
+<style>
+  .rl-h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .rl-h2 em { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+  .rl-bloco { margin-top: 14px; }
+  .rl-painel { border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+  .rl-faixa { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .rl-faixa:last-child { border-bottom: 0; }
+  .rl-faixa > label, .rl-rot { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); min-width: 74px; }
+  .rl-grupo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .rl-faixa select, .rl-faixa input[type=date], .rl-faixa input[type=text] { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; max-width: 240px; }
+  .chip { height: 32px; padding: 0 11px; border-radius: 16px; border: 1px solid var(--border); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+  .chip.on { color: var(--text); border-color: var(--border-strong); background: var(--surface-2); font-weight: 600; }
+  .chip .x { margin-left: 6px; opacity: .7; }
+  .rl-filtro { position: relative; }
+  .rl-filtro > summary { list-style: none; display: inline-flex; align-items: center; height: 32px; padding: 0 11px; border-radius: 16px; border: 1px solid var(--border-strong); background: var(--surface-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+  .rl-filtro > summary::-webkit-details-marker { display: none; }
+  .rl-filtro > summary b { font-weight: 600; margin-right: 5px; }
+  .rl-pop { position: absolute; z-index: 30; top: 36px; left: 0; width: 280px; max-height: 340px; display: flex; flex-direction: column; border-radius: 10px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+  .rl-pop input[type=text] { margin: 8px; max-width: none; }
+  .rl-pop .ops { overflow: auto; padding: 0 4px 6px; }
+  .rl-pop label { display: flex; gap: 8px; align-items: center; padding: 5px 8px; font-size: 13px; border-radius: 6px; cursor: pointer; }
+  .rl-pop label:hover { background: var(--surface-2); }
+  .rl-pop .pe { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+  .rl-pop .pe .btn { flex: 1; }
+  .rl-cels { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+  .rl-cel { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 14px 18px; box-shadow: 1px 0 0 var(--border); }
+  .rl-cel > span { font-size: 12px; color: var(--muted); }
+  .rl-cel > b { font-family: var(--mono); font-size: 26px; font-weight: 600; line-height: 1.1; }
+  .rl-tab-w { overflow: auto; max-height: 70vh; }
+  .rl-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .rl-tab th, .rl-tab td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  .rl-tab thead th { position: sticky; top: 0; background: var(--surface); font-size: 11px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; z-index: 2; }
+  .rl-tab thead th.fixo { cursor: default; }
+  .rl-tab th.tx, .rl-tab td.tx { text-align: left; white-space: normal; min-width: 130px; }
+  .rl-tab td { font-family: var(--mono); }
+  .rl-tab td.tx { font-family: var(--sans); }
+  .rl-tab tr.tot td { font-weight: 700; background: var(--surface-2); position: sticky; bottom: 0; }
+  .rl-tab td.z { color: var(--muted); opacity: .55; }
+  .rl-tab td button.n { all: unset; cursor: pointer; font: inherit; border-bottom: 1px dotted var(--muted); }
+  .rl-tab td button.n:hover { color: var(--accent); }
+  .rl-nota { padding: 10px 16px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+  .rl-prat { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .rl-prat .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+  .rl-quem { max-height: 60vh; overflow: auto; margin: 10px 0; }
+  .rl-quem a { display: flex; justify-content: space-between; gap: 12px; padding: 7px 4px; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 13px; }
+  .rl-quem a b { font-family: var(--mono); color: var(--accent); }
+  .rl-quem a span { color: var(--muted); }
+  .rl-pe { color: var(--muted); font-size: 12px; margin-top: 10px; line-height: 1.6; }
+  @media (max-width: 640px) { .rl-faixa > label, .rl-rot { min-width: 100%; } .rl-cel > b { font-size: 21px; } .rl-pop { width: 250px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="sidebar" data-pagina="relatorios"></nav>
+  <main class="main lista-densa">
+    <header class="cab">
+      <div>
+        <h1>Relatórios</h1>
+        <div class="sub" id="rl-sub">Monte o relatório: o quê, quando, com quais filtros e agrupado por quê.</div>
+      </div>
+      <div class="cab-acoes" id="rl-acoes"></div>
+    </header>
+
+    <section class="rl-bloco">
+      <h2 class="rl-h2">Prateleira <em>relatórios prontos e os seus</em></h2>
+      <div class="rl-painel"><div class="rl-faixa"><div class="rl-prat" id="rl-prat">Carregando…</div></div></div>
+    </section>
+
+    <section class="rl-bloco">
+      <h2 class="rl-h2">Montagem</h2>
+      <div class="rl-painel">
+        <div class="rl-faixa"><span class="rl-rot">O quê</span><div class="rl-grupo" id="rl-assunto"></div></div>
+        <div class="rl-faixa"><span class="rl-rot">Quando</span>
+          <div class="rl-grupo" id="rl-periodo"></div>
+          <div class="rl-grupo"><input type="date" id="rl-de" aria-label="De"><input type="date" id="rl-ate" aria-label="Até"></div>
+          <div class="rl-grupo"><span style="font-size:12.5px;color:var(--muted)">pela data de</span><select id="rl-data" aria-label="Data que conta"></select></div>
+        </div>
+        <div class="rl-faixa"><span class="rl-rot">Filtros</span><div class="rl-grupo" id="rl-filtros"></div></div>
+        <div class="rl-faixa"><span class="rl-rot">Agrupar por</span>
+          <div class="rl-grupo"><select id="rl-l1" aria-label="Agrupar por"></select><select id="rl-l2" aria-label="E depois por"></select></div>
+          <div class="rl-grupo"><span style="font-size:12.5px;color:var(--muted)">abrir em colunas</span><select id="rl-col" aria-label="Abrir em colunas"></select></div>
+        </div>
+        <div class="rl-faixa"><span class="rl-rot">Medidas</span><div class="rl-grupo" id="rl-medidas"></div></div>
+      </div>
+    </section>
+
+    <section class="rl-bloco">
+      <h2 class="rl-h2">Resultado <em id="rl-res-em"></em></h2>
+      <div class="rl-painel">
+        <div class="rl-cels" id="rl-cels"></div>
+        <div class="rl-tab-w" id="rl-tab"><div class="rl-nota">Carregando…</div></div>
+        <div class="rl-nota" id="rl-nota"></div>
+      </div>
+    </section>
+    <div class="rl-pe" id="rl-pe"></div>
+  </main>
+</div>
+<script>
+(async function () {
+  const { esc } = NG;
+  const eu = await NG.exigirLogin();
+  NGSidebar.montar();
+  if (!['admin', 'backoffice'].includes(eu.perfil)) {
+    document.querySelector('main').innerHTML = '<header class="cab"><div><h1>Relatórios</h1></div></header><div class="vazio">Esta tela é do admin e do backoffice.</div>';
+    return;
+  }
+  const ADMIN = eu.perfil === 'admin';
+  const $ = (id) => document.getElementById(id);
+  const hoje = NG.diaSP();
+  const somaDias = (dia, n) => { const d = new Date(`${dia}T12:00:00-03:00`); d.setUTCDate(d.getUTCDate() + n); return NG.diaSP(d); };
+  const PERIODOS = [['hoje', 'Hoje'], ['7', '7 dias'], ['30', '30 dias'], ['mes', 'Este mês'], ['mes_passado', 'Mês passado'], ['tudo', 'Tudo']];
+  const ASSUNTOS = [['leads', 'Leads e funil'], ['vendas', 'Vendas e instalação']];
+  const ORIG = NG.ORIGENS || {};
+  const VAZIO = '(vazio)';
+
+  // ── catálogo (1 chamada) ──
+  const { data: cat, error: eCat } = await NG.sb.rpc('relatorio_catalogo');
+  if (eCat || !cat) {
+    $('rl-tab').innerHTML = `<div class="rl-nota">${esc(eCat ? NG.msgErro(eCat) : 'Sem leitura do catálogo.')}</div>`;
+    $('rl-prat').textContent = '';
+    return;
+  }
+  const campos = (ass, papel) => cat.campos.filter((c) => c.assunto === ass && c.papel === papel);
+  const campo = (ass, cod) => cat.campos.find((c) => c.assunto === ass && c.codigo === cod);
+  const rotVal = (cod, v) => (v === '' || v == null ? VAZIO : cod === 'origem' ? (ORIG[v] || v) : v);
+
+  // ── a montagem (o estado da tela; é o que se guarda e o que vai no link) ──
+  const PADRAO = { assunto: 'leads', data: 'chegada', periodo: 'mes', de: '', ate: '', linhas: ['origem'], coluna: '', medidas: ['leads', 'com_os', 'instaladas'], filtros: {} };
+  let M = { ...PADRAO };
+  let salvoAtual = null;
+  function normalizar(m) {
+    const o = { ...PADRAO, ...(m || {}) };
+    if (!ASSUNTOS.some(([a]) => a === o.assunto)) o.assunto = 'leads';
+    const tem = (papel, cod) => campos(o.assunto, papel).some((c) => c.codigo === cod);
+    if (!tem('data', o.data)) o.data = (campos(o.assunto, 'data')[0] || {}).codigo || '';
+    o.linhas = (Array.isArray(o.linhas) ? o.linhas : []).filter((c) => tem('dimensao', c)).slice(0, 2);
+    o.coluna = tem('dimensao', o.coluna) && !o.linhas.includes(o.coluna) ? o.coluna : '';
+    o.medidas = (Array.isArray(o.medidas) ? o.medidas : []).filter((c) => tem('medida', c)).slice(0, 4);
+    if (!o.medidas.length) o.medidas = [campos(o.assunto, 'medida')[0].codigo];
+    const f = {};
+    Object.entries(o.filtros && typeof o.filtros === 'object' ? o.filtros : {}).forEach(([k, v]) => { if (tem('dimensao', k) && Array.isArray(v) && v.length) f[k] = v.map(String); });
+    o.filtros = f;
+    if (!PERIODOS.some(([p]) => p === o.periodo) && o.periodo !== 'custom') o.periodo = 'mes';
+    return o;
+  }
+  function datas(m) {
+    const p = m.periodo;
+    if (p === 'custom') return [m.de || null, m.ate || null];
+    if (p === 'tudo') return [null, null];
+    if (p === 'hoje') return [hoje, hoje];
+    if (p === 'mes') return [`${hoje.slice(0, 8)}01`, hoje];
+    if (p === 'mes_passado') { const fim = somaDias(`${hoje.slice(0, 8)}01`, -1); return [`${fim.slice(0, 8)}01`, fim]; }
+    return [somaDias(hoje, -(Number(p) - 1)), hoje];
+  }
+  const b64 = { enc: (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+    dec: (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/')))) };
+  try { const q = new URLSearchParams(location.search).get('m'); if (q) M = JSON.parse(b64.dec(q)); } catch (e) { /* link quebrado: abre o padrão */ }
+  M = normalizar(M);
+
+  // ── faixas ──
+  const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? ' selected' : ''}>${esc(t)}</option>`;
+  function desenharMontagem() {
+    $('rl-assunto').innerHTML = ASSUNTOS.map(([a, t]) => `<button class="chip${M.assunto === a ? ' on' : ''}" data-a="${a}">${esc(t)}</button>`).join('');
+    $('rl-periodo').innerHTML = PERIODOS.map(([p, t]) => `<button class="chip${M.periodo === p ? ' on' : ''}" data-p="${p}">${esc(t)}</button>`).join('');
+    const [d1, d2] = datas(M);
+    $('rl-de').value = d1 || ''; $('rl-ate').value = d2 || '';
+    $('rl-data').innerHTML = campos(M.assunto, 'data').map((c) => opt(c.codigo, c.rotulo, c.codigo === M.data)).join('');
+    const dims = campos(M.assunto, 'dimensao');
+    const sel = (atual, vazio, fora) => opt('', vazio, !atual) + dims.filter((c) => !fora.includes(c.codigo)).map((c) => opt(c.codigo, c.rotulo, c.codigo === atual)).join('');
+    $('rl-l1').innerHTML = sel(M.linhas[0], '— sem agrupar —', [M.linhas[1], M.coluna].filter(Boolean));
+    $('rl-l2').innerHTML = sel(M.linhas[1], '— e depois por… —', [M.linhas[0], M.coluna].filter(Boolean));
+    $('rl-l2').disabled = !M.linhas[0];
+    $('rl-col').innerHTML = sel(M.coluna, '— não —', M.linhas);
+    const meds = campos(M.assunto, 'medida');
+    $('rl-medidas').innerHTML = M.medidas.map((cod) => { const c = campo(M.assunto, cod); return `<button class="chip on" data-tira="${esc(cod)}" title="${esc(c.ajuda || 'Tirar esta medida')}">${esc(c.rotulo)}<span class="x">×</span></button>`; }).join('')
+      + (M.medidas.length < 4 ? `<select id="rl-mais-med" aria-label="Acrescentar medida">${opt('', '+ medida', true)}${meds.filter((c) => !M.medidas.includes(c.codigo)).map((c) => opt(c.codigo, c.rotulo)).join('')}</select>` : '<span style="font-size:12px;color:var(--muted)">até 4</span>');
+    desenharFiltros();
+  }
+  let filtroAberto = '';
+  function desenharFiltros() {
+    const dims = campos(M.assunto, 'dimensao').filter((c) => !c.tempo);
+    const vals = (cat.valores || {})[M.assunto] || {};
+    const ativos = Object.keys(M.filtros);
+    $('rl-filtros').innerHTML = ativos.map((cod) => {
+      const c = campo(M.assunto, cod), esc_ = M.filtros[cod];
+      const lista = [...new Set([...(vals[cod] || []), ...esc_])];
+      const resumo = !esc_.length ? 'escolher…' : esc_.length === 1 ? rotVal(cod, esc_[0]) : `${esc_.length} escolhidos`;
+      return `<details class="rl-filtro" data-f="${esc(cod)}"${filtroAberto === cod ? ' open' : ''}><summary><b>${esc(c.rotulo)}:</b> ${esc(resumo)}</summary>
+        <div class="rl-pop">${lista.length > 8 ? '<input type="text" placeholder="Procurar…" data-busca>' : ''}
+          <div class="ops">${lista.map((v) => `<label><input type="checkbox" value="${esc(v)}"${esc_.includes(v) ? ' checked' : ''}> ${esc(rotVal(cod, v))}</label>`).join('')}</div>
+          <div class="pe"><button class="btn btn-sm btn-ghost" data-tirar>Tirar o filtro</button><button class="btn btn-sm btn-acc" data-aplicar>Aplicar</button></div></div></details>`;
+    }).join('') + `<select id="rl-mais-filtro" aria-label="Acrescentar filtro">${opt('', '+ filtro', true)}${dims.filter((c) => !ativos.includes(c.codigo) && (vals[c.codigo] || []).length).map((c) => opt(c.codigo, c.rotulo)).join('')}</select>`;
+  }
+
+  // ── consulta ──
+  const fmt = (v, f) => (v == null ? '—' : f === 'pct' ? `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} %`
+    : f === 'brl' ? NG.fmtMoeda(v) : f === 'dias' ? `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} d` : NG.fmtNum(v));
+  const corpo = (extra) => { const [de, ate] = datas(M); return { p: { assunto: M.assunto, data: M.data, de, ate, linhas: M.linhas, coluna: M.coluna || null, medidas: M.medidas, filtros: M.filtros, ...extra } }; };
+  let pedido = 0, ultimo = null, ordem = { k: null, desc: true };
+  async function consultar() {
+    const meu = ++pedido, t0 = performance.now();
+    $('rl-nota').textContent = 'Consultando…';
+    const chamadas = [NG.sb.rpc('relatorio_consultar', corpo())];
+    if (M.coluna) {   // totais de linha e de coluna: mesma consulta, sem a coluna e sem as linhas
+      chamadas.push(NG.sb.rpc('relatorio_consultar', corpo({ coluna: null })), NG.sb.rpc('relatorio_consultar', corpo({ linhas: [] })));
+    }
+    const rs = await Promise.all(chamadas);
+    if (meu !== pedido) return;
+    const erro = rs.find((r) => r.error || !r.data);
+    if (erro) {
+      $('rl-cels').innerHTML = '';
+      $('rl-tab').innerHTML = `<div class="rl-nota">${esc(erro.error ? NG.msgErro(erro.error) : 'Sem leitura.')}</div>`;
+      $('rl-nota').textContent = '';
+      return;
+    }
+    ultimo = { d: rs[0].data, lin: rs[1] ? rs[1].data : null, col: rs[2] ? rs[2].data : null, ms: Math.round(performance.now() - t0) };
+    ordem = { k: null, desc: true };
+    desenharResultado();
+    const url = new URL(location.href); url.searchParams.set('m', b64.enc(JSON.stringify(M))); history.replaceState(null, '', url);
+  }
+
+  const chave = (...ps) => ps.join('\u0001');
+  function desenharResultado() {
+    const { d } = ultimo;
+    const meds = M.medidas.map((cod) => campo(M.assunto, cod));
+    const nL = M.linhas.length, temCol = !!M.coluna;
+    const [de, ate] = datas(M);
+    $('rl-res-em').textContent = `${de || ate ? `${de ? NG.fmtDiaISO(de) : 'início'} a ${ate ? NG.fmtDiaISO(ate) : 'hoje'}` : 'todo o período'} · pela data de ${(campo(M.assunto, M.data) || {}).rotulo || ''}`;
+    $('rl-cels').innerHTML = meds.map((c, i) => `<div class="rl-cel" title="${esc(c.ajuda || '')}"><span>${esc(c.rotulo)}</span><b>${fmt(d.total[`m${i + 1}`], c.formato)}</b></div>`).join('');
+
+    const numero = (v, c, cel, i) => {
+      const t = fmt(v, c.formato), zero = v == null || Number(v) === 0;
+      return `<td class="${zero ? 'z' : ''}">${ADMIN && !zero ? `<button class="n" data-cel='${esc(JSON.stringify(cel))}' data-med="${esc(M.medidas[i])}" title="Quem são">${t}</button>` : t}</td>`;
+    };
+    const rotL = (i, v) => esc(rotVal(M.linhas[i], v));
+    let cab = '', linhasHtml = '', pe = '', n = 0;
+
+    if (!temCol) {
+      let rows = d.linhas.slice();
+      const tempo = nL && (campo(M.assunto, M.linhas[0]) || {}).tempo;
+      if (ordem.k == null) { if (!tempo && nL) rows.sort((a, b) => Number(b.m1 || 0) - Number(a.m1 || 0)); }
+      else rows.sort((a, b) => { const x = a[ordem.k], y = b[ordem.k]; const r = ordem.k.startsWith('d') ? String(x).localeCompare(String(y), 'pt-BR') : Number(x || 0) - Number(y || 0); return ordem.desc ? -r : r; });
+      n = rows.length;
+      cab = M.linhas.map((cod, i) => `<th class="tx" data-ord="d${i + 1}">${esc(campo(M.assunto, cod).rotulo)}</th>`).join('') + meds.map((c, i) => `<th data-ord="m${i + 1}" title="${esc(c.ajuda || '')}">${esc(c.rotulo)}</th>`).join('');
+      linhasHtml = rows.map((r) => {
+        const cel = {}; for (let i = 1; i <= nL; i++) cel[`d${i}`] = r[`d${i}`];
+        return `<tr>${M.linhas.map((_, i) => `<td class="tx">${rotL(i, r[`d${i + 1}`])}</td>`).join('')}${meds.map((c, i) => numero(r[`m${i + 1}`], c, cel, i)).join('')}</tr>`;
+      }).join('');
+      if (nL) pe = `<tr class="tot"><td class="tx" colspan="${nL}">Total</td>${meds.map((c, i) => numero(d.total[`m${i + 1}`], c, {}, i)).join('')}</tr>`;
+      if (!nL) { cab = meds.map((c) => `<th class="fixo">${esc(c.rotulo)}</th>`).join(''); linhasHtml = `<tr>${meds.map((c, i) => numero(d.total[`m${i + 1}`], c, {}, i)).join('')}</tr>`; n = 1; }
+    } else {
+      // abrir em colunas: a última dimensão vira coluna; os totais vêm das duas consultas irmãs
+      const dc = `d${nL + 1}`;
+      const colTot = new Map(ultimo.col.linhas.map((r) => [r.d1, r]));
+      const cols = [...colTot.keys()].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+      const cel = new Map(d.linhas.map((r) => [chave(...M.linhas.map((_, i) => r[`d${i + 1}`]), r[dc]), r]));
+      let rows = ultimo.lin.linhas.slice();
+      const tempo = nL && (campo(M.assunto, M.linhas[0]) || {}).tempo;
+      if (ordem.k == null) { if (!tempo && nL) rows.sort((a, b) => Number(b.m1 || 0) - Number(a.m1 || 0)); }
+      else rows.sort((a, b) => { const x = a[ordem.k], y = b[ordem.k]; const r = ordem.k.startsWith('d') ? String(x).localeCompare(String(y), 'pt-BR') : Number(x || 0) - Number(y || 0); return ordem.desc ? -r : r; });
+      if (!nL) rows = [{ ...ultimo.lin.total }];
+      n = rows.length;
+      const sub = meds.length > 1;
+      cab = M.linhas.map((cod, i) => `<th class="tx" data-ord="d${i + 1}"${sub ? ' rowspan="2"' : ''}>${esc(campo(M.assunto, cod).rotulo)}</th>`).join('')
+        + cols.map((v) => `<th class="fixo"${sub ? ` colspan="${meds.length}" style="text-align:center"` : ''}>${esc(rotVal(M.coluna, v))}</th>`).join('')
+        + meds.map((c, i) => `<th data-ord="m${i + 1}"${sub ? ' rowspan="2"' : ''}>Total${sub ? ` · ${esc(c.rotulo)}` : ''}</th>`).join('');
+      if (sub) cab += `</tr><tr>${cols.map(() => meds.map((c) => `<th class="fixo">${esc(c.rotulo)}</th>`).join('')).join('')}`;
+      linhasHtml = rows.map((r) => {
+        const ks = M.linhas.map((_, i) => r[`d${i + 1}`]);
+        const base = {}; ks.forEach((v, i) => { base[`d${i + 1}`] = v; });
+        return `<tr>${ks.map((v, i) => `<td class="tx">${rotL(i, v)}</td>`).join('')}${cols.map((cv) => { const x = cel.get(chave(...ks, cv)) || {}; return meds.map((c, i) => numero(x[`m${i + 1}`], c, { ...base, [dc]: cv }, i)).join(''); }).join('')}${meds.map((c, i) => numero(r[`m${i + 1}`], c, base, i)).join('')}</tr>`;
+      }).join('');
+      if (nL) pe = `<tr class="tot"><td class="tx" colspan="${nL}">Total</td>${cols.map((cv) => meds.map((c, i) => numero((colTot.get(cv) || {})[`m${i + 1}`], c, { [dc]: cv }, i)).join('')).join('')}${meds.map((c, i) => numero(d.total[`m${i + 1}`], c, {}, i)).join('')}</tr>`;
+    }
+    $('rl-tab').innerHTML = n ? `<table class="rl-tab"><thead><tr>${cab}</tr></thead><tbody>${linhasHtml}${pe}</tbody></table>` : '<div class="rl-nota">Nenhum resultado com esses filtros.</div>';
+    const quando = d.atualizado_em ? new Date(d.atualizado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).replace(':', 'h') : '—';
+    $('rl-nota').innerHTML = `${NG.fmtNum(n)} linha${n === 1 ? '' : 's'}${d.cortado ? ' · <b>mostrando as 2.000 primeiras — afine os filtros</b>' : ''} · dados de <b>${quando}</b> (a base é refeita a cada 15 min)${ADMIN ? ' · clique num número para ver quem são' : ''}.`;
+    $('rl-pe').textContent = `${M.coluna ? 'Três chamadas' : 'Uma chamada'} · ${ultimo.ms} ms · só contagens, nenhum dado de cliente.`;
+    $('rl-sub').textContent = salvoAtual ? `Relatório: ${salvoAtual.nome}` : 'Monte o relatório: o quê, quando, com quais filtros e agrupado por quê.';
+  }
+
+  // ── prateleira ──
+  function desenharPrateleira() {
+    const s = cat.salvos || [];
+    const chipS = (x) => `<button class="chip${salvoAtual && salvoAtual.id === x.id ? ' on' : ''}" data-s="${x.id}" title="${x.pronto ? 'Relatório pronto' : x.meu ? 'Seu relatório' : 'Fixado para todos'}">${esc(x.nome)}</button>`;
+    const prontos = s.filter((x) => x.pronto), meus = s.filter((x) => !x.pronto);
+    $('rl-prat').innerHTML = prontos.map(chipS).join('') + (meus.length ? '<span class="sep"></span>' + meus.map(chipS).join('') : '');
+    const podeApagar = salvoAtual && !salvoAtual.pronto && (salvoAtual.meu || ADMIN);
+    $('rl-acoes').innerHTML = `<button class="btn btn-sm" id="rl-salvar">Salvar</button><button class="btn btn-sm" id="rl-link">Copiar link</button><button class="btn btn-sm" id="rl-csv">Exportar CSV</button>${podeApagar ? '<button class="btn btn-sm btn-ghost" id="rl-apagar">Apagar</button>' : ''}${ADMIN ? '<button class="btn btn-sm btn-ghost" id="rl-atualizar" title="Refaz a base agora (ela se refaz sozinha a cada 15 min)">Atualizar agora</button>' : ''}`;
+  }
+  async function recarregarSalvos() {
+    const { data } = await NG.sb.rpc('relatorio_catalogo');
+    if (data) { cat.salvos = data.salvos; cat.valores = data.valores; cat.estado = data.estado; }
+    desenharPrateleira();
+  }
+
+  function mudou({ manterSalvo } = {}) { if (!manterSalvo) salvoAtual = null; M = normalizar(M); desenharMontagem(); desenharPrateleira(); consultar(); }
+
+  // ── eventos ──
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target.closest('button, summary'); if (!t) { if (!ev.target.closest('.rl-filtro')) document.querySelectorAll('.rl-filtro[open]').forEach((d) => { d.open = false; }); return; }
+    if (t.dataset.a) { if (t.dataset.a !== M.assunto) { M = normalizar({ ...PADRAO, assunto: t.dataset.a, periodo: M.periodo, de: M.de, ate: M.ate, linhas: ['origem'], medidas: [], data: '' }); mudou(); } return; }
+    if (t.dataset.p) { M.periodo = t.dataset.p; mudou(); return; }
+    if (t.dataset.tira) { if (M.medidas.length > 1) { M.medidas = M.medidas.filter((c) => c !== t.dataset.tira); mudou(); } else NG.toast('O relatório precisa de ao menos uma medida.', 'erro'); return; }
+    if (t.dataset.s) { const x = cat.salvos.find((y) => String(y.id) === t.dataset.s); if (x) { salvoAtual = x; M = normalizar(x.montagem); mudou({ manterSalvo: true }); } return; }
+    const det = t.closest('.rl-filtro');
+    if (det && t.matches('[data-aplicar]')) {
+      ev.preventDefault();
+      const cod = det.dataset.f, vs = [...det.querySelectorAll('input[type=checkbox]:checked')].map((i) => i.value);
+      if (vs.length) M.filtros[cod] = vs; else delete M.filtros[cod];
+      filtroAberto = ''; mudou(); return;
+    }
+    if (det && t.matches('[data-tirar]')) { ev.preventDefault(); delete M.filtros[det.dataset.f]; filtroAberto = ''; mudou(); return; }
+    if (t.matches('button.n')) { quemSao(JSON.parse(t.dataset.cel), t.dataset.med); return; }
+    if (t.id === 'rl-salvar') { salvar(); return; }
+    if (t.id === 'rl-apagar') { apagar(); return; }
+    if (t.id === 'rl-csv') { exportarCsv(); return; }
+    if (t.id === 'rl-link') {
+      try { await navigator.clipboard.writeText(location.href); NG.toast('Link copiado.'); } catch (e) { NG.toast('Não deu para copiar: copie o endereço da barra.', 'erro'); }
+      return;
+    }
+    if (t.id === 'rl-atualizar') {
+      t.disabled = true; t.textContent = 'Atualizando…';
+      const { error } = await NG.sb.rpc('relatorio_atualizar');
+      if (error) NG.toast(NG.msgErro(error), 'erro'); else NG.toast('Base refeita.');
+      await recarregarSalvos(); desenharMontagem(); consultar();
+    }
+  });
+  document.addEventListener('toggle', (ev) => {   // um filtro aberto por vez
+    const d = ev.target;
+    if (!d.classList || !d.classList.contains('rl-filtro') || !d.open) return;
+    document.querySelectorAll('.rl-filtro[open]').forEach((o) => { if (o !== d) o.open = false; });
+  }, true);
+  document.addEventListener('input', (ev) => {
+    if (!ev.target.matches('[data-busca]')) return;
+    const q = ev.target.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    ev.target.parentElement.querySelectorAll('.ops label').forEach((l) => { l.style.display = l.textContent.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q) ? '' : 'none'; });
+  });
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t.id === 'rl-de' || t.id === 'rl-ate') { M.periodo = 'custom'; M.de = $('rl-de').value; M.ate = $('rl-ate').value; mudou(); }
+    else if (t.id === 'rl-data') { M.data = t.value; mudou(); }
+    else if (t.id === 'rl-l1') { M.linhas = [t.value, t.value ? M.linhas[1] : ''].filter(Boolean); mudou(); }
+    else if (t.id === 'rl-l2') { M.linhas = [M.linhas[0], t.value].filter(Boolean); mudou(); }
+    else if (t.id === 'rl-col') { M.coluna = t.value; mudou(); }
+    else if (t.id === 'rl-mais-med' && t.value) { M.medidas = [...M.medidas, t.value]; mudou(); }
+    else if (t.id === 'rl-mais-filtro' && t.value) { M.filtros[t.value] = []; filtroAberto = t.value; const cod = t.value; M.filtros = { ...M.filtros }; desenharFiltrosNovo(cod); }
+  });
+  // filtro recém-escolhido: abre a lista sem consultar (só consulta ao Aplicar); sem valor marcado, some
+  function desenharFiltrosNovo(cod) {
+    const guard = M.filtros; desenharFiltros();
+    const det = document.querySelector(`.rl-filtro[data-f="${cod}"]`);
+    if (det) det.open = true;
+    M.filtros = guard;
+  }
+  $('rl-tab').addEventListener('click', (ev) => {
+    const th = ev.target.closest('th[data-ord]'); if (!th || !ultimo) return;
+    ordem = { k: th.dataset.ord, desc: ordem.k === th.dataset.ord ? !ordem.desc : !th.dataset.ord.startsWith('d') };
+    desenharResultado();
+  });
+
+  function dialogo(html) {
+    const d = document.createElement('dialog');
+    d.className = 'modal';
+    d.innerHTML = `<form method="dialog">${html}</form>`;
+    document.body.appendChild(d);
+    d.addEventListener('close', () => d.remove());
+    d.showModal();
+    return d;
+  }
+  async function quemSao(cel, med) {
+    const c = campo(M.assunto, med);
+    const d = dialogo(`<h3>${esc(c.rotulo)} — quem são</h3><div class="rl-quem">Carregando…</div><div class="acoes"><button class="btn btn-acc" value="ok">Fechar</button></div>`);
+    const { data, error } = await NG.sb.rpc('relatorio_lista', corpo({ celula: cel, medida: med }));
+    const alvo = d.querySelector('.rl-quem');
+    if (error || !data) { alvo.textContent = error ? NG.msgErro(error) : 'Sem leitura.'; return; }
+    alvo.innerHTML = data.length ? data.map((x) => {
+      const cod = x.lead_numero ? `L-${x.lead_numero}` : 'sem código';
+      const href = x.venda_id ? `venda.html?id=${encodeURIComponent(x.venda_id)}` : x.lead_numero ? `leads.html?q=${encodeURIComponent(cod)}` : '#';
+      return `<a href="${href}" target="_blank" rel="noopener"><b>${esc(cod)}</b><span>${esc([x.cidade, x.uf].filter(Boolean).join(' · ') || 'sem cidade')}</span></a>`;
+    }).join('') + (data.length >= 500 ? '<div class="rl-nota">Mostrando os 500 primeiros.</div>' : '') : 'Ninguém.';
+  }
+  async function salvar() {
+    const meu = salvoAtual && !salvoAtual.pronto && (salvoAtual.meu || ADMIN) ? salvoAtual : null;
+    const d = dialogo(`<h3>Salvar relatório</h3>
+      <label class="campo"><span>Nome</span><input type="text" name="nome" required maxlength="80" value="${esc(meu ? meu.nome : salvoAtual ? `${salvoAtual.nome} (meu)` : '')}"></label>
+      ${ADMIN ? `<label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-size:13px"><input type="checkbox" name="fixado"${meu && meu.fixado ? ' checked' : ''}> Fixar para todos</label>` : ''}
+      ${meu ? '<label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-size:13px"><input type="checkbox" name="novo"> Salvar como um novo (não mexe no atual)</label>' : ''}
+      <div class="acoes"><button type="button" class="btn btn-ghost" data-fechar>Cancelar</button><button class="btn btn-acc" value="ok">Salvar</button></div>`);
+    d.querySelector('[data-fechar]').addEventListener('click', () => d.close());
+    d.querySelector('form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target);
+      const { data, error } = await NG.sb.rpc('relatorio_salvar', { p_nome: f.get('nome'), p_montagem: M, p_fixado: !!f.get('fixado'), p_id: meu && !f.get('novo') ? meu.id : null });
+      if (error) { NG.toast(NG.msgErro(error), 'erro'); return; }
+      d.close();
+      await recarregarSalvos();
+      salvoAtual = cat.salvos.find((x) => x.id === data) || null;
+      desenharPrateleira(); if (ultimo) desenharResultado();
+      NG.toast('Relatório salvo.');
+    });
+  }
+  async function apagar() {
+    if (!salvoAtual || !window.confirm(`Apagar o relatório "${salvoAtual.nome}"?`)) return;
+    const { error } = await NG.sb.rpc('relatorio_apagar', { p_id: salvoAtual.id });
+    if (error) { NG.toast(NG.msgErro(error), 'erro'); return; }
+    salvoAtual = null;
+    await recarregarSalvos(); if (ultimo) desenharResultado();
+    NG.toast('Relatório apagado.');
+  }
+  function exportarCsv() {
+    const tab = document.querySelector('#rl-tab table'); if (!tab) { NG.toast('Nada para exportar.', 'erro'); return; }
+    const linhas = [...tab.querySelectorAll('tr')].map((tr) => [...tr.children].map((c) => {
+      const rep = Number(c.getAttribute('colspan') || 1), txt = `"${c.textContent.trim().replace(/"/g, '""')}"`;
+      return Array(rep).fill(txt).join(';');
+    }).join(';'));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = `relatorio_${M.assunto}_${hoje.slice(8, 10)}${hoje.slice(5, 7)}${hoje.slice(2, 4)}.csv`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  desenharMontagem(); desenharPrateleira(); consultar();
+})();
+</script>
+</body>
+</html>

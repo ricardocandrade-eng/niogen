@@ -53,6 +53,7 @@
       { id: 'pulso', ico: '∿', nome: 'Pulso', href: 'pulso.html', perfis: ['admin', 'backoffice'], esconder: true },   // 15/11: o Pulso como aba
       { id: 'mari', ico: '◎', nome: 'Mari · IA', href: 'mari.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'mari' },
       { id: 'meta', ico: '▲', nome: 'Canais', href: 'metaads.html' },   // 23/11 (0369): Meta Ads virou Canais, com uma aba por canal pago
+      { id: 'relatorios', ico: '▤', nome: 'Relatórios', href: 'relatorios.html', perfis: ['admin', 'backoffice'], esconder: true },   // 08/12 (0510): tela única de relatórios, com filtros e montagem livre
     ]],
     ['Financeiro', [
       { id: 'adimplencia', ico: '◇', nome: 'Adimplência', href: 'adimplencia.html', perfis: ['admin', 'backoffice'], esconder: true },
