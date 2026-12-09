@@ -94,6 +94,8 @@ p { margin: 0; }
 .venda .datas { font-size: 12px; color: var(--apagado); }
 .resumo-num.quatro { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .resumo-num.quatro span { font-size: 11px; }
+.resumo-num.quatro em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--verde); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.resumo-num.quatro div { padding: 10px 8px; }
 .vazio { color: var(--apagado); text-align: center; padding: 24px 8px; font-size: 15px; }
 .aviso-link { display: flex; justify-content: space-between; align-items: center; background: var(--amarelo-fundo); border: 1px solid var(--amarelo-borda); border-radius: 14px;
               padding: 14px 16px; color: var(--texto); text-decoration: none; gap: 10px; min-height: 52px; }

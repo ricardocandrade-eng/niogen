@@ -314,13 +314,16 @@
     // 0512: totais do topo — do mês escolhido (ou de tudo, no filtro "Precisa de você"), contados sobre a mesma lista
     const base = filtroVendas === 'precisa' || !filtroVendas ? lista : lista.filter((v) => String(v.mes).slice(0, 7) === filtroVendas);
     const conta = (sits) => base.filter((v) => sits.includes(v.situacao)).length;
-    const totais = [[base.length, base.length === 1 ? 'realizada' : 'realizadas'], [conta(['instalada', 'paga']), 'instaladas'], [conta(['instalacao']), 'agendadas'],
-      [conta(['cancelada', 'negado', 'sem_viabilidade', 'nao_aprovada']), 'canceladas']];
+    // comissão em jogo de cada total: soma do valor das vendas do grupo (venda que não seguiu não tem valor)
+    const soma = (sits) => base.filter((v) => (!sits || sits.includes(v.situacao)) && v.valor != null).reduce((s, v) => s + Number(v.valor), 0);
+    const reais = (n) => `R$ ${numero(n)}`;
+    const totais = [[base.length, base.length === 1 ? 'realizada' : 'realizadas', reais(soma(null))], [conta(['instalada', 'paga']), 'instaladas', reais(soma(['instalada', 'paga']))], [conta(['instalacao']), 'agendadas', reais(soma(['instalacao']))],
+      [conta(['cancelada', 'negado', 'sem_viabilidade', 'nao_aprovada']), 'canceladas', '']];
     const datas = (v) => [`Venda ${ddmm(v.venda_em || v.enviada_em)}`, v.instalada_em ? `Instalada ${ddmm(v.instalada_em)}` : v.agendada_para ? `Instalação ${ddmm(v.agendada_para)}` : '']
       .filter(Boolean).join(' · ');
     render(`<h1>Minhas vendas</h1>
       ${lista.length ? `<div class="chips" role="group" aria-label="Filtro">${chips}</div>` : ''}
-      ${lista.length ? `<div class="resumo-num quatro" aria-label="Totais${filtroVendas && filtroVendas !== 'precisa' ? ' de ' + esc(nomeMes(filtroVendas + '-01')) : ''}">${totais.map(([n, r]) => `<div><b>${numero(n)}</b><span>${r}</span></div>`).join('')}</div>` : ''}
+      ${lista.length ? `<div class="resumo-num quatro" aria-label="Totais${filtroVendas && filtroVendas !== 'precisa' ? ' de ' + esc(nomeMes(filtroVendas + '-01')) : ''}">${totais.map(([n, r, c]) => `<div><b>${numero(n)}</b><span>${r}</span><em>${c || '—'}</em></div>`).join('')}</div>` : ''}
       <div class="lista">${vis.length ? vis.map((v) => `<div class="cartao pequeno venda${v.precisa_de_voce ? ' precisa' : ''}">
           <div class="linha"><b style="font-size:16px">${esc(v.cliente_nome || v.primeiro_nome)}</b>
             <span class="num" style="font-size:16px${v.valor == null ? ';color:var(--mudo)' : ''}">${v.valor == null ? '—' : moeda(v.valor)}</span></div>
