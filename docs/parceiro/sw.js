@@ -2,8 +2,8 @@
  * Service worker do Pocket do Parceiro (escopo /parceiro/). Cache só dos arquivos estáticos do Pocket.
  * Supabase, ViaCEP e CDN passam direto pela rede. BUMPAR o CACHE a cada publicação (pocket-DDMMAA-N).
  */
-const CACHE = 'pocket-071226-1';
-const ARQUIVOS = ['./', 'index.html', 'pocket.css', 'pocket.js', 'graficos.js', 'manifest.webmanifest', '../assets/markdown.js', '../assets/icon.svg'];
+const CACHE = 'pocket-091226-1';
+const ARQUIVOS = ['./', 'index.html', 'pocket.css', 'pocket.js', 'graficos.js', 'manifest.webmanifest', '../assets/markdown.js', '../assets/colar.js', '../assets/icon.svg'];
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));

@@ -33,7 +33,8 @@
 <script src="assets/sidebar.js?v=071226-paginas"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
 <script src="assets/ficha.js?v=071226-paginas"></script>
-<script src="assets/novavenda.js?v=071226-paginas"></script>
+<script src="assets/colar.js?v=091226-colar"></script>
+<script src="assets/novavenda.js?v=091226-colar"></script>
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <style>
   /* Funil em faixa: os 6 degraus numa linha; "Funil" abre o relatório embaixo */
@@ -380,6 +381,7 @@
   await primeiraCarga;
   NGFicha.iniciar();
   if (['#venda-rua', '#nova'].includes(location.hash)) novaVenda.abrir();
+  if (location.hash === '#colar') novaVenda.abrir({ colar: true });   // 09/12: botão "Colar do WhatsApp" da extensão
   if (Q.get('cep')) await novaVenda.abrir({ cep: Q.get('cep'), numero: Q.get('numero'), complemento: Q.get('complemento') });
   NG.aoVoltarAba(() => carregar());   // trocar de aba só recarrega depois de 1 min
 })();

@@ -19,6 +19,30 @@
       <button type="button" class="g-fechar" data-fechar aria-label="Fechar">×</button>
     </div>
 
+    <!-- 09/12: colar a ficha que o vendedor manda corrida no WhatsApp (assets/colar.js). Só preenche: quem grava é o "Salvar" de sempre. -->
+    <details class="colar-zap" id="colar-zap">
+      <summary>Colar do WhatsApp <small>(uma ou várias fichas do vendedor)</small></summary>
+      <textarea id="colar-txt" form="colar-fora-do-form" rows="5" placeholder="Cole aqui a mensagem do vendedor, como veio (NOME : …, CPF : …). Várias fichas separadas por ===== viram uma lista."></textarea>
+      <div class="cz-acoes"><button type="button" class="btn btn-sm" id="colar-ler">Ler</button><span class="nota-campo">O texto não sai do computador. Nada é salvo antes do seu clique em Salvar.</span></div>
+      <div id="colar-res" aria-live="polite"></div>
+    </details>
+    <style>
+      .colar-zap { padding: 8px 20px; border-bottom: 1px solid var(--border); }
+      .colar-zap summary { cursor: pointer; font-weight: 600; }
+      .colar-zap summary small { font-weight: 400; color: var(--muted); }
+      .colar-zap textarea { width: 100%; margin-top: 8px; font: inherit; font-size: 12px; }
+      .colar-zap .cz-acoes { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+      #colar-res { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+      .cz-f { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+      .cz-f.atual { box-shadow: 0 0 0 1px var(--accent); }
+      .cz-f.feita { opacity: .55; }
+      .cz-f .cz-l { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+      .cz-f .cz-l span { color: var(--muted); font-size: 12px; }
+      .cz-f .cz-av { color: var(--bad-fg, #c0392b); font-size: 12px; }
+      .cz-f .cz-nt { color: var(--muted); font-size: 12px; }
+      .cz-f .cz-seg { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+    </style>
+
     <ol class="g-passos" id="passos-ind" aria-label="Passos da venda">
       <li><button type="button" data-ir="1"><i></i>1. Endereço</button></li>
       <li><button type="button" data-ir="2"><i></i>2. Cliente</button></li>
@@ -43,6 +67,7 @@
             <label class="campo">Bairro<input type="text" name="bairro"></label>
             <label class="campo">Cidade / UF<input type="text" name="cidade_uf" readonly></label>
             <div class="campo"><span>Tabela da cidade</span><span id="cluster-chip" class="chip">—</span></div>
+            <label class="campo" style="grid-column:1/-1">Ponto de referência<input type="text" name="referencia" maxlength="200" placeholder="vazio grava &quot;Nenhum&quot; (o portal exige)" autocomplete="off"></label>
           </div>
         </div>
         <div class="faixa cinza" id="faixa-dfv" aria-live="polite">Digite CEP e número para consultar a cobertura.</div>
@@ -655,6 +680,7 @@
         logradouro: F.logradouro.value.trim() || null,
         numero: F.numero.value.trim() || null,
         complemento: F.complemento.value.trim() || null,
+        ponto_referencia: F.referencia.value.trim() || 'Nenhum',   // 09/12 (Ricardo): sem referência, grava "Nenhum"
         bairro: F.bairro.value.trim() || null,
         cidade: j.localidade || null,
         uf: j.uf || null,
@@ -732,6 +758,7 @@
         if (r.error) {
           botao.disabled = false;
           NG.toast(`${NG.primeiroNome(linha.cliente_nome)} salvo como qualificado, mas não virou venda: ${NG.msgErro(r.error)} Siga pela ficha.`, 'bad');
+          await colarSalvo(data);
           limpar();
           NG.gaveta.fechar();
           if (aoSalvar) await aoSalvar(data);
@@ -743,6 +770,7 @@
       if (error) { NG.toast(NG.msgErro(error), 'bad'); atualizar(); return; }
       NG.toast(registrar ? `${NG.primeiroNome(linha.cliente_nome)}: VENDA registrada · OS ${linha.nio_pedido} · aguardando instalação` : `${NG.primeiroNome(linha.cliente_nome)} salvo como ${status === 'saida' ? `saída · ${linha.motivo_saida}` : STATUS_MAP[status].curto}`
         + (!registrar && status === '0_qualificado' ? ' · a viabilidade do portal sai sozinha em até 2 min (robô)' : ''), 'ok');
+      await colarSalvo(data);
       limpar();
       NG.gaveta.fechar();
       if (aoSalvar) await aoSalvar(data);
@@ -765,6 +793,97 @@
     btnQualif.addEventListener('click', () => salvar('0_qualificado', btnQualif));
     btnVenda.addEventListener('click', () => salvar('1_vendido', btnVenda));
 
+    // ------------------------------------------------------------- colar do WhatsApp (09/12)
+    // O leitor (assets/colar.js) devolve as fichas; o backoffice escolhe o tipo da venda quando vem CNPJ (a Nio pede CNPJ e CPF
+    // na venda de empresa) e o formulário é preenchido. O que não tem campo (vendedor, CPF do responsável, nascimento, mãe, outro
+    // telefone, data pedida) vai para o post-it do lead depois do Salvar. A data da instalação vale a que o portal da Nio mostrar.
+    const colar = { fichas: [], atual: null, seg: null };
+    const TIPOS = [['PF', 'Pessoa (CPF)'], ['MEI', 'MEI (CNPJ)'], ['NMEI', 'Empresa (CNPJ)']];
+    function colarDesenhar() {
+      const res = $('colar-res');
+      res.innerHTML = colar.fichas.map((f, i) => {
+        const tipos = TIPOS.filter(([v]) => (v === 'PF' ? !!f.cpf : !!f.cnpj));
+        const botoes = f.feita ? '<span class="chip">salva</span>'
+          : f.cnpj ? `<div class="cz-seg"><span>Tipo da venda:</span>${tipos.map(([v, t]) => `<button type="button" class="btn btn-sm${colar.atual === i && colar.seg === v ? ' btn-acc' : ''}" data-cz="${i}" data-seg="${v}">${t}</button>`).join('')}</div>`
+          : `<div class="cz-seg"><button type="button" class="btn btn-sm" data-cz="${i}" data-seg="PF">Preencher</button></div>`;
+        const det = [f.cep && NG.fmtCep(f.cep), [f.logradouro, f.numero].filter(Boolean).join(', '), f.plano_texto, f.vendedor && `vendedor ${f.vendedor}`].filter(Boolean).join(' · ');
+        return `<div class="cz-f${f.feita ? ' feita' : ''}${colar.atual === i ? ' atual' : ''}">
+          <div class="cz-l"><b>${esc(f.nome || '(sem nome)')}</b><span>${esc(det)}</span></div>
+          ${f.avisos.length ? `<div class="cz-av">Corrigir: ${f.avisos.map(esc).join(' · ')}</div>` : ''}
+          ${f.notas.length ? `<div class="cz-nt">${f.notas.map(esc).join(' · ')}</div>` : ''}${botoes}</div>`;
+      }).join('');
+    }
+    function colarLer() {
+      if (!window.NGColar) { NG.toast('O leitor não carregou: recarregue a página.', 'bad'); return; }
+      const fichas = NGColar.ler($('colar-txt').value);
+      if (!fichas.length) { NG.toast('Não achei nenhuma ficha (nome ou CPF) no texto colado.', 'bad'); return; }
+      Object.assign(colar, { fichas, atual: null, seg: null });
+      colarDesenhar();
+      // uma ficha só, sem CNPJ: já preenche
+      if (fichas.length === 1 && !fichas[0].cnpj) colarAplicar(0, 'PF');
+      else NG.toast(fichas.length === 1 ? 'Escolha o tipo da venda (veio CNPJ).' : `${fichas.length} fichas: preencha uma por vez.`, 'ok');
+    }
+    const disparar = (el, tipo) => el.dispatchEvent(new Event(tipo, { bubbles: true }));
+    async function colarAplicar(i, seg) {
+      const f = colar.fichas[i];
+      if (!f) return;
+      limpar();
+      Object.assign(colar, { atual: i, seg });
+      colarDesenhar();
+      F.numero.value = f.numero || '';
+      F.complemento.value = f.complemento || '';
+      F.referencia.value = f.referencia || '';
+      F.nome.value = f.nome || '';
+      F.doc.value = (seg === 'PF' ? f.cpf : f.cnpj) || '';
+      F.whatsapp.value = f.whatsapp || '';
+      F.email.value = f.email || '';
+      form.querySelector(`input[name="segmento"][value="${seg}"]`).checked = true;
+      if (f.forma) form.querySelector(`input[name="forma"][value="${f.forma}"]`).checked = true;
+      if (f.horario) F.inst_pref.value = f.horario;
+      // vendedor da ficha = parceiro PAP ativo com o mesmo nome (ou o mesmo primeiro nome, se só um bater)
+      if (f.vendedor && lancaParceiro) {
+        const alvo = norm(f.vendedor);
+        let par = parceirosAtivos.filter((p) => norm(p.nome) === alvo);
+        if (!par.length) par = parceirosAtivos.filter((p) => norm(p.nome).split(/\s+/)[0] === alvo.split(/\s+/)[0]);
+        if (par.length === 1) { F.origem.value = 'parceiro_pap'; disparar(F.origem, 'change'); F.parceiro_id.value = par[0].id; }
+      }
+      F.cep.value = f.cep || '';
+      if (f.cep && f.cep.length === 8) await buscarCep();   // ViaCEP: rua, bairro e cidade; e a consulta da cobertura
+      if (!F.logradouro.value && f.logradouro) F.logradouro.value = f.logradouro;
+      if (!F.bairro.value && f.bairro) F.bairro.value = f.bairro;
+      if (F.doc.value) disparar(F.doc, 'change');
+      if (F.whatsapp.value) disparar(F.whatsapp, 'change');
+      renderPlanos();
+      const preco = (p) => (F.forma.value === 'cartao' && p.preco_cartao != null ? p.preco_cartao : p.preco);
+      const cands = [...$('planos-op').querySelectorAll('input[name="plano"]')].map((r) => vigentes.find((p) => String(p.id) === r.value)).filter(Boolean);
+      const pl = NGColar.planoPorTexto(cands, f, { nome: (p) => p.nome, velocidade: (p) => p.velocidade, preco });
+      if (pl) { const r = $('planos-op').querySelector(`input[value="${pl.id}"]`); if (r) { r.checked = true; renderResumo(); } }
+      atualizar();
+      // ex.: "1gb 200" numa venda de empresa — o 1 Giga Empresas da tabela custa outro valor: o backoffice confirma com o cliente
+      const difPreco = pl && f.plano_preco && Math.abs(Number(preco(pl)) - f.plano_preco) >= 0.5
+        ? `o vendedor escreveu ${NG.fmtMoeda(f.plano_preco)}, a tabela diz ${NG.fmtMoeda(preco(pl))}` : null;
+      const falta = [...f.avisos, !pl && 'escolher o plano', difPreco, !f.forma && 'escolher a forma de pagamento'].filter(Boolean);
+      NG.toast(`${NG.primeiroNome(f.nome || 'Cliente')}: dados preenchidos. Confira os passos antes de salvar.${falta.length ? ` Falta: ${falta.join(', ')}.` : ''}`, falta.length ? 'bad' : 'ok');
+    }
+    // depois do Salvar: o que não tem campo vira post-it do lead, e a ficha fica marcada como salva na lista
+    async function colarSalvo(data) {
+      if (colar.atual == null) return;
+      const f = colar.fichas[colar.atual];
+      const txt = NGColar.extras(f, colar.seg);
+      if (txt && data && data.id) {
+        const r = await NG.sb.rpc('lead_nota_gravar', { p_conversa: null, p_venda: data.id, p_texto: `Colado do WhatsApp · ${txt}` });
+        if (r.error) NG.toast(`Venda salva, mas o post-it com os dados extras não: ${NG.msgErro(r.error)}`, 'bad');
+      }
+      f.feita = true;
+      Object.assign(colar, { atual: null, seg: null });
+      colarDesenhar();
+    }
+    $('colar-ler').addEventListener('click', colarLer);
+    $('colar-res').addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-cz]');
+      if (b) colarAplicar(Number(b.dataset.cz), b.dataset.seg);
+    });
+
     montarDfv();
     renderPlanos();
     irPara(1);
@@ -773,7 +892,10 @@
     // Abre a gaveta; com endereço (tela Cobertura), começa limpa, preenche e já roda ViaCEP + consulta do DFV.
     async function abrir(e) {
       abrirGaveta();
-      if (e && e.cep) {
+      if (e && e.colar) {   // leads.html#colar (botão da extensão): abre com a caixa de colar à mão
+        $('colar-zap').open = true;
+        setTimeout(() => $('colar-txt').focus(), 300);
+      } else if (e && e.cep) {
         limpar();
         F.numero.value = e.numero || '';
         F.complemento.value = e.complemento || '';

@@ -1,0 +1,118 @@
+// NIOGEN | tests/colar/testar_colar.js | 09/12/2026 — Claude Code
+// Teste do leitor do "Colar do WhatsApp" (docs/assets/colar.js) com os dois formatos que os vendedores PAP mandam.
+// Dados INVENTADOS (o repositório é público): CPF/CNPJ de exemplo com dígito válido, nomes e telefones fictícios.
+// Rodar: node tests/colar/testar_colar.js  (sai com erro se algum caso falhar)
+'use strict';
+const C = require('../../docs/assets/colar.js');
+
+const TEXTO = `*Dados necessários para solicitação
+
+vendedor (a): Fulano
+
+Cliente: Maria Teste da Silva
+
+CPF: 52998224725
+Cnpj :11.222.333/0001-81
+
+Data de nascimento: 1/2/1990
+Nome da mãe,:
+Joana Teste da Silva
+*Telefone WhatsApp:32900000001
+*Telefone Contato:*32900000002
+
+*Endereço: Rua Inventada
+
+*Número* : 610
+
+*CEP*:36000000
+
+*Ponto de Referência:*Perto da padaria
+
+*Forma de Pagamento:*
+
+(  X) Boleto   (  ) Débito Automático
+
+*Dados Para Débito Automático:*
+
+*Banco*
+*Agência*
+*Conta*
+
+Plano :  1 gb  200
+
+*E-mail*: maria.teste@exemplo.com
+
+Preferência de data p/ Instalação :
+Cidade :JF
+Estado :MG
+
+=====
+
+NOME :  João Teste Souza
+CPF : 111.444.777-35
+CNPJ :
+MÃE :
+WHATSAPP : 3290000000z
+CONTATO :
+EMAIL : joao@exemplo.com
+ENDEREÇO :  Rua Dois
+NUMERO :  13
+COMPLEMENTO :  casa
+BAIRRO :  Centro
+CEP : 36000-001
+PLANO : 600 mega
+VALOR : 110
+FORMA DE PAGAMENTO :
+DATA DE AGENDAMENTO: mais próxima
+HORARIO INSTALAÇÃO ( ) 8 ao 12
+(X) 13 as 18
+
+===
+
+NOME : SóNome
+CPF : 12345678900
+WHATSAPP : 32900000003
+CEP : 3600
+`;
+
+let falhas = 0;
+const confere = (nome, ok, extra) => { if (!ok) { falhas++; console.log(`FALHOU  ${nome}`, extra === undefined ? '' : JSON.stringify(extra)); } else console.log(`ok      ${nome}`); };
+
+const f = C.ler(TEXTO);
+confere('três fichas separadas por === / =====', f.length === 3, f.length);
+const [a, b, c] = f;
+
+confere('formato 1: vendedor, nome, CPF e CNPJ', a.vendedor === 'Fulano' && a.nome === 'Maria Teste da Silva' && a.cpf === '52998224725' && a.cnpj === '11222333000181', a);
+confere('formato 1: com CNPJ o tipo fica para o backoffice', a.segmento === null);
+confere('formato 1: mãe na linha de baixo, nascimento com dia e mês de 2 dígitos', a.mae === 'Joana Teste da Silva' && a.nascimento === '01/02/1990', a);
+confere('formato 1: WhatsApp, contato e e-mail', a.whatsapp === '32900000001' && a.contato === '32900000002' && a.email === 'maria.teste@exemplo.com', a);
+confere('formato 1: endereço, número, CEP e referência', a.logradouro === 'Rua Inventada' && a.numero === '610' && a.cep === '36000000' && a.referencia === 'Perto da padaria', a);
+confere('formato 1: "( X) Boleto" = boleto; banco/agência/conta ignorados', a.forma === 'boleto' && !('banco' in a), a.forma);
+confere('formato 1: "1 gb 200" = 1000 MB, R$ 200', a.plano_mb === 1000 && a.plano_preco === 200, a);
+confere('formato 1: sem avisos', a.avisos.length === 0, a.avisos);
+
+confere('formato 2: só CPF = Pessoa', b.segmento === 'PF' && b.cpf === '11144477735' && b.cnpj === null, b);
+confere('formato 2: WhatsApp com letra vira aviso', b.avisos.some((x) => /letra/.test(x)), b.avisos);
+confere('formato 2: sem forma de pagamento vira nota', b.forma === null && b.notas.some((x) => /Forma de pagamento/.test(x)), b.notas);
+confere('formato 2: horário marcado (X) 13 as 18 = tarde', b.horario === 'tarde', b.horario);
+confere('formato 2: "600 mega" + valor 110', b.plano_mb === 600 && b.plano_preco === 110, b);
+confere('formato 2: CEP com traço e complemento', b.cep === '36000001' && b.complemento === 'casa' && b.bairro === 'Centro', b);
+
+confere('ficha ruim: nome sem sobrenome, CPF inválido, CEP curto', c.avisos.some((x) => /sobrenome/.test(x)) && c.avisos.some((x) => /não confere/.test(x)) && c.avisos.some((x) => /CEP com 4/.test(x)), c.avisos);
+
+const PLANOS = [
+  { id: 6, nome: 'Fibra 600 MB', preco: 110 }, { id: 8, nome: 'Super 1 GB', preco: 170 },
+  { id: 9, nome: 'Ultra 1 GB + Mesh', preco: 200 }, { id: 21, nome: 'Empresas Ultra 1 GB', preco: 180 },
+];
+const ac = { nome: (p) => p.nome, preco: (p) => p.preco };
+confere('plano: 1 GB a R$ 200 = Ultra', (C.planoPorTexto(PLANOS, a, ac) || {}).id === 9);
+confere('plano: 600 MB a R$ 110 = Fibra 600', (C.planoPorTexto(PLANOS, b, ac) || {}).id === 6);
+confere('plano de empresa: 1 GB sem preço igual na lista fica com o único 1 GB', (C.planoPorTexto([PLANOS[3]], a, ac) || {}).id === 21);
+confere('plano: dois candidatos e nenhum preço igual = não escolhe', C.planoPorTexto([PLANOS[1], PLANOS[3]], a, ac) === null);
+
+const ex = C.extras(a, 'NMEI');
+confere('extras de empresa levam o CPF do responsável, vendedor, mãe e nascimento', /CPF do responsável: 52998224725/.test(ex) && /Vendedor: Fulano/.test(ex) && /Mãe:/.test(ex) && /Nascimento:/.test(ex), ex);
+confere('extras de Pessoa levam o CNPJ informado', /CNPJ informado: 11222333000181/.test(C.extras(a, 'PF')));
+
+console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntudo certo');
+process.exit(falhas ? 1 : 0);

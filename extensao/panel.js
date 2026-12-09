@@ -241,7 +241,8 @@
     if (L.numero && vazio(v.numero)) campos.numero = L.numero;
     if (L.complemento && vazio(v.complemento)) campos.complemento = L.complemento;
     if (L.rua && vazio(v.logradouro)) campos.rua = L.rua;
-    if (L.referencia && vazio(v.referencia)) campos.referencia = L.referencia;
+    // 0511: "Nenhum" é o vazio que o banco grava — a referência que o portal mostrar entra por cima dele
+    if (L.referencia && (vazio(v.referencia) || /^nenhum$/i.test(String(v.referencia).trim()))) campos.referencia = L.referencia;
     // 0.11.1 (L-248, 23/11): a forma NÃO vem da leitura dos campos — o rádio que o portal deixa marcado (boleto) foi gravado antes
     // de o cliente escolher cartão, e como só grava o vazio nunca mais corrigiu. A forma vai com a OS (a do pedido gravado).
     if (L.oferta && vazio(o.plano)) { const pl = await planoDoPortal(L.oferta); if (pl) campos.plano = pl; }
@@ -1070,7 +1071,12 @@
 
   function telaInicio() {
     const nV = S.fila ? ` (${S.fila.length})` : '', nC = S.convs && podeVerConversas() ? ` (${S.convs.length})` : '';
-    return [orelhas([['vendas', `Prontas para o portal${nV}`], ['conversas', `Conversas da Mari${nC}`]], S.aba, trocaAba),
+    // 09/12: "Colar do WhatsApp" abre a Nova venda do NIOGEN com a caixa de colar (assets/colar.js): a venda nasce pela mesma
+    // porta da tela (regra de ouro 8, extensão = ficha) e depois aparece aqui em "Prontas para o portal". O texto não passa pela URL.
+    const colar = podeVerConversas() ? h('a', { class: 'btn btn-sm', target: '_blank', rel: 'noopener', href: `${NIOGEN_URL}/leads.html#colar`,
+      title: 'Abre a Nova venda do NIOGEN com a caixa para colar a ficha que o vendedor mandou no WhatsApp' }, '📋 Colar ficha do WhatsApp') : null;
+    return [colar ? h('div', { style: 'display:flex;justify-content:flex-end;margin-bottom:6px' }, colar) : null,
+      orelhas([['vendas', `Prontas para o portal${nV}`], ['conversas', `Conversas da Mari${nC}`]], S.aba, trocaAba),
       S.aba === 'conversas' ? telaConversas() : telaFila()];
   }
 

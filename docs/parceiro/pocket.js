@@ -464,7 +464,56 @@
 
   // ================================================================ Enviar venda
   function limparEnvio() {
-    Object.assign(envio, { passo: 1, inicio: null, end: {}, cons: null, cli: {}, planos: null, plano: null, forma: 'boleto', obs: '', pref: '', enviando: false, ok: null });
+    Object.assign(envio, { passo: 1, inicio: null, end: {}, cons: null, cli: {}, planos: null, plano: null, forma: 'boleto', obs: '', pref: '', enviando: false, ok: null, colada: null });
+  }
+
+  // 09/12: colar a ficha que veio corrida no WhatsApp (../assets/colar.js). Só preenche os 3 passos; o envio é o de sempre.
+  // A lista fica fora do "envio" para sobreviver ao "Enviar outra venda" (várias fichas coladas de uma vez).
+  const colagem = { fichas: [] };
+  const TIPOS_CZ = [['PF', 'Pessoa'], ['MEI', 'MEI'], ['NMEI', 'Empresa']];
+  function blocoColar() {
+    const lista = colagem.fichas.map((f, i) => {
+      const tipos = TIPOS_CZ.filter(([v]) => (v === 'PF' ? !!f.cpf : !!f.cnpj));
+      const det = [f.cep, f.numero && `nº ${f.numero}`, f.plano_texto].filter(Boolean).join(' · ');
+      return `<div class="cartao pequeno"${f.feita ? ' style="opacity:.5"' : ''}><div class="linha"><b>${esc(f.nome || '(sem nome)')}</b>${f.feita ? '<span class="sub">enviada</span>' : ''}</div>
+        <div class="sub">${esc(det)}</div>
+        ${f.avisos.length ? `<div class="nota" style="color:var(--vermelho)">Corrigir: ${f.avisos.map(esc).join(' · ')}</div>` : ''}
+        ${f.feita ? '' : f.cnpj ? `<div class="sub">${f.cpf ? 'Veio CPF e CNPJ. ' : ''}Quem vai contratar?</div><div class="chips">${tipos.map(([v, t]) => `<button type="button" class="chip" data-cz="${i}" data-seg="${v}">${t}</button>`).join('')}</div>`
+          : `<div class="chips"><button type="button" class="chip" data-cz="${i}" data-seg="PF">Usar esta ficha</button></div>`}</div>`;
+    }).join('');
+    return `<details class="gaveta"${colagem.fichas.length ? ' open' : ''} id="cz"><summary><span>Colar do WhatsApp <span class="sub">· a ficha que o cliente passou</span></span></summary>
+      <div class="lista" style="gap:10px"><div class="campo"><label for="cz-txt">Cole a mensagem inteira (pode ter várias fichas)</label><textarea id="cz-txt" rows="5" placeholder="NOME : …&#10;CPF : …&#10;WHATSAPP : …&#10;CEP : …"></textarea></div>
+        <button type="button" class="bt sec" id="cz-ler">Ler a mensagem</button>${lista}</div></details>`;
+  }
+  function ligarColar() {
+    const box = document.getElementById('cz');
+    if (!box) return;
+    document.getElementById('cz-ler').addEventListener('click', () => {
+      if (!window.NGColar) return toast('Atualize o app e tente de novo.', 'bad');
+      const fichas = NGColar.ler(document.getElementById('cz-txt').value);
+      if (!fichas.length) return toast('Não achei nome nem CPF na mensagem.', 'bad');
+      colagem.fichas = fichas;
+      if (fichas.length === 1 && !fichas[0].cnpj) return usarFicha(0, 'PF');
+      telaEnviar();
+    });
+    box.addEventListener('click', (ev) => { const b = ev.target.closest('[data-cz]'); if (b) usarFicha(Number(b.dataset.cz), b.dataset.seg); });
+  }
+  function usarFicha(i, seg) {
+    const f = colagem.fichas[i];
+    if (!f) return;
+    limparEnvio();
+    Object.assign(envio, {
+      inicio: Date.now(), colada: { i, ficha: f },
+      end: { numero: f.numero || '', complemento: f.complemento || '', referencia: f.referencia || '' },
+      cli: { segmento: seg, nome: f.nome || '', doc: (seg === 'PF' ? f.cpf : f.cnpj) || '', zap: f.whatsapp || '', email: f.email || '' },
+      forma: f.forma || 'boleto', pref: f.horario || '', obs: NGColar.extras(f, seg).slice(0, 400),
+    });
+    telaEnviar();
+    // o CEP entra pelo mesmo caminho da digitação (ViaCEP); a consulta da Nio continua no botão "Ver se tem Nio"
+    const cep = document.getElementById('e-cep');
+    if (cep && f.cep) { cep.value = f.cep; cep.dispatchEvent(new Event('input', { bubbles: true })); }
+    const falta = [...f.avisos, !f.forma && 'confira a forma de pagamento'].filter(Boolean);
+    toast(`Dados de ${String(f.nome || 'cliente').split(' ')[0]} preenchidos. Toque em "Ver se tem Nio".${falta.length ? ` Atenção: ${falta.join(', ')}.` : ''}`, falta.length ? 'bad' : 'ok');
   }
   const barraPassos = (n) => `<div class="passos" aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'feito' : ''}"></i>`).join('')}</div>`;
 
@@ -490,7 +539,7 @@
     const avulsa = modo === 'consulta';
     const e = st.end;
     render(`${avulsa ? `${voltar('Ver se tem Nio', 'inicio')}<div class="sub" style="font-size:15px">Confira a cobertura da Nio no endereço do cliente antes de oferecer.</div>`
-      : `${voltar('Enviar venda', 'inicio')}${barraPassos(1)}<div class="sub" style="font-size:15px">Passo 1 de 3 · Endereço do cliente</div>`}
+      : `${voltar('Enviar venda', 'inicio')}${barraPassos(1)}<div class="sub" style="font-size:15px">Passo 1 de 3 · Endereço do cliente</div>${blocoColar()}`}
       <form id="f-end" class="lista" novalidate style="gap:14px">
         <div class="campo"><label for="e-cep">CEP</label><input id="e-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="${esc(e.cep || '')}"></div>
         <div class="grade2">
@@ -499,12 +548,16 @@
         </div>
         <div id="e-rua" class="sub">${e.cidade ? esc([e.logradouro, e.bairro, e.cidade].filter(Boolean).join(' · ')) : 'Digite o CEP: a rua e o bairro aparecem aqui.'}</div>
         <div class="campo" id="e-bairro-c" ${e.cidade ? '' : 'hidden'}><label for="e-bairro">Bairro</label><input id="e-bairro" autocomplete="off" value="${esc(e.bairro || '')}"></div>
+        ${avulsa ? '' : `<div class="campo"><label for="e-ref">Ponto de referência <small>(se tiver)</small></label><input id="e-ref" autocomplete="off" maxlength="200" placeholder="ex.: perto da padaria" value="${esc(e.referencia || '')}"></div>`}
         <div id="e-res">${st.cons ? resEndereco(st.cons, e) : ''}</div>
       </form>
       <div class="acoes"><div class="nota">${avulsa ? 'Tem Nio? Você já pode enviar a venda deste endereço.' : 'Depois: dados do cliente e plano. A gente liga para ele, faz o pedido e a biometria.'}</div>
         <button type="button" class="bt sec" id="e-ver">Ver se tem Nio</button>
         <button type="button" class="bt" id="e-seguir" ${st.cons && st.cons.pode_seguir && !st.cons.limite_excedido ? '' : 'hidden'}>${avulsa ? `${ICO.mais}Enviar venda deste endereço` : 'Continuar'}</button></div>`, avulsa ? 'consulta' : null);
     const cep = document.getElementById('e-cep'), num = document.getElementById('e-num'), comp = document.getElementById('e-comp'), bairro = document.getElementById('e-bairro');
+    if (!avulsa) ligarColar();
+    const ref = document.getElementById('e-ref');
+    if (ref) ref.addEventListener('input', () => { st.end.referencia = ref.value.trim(); });
     const invalida = () => { st.cons = null; document.getElementById('e-res').innerHTML = ''; document.getElementById('e-seguir').hidden = true; };
     cep.addEventListener('input', async () => {
       const s = dig(cep.value).slice(0, 8);
@@ -612,6 +665,13 @@
     const seg = envio.cli.segmento || 'PF';
     const lista = (envio.planos || []).filter((p) => (p.segmentos || []).includes(seg));
     const preco = (p) => (envio.forma === 'cartao' && p.preco_cartao != null ? p.preco_cartao : p.preco);
+    if (envio.colada && !envio.plano && window.NGColar) {
+      const pl = NGColar.planoPorTexto(lista.filter((p) => (p.formas || []).includes(envio.forma)), envio.colada.ficha, { nome: (p) => p.nome_curto, preco });
+      if (pl) envio.plano = pl.plano_id;
+      if (pl && envio.colada.ficha.plano_preco && Math.abs(Number(preco(pl)) - envio.colada.ficha.plano_preco) >= 0.5) {
+        toast(`Atenção: na mensagem o plano era ${moeda(envio.colada.ficha.plano_preco)}; na tabela ele custa ${moeda(preco(pl))}. Confirme com o cliente.`, 'bad');
+      }
+    }
     const FORMA = { boleto: 'Boleto', cartao: 'Cartão', dacc: 'Débito na conta' };
     const html = () => `${voltar('Enviar venda', 'enviar')}${barraPassos(3)}<div class="sub" style="font-size:15px">Passo 3 de 3 · Plano e pagamento</div>
       <div class="campo"><span>Como o cliente vai pagar</span><div class="seg" role="radiogroup" aria-label="Forma de pagamento">
@@ -651,10 +711,11 @@
         envio.ok = await rpc('parceiro_enviar_venda', { p: {
           cliente_nome: envio.cli.nome, cliente_doc: envio.cli.doc, cliente_whatsapp: envio.cli.zap, cliente_email: envio.cli.email || null,
           segmento: envio.cli.segmento, cep: envio.end.cep, logradouro: envio.end.logradouro, numero: envio.end.numero, complemento: envio.end.complemento || null,
-          bairro: envio.end.bairro, cidade: envio.end.cidade, uf: envio.end.uf, plano_id: Number(envio.plano), forma_pagamento: envio.forma,
+          bairro: envio.end.bairro, cidade: envio.end.cidade, uf: envio.end.uf, ponto_referencia: envio.end.referencia || null, plano_id: Number(envio.plano), forma_pagamento: envio.forma,
           instalacao_preferencia: envio.pref || null, observacao: envio.obs || null,
           tempo_s: envio.inicio ? Math.round((Date.now() - envio.inicio) / 1000) : null } });
         VENDAS = null;
+        if (envio.colada && colagem.fichas[envio.colada.i]) colagem.fichas[envio.colada.i].feita = true;
         telaEnviada();
       } catch (e) {
         envio.enviando = false;
