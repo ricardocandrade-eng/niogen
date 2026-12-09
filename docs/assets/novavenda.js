@@ -53,7 +53,9 @@
         #venda-rua .bloco-pedido > summary small { font-weight: 400; font-size: 12px; color: var(--muted); }
         #venda-rua .bloco-pedido[open] > summary { margin-bottom: 14px; }
         #venda-rua .bloco-pedido .passo-g + .passo-g { margin-top: 16px; }
-        #venda-rua .conf-rapida { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        #venda-rua .conf-um { font-size: 13px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+        #venda-rua .conf-det > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+        #venda-rua .conf-det[open] { display: flex; flex-direction: column; gap: 10px; }
         #venda-rua .g-pe .check { font-size: 12px; }
         #venda-rua .g-lado { display: contents; }
         #venda-rua .g-lado > .g-passos { order: 1; }
@@ -102,7 +104,7 @@
           <span></span>
           <button type="button" class="btn btn-sm" id="btn-sem-cobertura"></button>
         </div>
-        <details class="dfv-ajuste" id="dfv-ajuste">
+        <details class="dfv-ajuste" id="dfv-ajuste" open>
           <summary>Ajustar a cobertura manualmente</summary>
           <div id="dfv-campos"></div>
         </details>
@@ -157,9 +159,11 @@
       <summary>Pedido já feito no portal? <small>conferências do contrato, OS e agenda · libera o "Registrar venda"</small></summary>
       <section class="passo-g" data-passo="4">
         <h3>Conferências do contrato</h3>
-        <p class="ajuda">As três perguntas que valem estorno de 100 %.</p>
-        <div class="conf-rapida"><button type="button" class="btn btn-sm" id="conf-nenhum">Nenhum dos três · conferi no portal</button><span class="nota-campo">marca "Não" nas três e a conferência no portal; um "Sim" se marca abaixo.</span></div>
+        <p class="ajuda">As três perguntas que valem estorno de 100 %. Um clique quando as três são "Não".</p>
         <div class="faixa vermelho" id="aviso-ocupado" hidden>A base DFV indica Nio ativo neste endereço: pergunte com atenção e confira no portal.</div>
+        <label class="check conf-um"><input type="checkbox" name="app_ok"> <span><b>Conferi no portal PAP: nenhum dos três.</b> Não cancelou a Nio nos últimos 30 dias, não é cliente Nio e o endereço não tem produto Nio ativo.</span></label>
+        <details class="conf-det" id="conf-det">
+        <summary>Algum é "Sim"? Marque qual</summary>
         <div class="confs" role="group" aria-label="Conferências do contrato">
           <div class="conf"><span>Cancelou a Nio nos últimos 30 dias?</span>
             <span class="simnao"><label><input type="radio" name="cf_cancelou" value="sim"> Sim</label><label><input type="radio" name="cf_cancelou" value="nao"> Não</label></span></div>
@@ -172,7 +176,7 @@
           <span></span>
           <button type="button" class="btn btn-sm" id="btn-conf-saida"></button>
         </div>
-        <label class="check"><input type="checkbox" name="app_ok"> Conferi no portal PAP: não é cliente Nio, endereço sem produto ativo e sem cancelamento nos últimos 30 dias</label>
+        </details>
       </section>
 
       <!-- 5 · Pedido no portal e biometria por link (venda remota, 05/11: não existe biometria em campo) -->
@@ -575,10 +579,19 @@
     }
     blocoPedido.addEventListener('toggle', mostrarPedido);
     F.pedido.addEventListener('input', () => { if (F.pedido.value.trim()) blocoPedido.open = true; });
-    $('conf-nenhum').addEventListener('click', () => {
-      ['cf_cancelou', 'cf_cliente', 'cf_endereco'].forEach((n) => { form.querySelector(`input[name="${n}"][value="nao"]`).checked = true; });
-      F.app_ok.checked = true;
-      atualizar();
+    // 09/12 (Ricardo: "a conferência do contrato hoje são 4 cliques. Pode ser 1 apenas"): a caixa "nenhum dos três" marca "Não"
+    // nas três perguntas; desmarcar limpa. Um "Sim" se marca no detalhe (abre sozinho quando a base DFV acusa Nio ativo) e
+    // desmarca a caixa. A regra do contrato e as travas gravadas são as mesmas.
+    const CONFS = ['cf_cancelou', 'cf_cliente', 'cf_endereco'];
+    F.app_ok.addEventListener('change', () => {
+      CONFS.forEach((n) => {
+        const r = form.querySelector(`input[name="${n}"][value="nao"]`);
+        if (F.app_ok.checked) r.checked = true;
+        else form.querySelectorAll(`input[name="${n}"]`).forEach((x) => { x.checked = false; });
+      });
+    });
+    form.addEventListener('change', (ev) => {
+      if (CONFS.includes(ev.target.name) && ev.target.value === 'sim') { F.app_ok.checked = false; $('conf-det').open = true; }
     });
 
     // Estado de cada passo: '' vazio · ok · warn (atenção) · bad. "pronto" = o mínimo para seguir (libera o qualificado).
@@ -652,6 +665,7 @@
 
       // Passo 4: o DFV pré-marca atenção; um "Sim" explica o que acontece e oferece a saída certa.
       $('aviso-ocupado').hidden = !a.ocupado;
+      if (a.ocupado) $('conf-det').open = true;
       const conf = $('conf-sim');
       const cliente = a.confs[1] === 'sim' || a.confs[2] === 'sim';
       conf.hidden = !a.confs.includes('sim');
@@ -751,6 +765,7 @@
       renderPlanos();
       blocoPedido.open = false;
       mostrarPedido();
+      $('conf-det').open = false;
       irPara(1);
       atualizar();
     }
