@@ -4043,6 +4043,8 @@ Registrar?`)) return;
         : `${linhaDet('Resultado', esc(v.credito_resultado ? `${NG.CREDITO[v.credito_resultado]}${v.credito_em ? ` · ${NG.fmtDataHora(v.credito_em)}` : ''}` : 'não gravado'))}
         ${v.credito_resultado && CRED_ORIGEM[v.credito_origem] ? linhaDet('Gravado por', esc(CRED_ORIGEM[v.credito_origem])) : ''}
         ${fonte('portal PAP (análise de crédito do Novo Pedido)')}${afB}${v.status === 'saida' ? '<span class="nota-campo">Venda em Saída — para consultar de novo, reabra o lead.</span>'
+          : comOS && !v.credito_resultado && !fimV && ehBO()   // 09/12 (L-1276): OS gravada sem crédito — a etapa ficava parada em "agora", sem botão
+            ? `<div class="fc-op-bts"><button type="button" class="btn btn-sm btn-acc" data-f="cred-faltou">Gravar crédito ${v.forma_pagamento === 'cartao' ? 'aprovado só no cartão' : 'aprovado'}</button><span class="nota-campo">O pedido (OS) já foi aberto no portal, e a Nio só abre pedido com o crédito aprovado: falta só gravar aqui.</span></div>`
           : comOS ? '<span class="nota-campo">O pedido (OS) já foi aberto: o crédito passou e não se consulta de novo.</span>' : opPainel('cred')}
         ${!fimV && !comOS && ehBO() ? (v.credito_resultado && 'credito_origem' in v   // 0330: o Corrigir (credito_corrigir) só com a migration no ar
           ? '<div class="fc-op-bts"><button type="button" class="btn btn-sm" data-f="fc-form" data-form="credito_corrigir">Corrigir</button><span class="nota-campo">o portal mostrou outro resultado? corrija com o motivo</span></div>'
@@ -5646,6 +5648,12 @@ Registrar?`)) return;
     if (a === 'vf-diag') { copiar(b.dataset.txt || '', 'Diagnóstico copiado.'); return; }
     if (a === 'lib-acao') { b.disabled = true; const sel = b.closest('.fc-pnio') && b.closest('.fc-pnio').querySelector('[data-pnio-tipo]'); liberacaoAcao(b.dataset.acao, sel ? sel.value : undefined).finally(() => { if (b.isConnected) b.disabled = false; }); return; }
     if (a === 'fc-os-ler') { abrirOsModal(); return; }
+    if (a === 'cred-faltou') {   // 09/12 (L-1276): crédito que faltou depois da OS (a porta aceita uma vez só, 0490)
+      b.disabled = true;
+      rodarMomento('credito', { resultado: d.v.forma_pagamento === 'cartao' ? 'so_cartao' : 'aprovado', origem: 'ficha' })
+        .then((x) => { if (!x && b.isConnected) b.disabled = false; });
+      return;
+    }
     if (a === 'fc-op-reg') {
       const r = b.dataset.r;
       if (b.dataset.t === 'viab') {
