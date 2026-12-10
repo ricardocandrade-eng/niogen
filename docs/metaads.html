@@ -1332,12 +1332,12 @@
     return `há ${Math.round(min / 1440)} d`;
   };
   const diaHora = (iso) => (iso ? `${NG.fmtDiaISO(NG.diaSP(iso)).slice(0, 5)} ${new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}` : '—');
-  const ETAPA_CV = [['nova', 'Chegou'], ['respondeu', 'Respondeu'], ['cep', 'Mandou o CEP'], ['area_ok', 'Área atendida'], ['viavel', 'Endereço viável'],
+  const ETAPA_CV = [['nova', 'Chegou'], ['respondeu', 'Respondeu'], ['cep', 'Mandou o CEP'], ['area_ok', 'Cidade atendida'], ['viavel', 'Endereço viável'],
     ['viu_planos', 'Viu os planos'], ['qualificada', 'Qualificada'], ['pedido', 'Pedido'], ['biometria', 'Biometria'], ['agendada', 'Instalação agendada'], ['instalada', 'Instalada']];
   const etapaCv = (e) => { const i = ETAPA_CV.findIndex((x) => x[0] === e); return i < 0 ? (e || '—') : `${i + 1}. ${ETAPA_CV[i][1]}`; };
   // saiu porque a fachada não tem rede (o desfecho, não a conta da mancha/200 m)
   const semRedeCv = (x) => x.destino === 'sem_cobertura' || ['fachada_nao_atendida', 'sem_cobertura'].includes(x.saida_motivo);
-  // 10/12 (Ricardo: "Ajusta a etapa também, para não mostrar endereço viável"): quem saiu sem rede para em "Área atendida"
+  // 10/12 (Ricardo: "Ajusta a etapa também, para não mostrar endereço viável"): quem saiu sem rede para em "Cidade atendida"
   // (ou antes), mesmo que a escada tenha subido pela conta da mancha/200 m antes da resposta do portal.
   const etapaLinhaCv = (x) => {
     if (!semRedeCv(x)) return etapaCv(x.etapa);
