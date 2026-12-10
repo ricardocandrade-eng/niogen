@@ -1332,17 +1332,26 @@
     return `há ${Math.round(min / 1440)} d`;
   };
   const diaHora = (iso) => (iso ? `${NG.fmtDiaISO(NG.diaSP(iso)).slice(0, 5)} ${new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}` : '—');
-  const ETAPA_CV = [['nova', 'Chegou'], ['respondeu', 'Respondeu'], ['cep', 'Mandou o CEP'], ['area_ok', 'Cidade atendida'], ['viavel', 'Endereço viável'],
-    ['viu_planos', 'Viu os planos'], ['qualificada', 'Qualificada'], ['pedido', 'Pedido'], ['biometria', 'Biometria'], ['agendada', 'Instalação agendada'], ['instalada', 'Instalada']];
-  const etapaCv = (e) => { const i = ETAPA_CV.findIndex((x) => x[0] === e); return i < 0 ? (e || '—') : `${i + 1}. ${ETAPA_CV[i][1]}`; };
   // saiu porque a fachada não tem rede (o desfecho, não a conta da mancha/200 m)
   const semRedeCv = (x) => x.destino === 'sem_cobertura' || ['fachada_nao_atendida', 'sem_cobertura'].includes(x.saida_motivo);
-  // 10/12 (Ricardo: "Ajusta a etapa também, para não mostrar endereço viável"): quem saiu sem rede para em "Cidade atendida"
-  // (ou antes), mesmo que a escada tenha subido pela conta da mancha/200 m antes da resposta do portal.
-  const etapaLinhaCv = (x) => {
-    if (!semRedeCv(x)) return etapaCv(x.etapa);
-    const i = ETAPA_CV.findIndex((e) => e[0] === x.etapa), teto = ETAPA_CV.findIndex((e) => e[0] === 'area_ok');
-    return etapaCv(i > teto ? 'area_ok' : x.etapa);
+  // 10/12 (Ricardo, com a imagem da ficha: "Mas a jornada da ficha é essa"): a coluna mostra o passo da Jornada da venda da ficha
+  // em que o lead está (ou onde parou) — 1 Atendimento · 2 Viabilidade · 3 Crédito · 4 Biometria · 5 Pedido (OS) · 6 Instalação ·
+  // 7 Pagamento da comissão —, tirado do que a linha já traz (CEP, viabilidade, crédito, situação gravada, OS, instalação).
+  const JORNADA_CV = ['Atendimento', 'Viabilidade', 'Crédito', 'Biometria', 'Pedido (OS)', 'Instalação', 'Pagamento da comissão'];
+  const CRED_OK = ['aprovado_todas', 'aprovado', 'aprovado_cartao', 'so_cartao', 'aprovado_parcial'];
+  const jornadaCv = (x) => {
+    let n;
+    if (x.instalado_em) n = 7;
+    else if (x.os_em || /^instalacao_/.test(x.situacao || '')) n = 6;
+    else if (x.situacao === 'qualificado_os') n = 5;
+    else if (x.situacao === 'qualificado_biometria' || CRED_OK.includes(x.credito)) n = 4;
+    else if (!x.cep) n = 1;
+    else if (x.dentro_area === false || semRedeCv(x)) n = 2;
+    else {
+      const k = COB[x.cobertura] || VIAB_NIO[x.viab_nio];
+      n = k && k[0] === 'ok' ? 3 : 2;
+    }
+    return `${n}. ${JORNADA_CV[n - 1]}`;
   };
   const COB = { viavel: ['ok', 'Atende'], elegivel_200m: ['ok', 'Atende', 'rede a até 200 m'], elegivel_mancha: ['ok', 'Atende', 'mancha de cobertura'],
     sem_cobertura: ['bad', 'Sem rede no endereço'], unidade_fora_lista: ['bad', 'Fora da lista da Nio', 'apto ou unidade'], indefinida: ['warn', 'Em conferência'] };
@@ -1410,12 +1419,12 @@
     const resto = lista.length - vis.length;
     alvo.innerHTML = `<table class="ma-g-tab cv-tab"><thead><tr><th>Lead</th><th>Anúncio</th><th title="O CEP e o número que o cliente informou à Mari.">Endereço</th>
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
-        <th title="Até onde o lead chegou na jornada: 1. Chegou → 11. Instalada.">Etapa da jornada</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
+        <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. Pagamento da comissão.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
       ${vis.map((x) => `<tr><td data-rot="Lead"><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
         <td data-rot="Endereço">${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
-        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Etapa">${esc(etapaLinhaCv(x))}</td>
+        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${esc(jornadaCv(x))}</td>
         <td data-rot="Situação agora">${sitCv(x)}</td><td data-rot="Atendimento">${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
       ${resto > 0 ? `<div class="cv-mais"><button type="button" class="btn btn-ghost" id="cv-mais">Mostrar mais ${N(Math.min(resto, 30))} · faltam ${N(resto)}</button></div>` : ''}
       <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
