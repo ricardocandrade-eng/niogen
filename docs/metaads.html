@@ -1375,7 +1375,7 @@
   const parou = (x) => !!x.sem_resposta_desde && emAndamento(x);
   const saiu = (x) => /^saida/.test(x.situacao || '') || (!x.situacao && x.destino !== 'em_andamento');
   const sitCv = (x) => {
-    // 10/12 (Ricardo: "Na tela da agência, troque 'Mari atendendo' por 'IA qualificando'"): só o nome na visão da agência
+    // 10/12 (Ricardo: "Na tela da agência, troque 'Mari atendendo' por 'IA qualificando'" · "Trocar também 'vez: Mari' por 'vez: IA'"): visão da agência
     const nome = agencia && x.situacao === 'mari_atendendo' ? 'IA qualificando'
       : x.situacao_nome || (x.destino === 'em_andamento' ? 'Em atendimento' : 'Encerrada');
     const mot = saiu(x) || x.situacao === 'nao_contatar' ? SAIDA[x.saida_motivo] || SAIDA[x.destino] || '' : '';
@@ -1383,7 +1383,7 @@
       : x.os_em ? `OS gerada em ${NG.fmtDiaISO(NG.diaSP(x.os_em)).slice(0, 5)}${x.instalacao_para ? ` · instalação ${NG.fmtDiaISO(String(x.instalacao_para).slice(0, 10)).slice(0, 5)}` : ''}` : '';
     // 0517 (Ricardo 10/12): prazo vencido só para admin e backoffice — o banco já não manda o vencido para a agência
     const vencido = x.prazo_em && new Date(x.prazo_em).getTime() < Date.now();
-    const vez = x.vez && emAndamento(x) ? `vez: ${({ mari: 'Mari', time: 'time Dharma', cliente: 'cliente', nio: 'Nio' })[x.vez] || x.vez}${x.prazo_em && !vencido ? ` · prazo ${diaHora(x.prazo_em)}` : ''}` : '';
+    const vez = x.vez && emAndamento(x) ? `vez: ${({ mari: agencia ? 'IA' : 'Mari', time: 'time Dharma', cliente: 'cliente', nio: 'Nio' })[x.vez] || x.vez}${x.prazo_em && !vencido ? ` · prazo ${diaHora(x.prazo_em)}` : ''}` : '';
     const atraso = vencido && emAndamento(x) && !agencia ? `<small>${chipCv('bad', `prazo vencido ${quando(x.prazo_em)}`, `Era até ${diaHora(x.prazo_em)}. Só admin e backoffice veem.`)}</small>` : '';
     return `${chipCv(SIT_COR[x.situacao] || 'info', nome)}${[mot, venda, vez].filter(Boolean).map((t) => `<small class="apagado">${esc(t)}</small>`).join('')}${atraso}`;
   };
