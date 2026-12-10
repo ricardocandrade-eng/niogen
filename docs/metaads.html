@@ -114,6 +114,38 @@
   .ma-g-tab td { font-family: var(--mono); }
   .ma-g-tab td:first-child { font-family: var(--sans); }
   .ma-rol { overflow-x: auto; }
+  /* Funil dos leads (10/12): rótulo | trilho com a barra (largura = quem chegou) | número; embaixo, quem parou ali */
+  .fn { display: flex; flex-direction: column; gap: 2px; }
+  .fn-linha { display: grid; grid-template-columns: 190px minmax(0, 1fr) 64px; column-gap: 12px; align-items: center; padding: 6px 8px; border-radius: 6px; }
+  .fn-linha[data-k] { cursor: pointer; }
+  .fn-linha[data-k]:hover, .fn-linha[data-k]:focus-visible { background: var(--surface-2); outline: none; }
+  .fn-linha.on { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--link); }
+  .fn-rot b { display: block; font-size: 13px; }
+  .fn-rot small { display: block; font-size: 11.5px; }
+  .fn-trilho { height: 18px; }
+  .fn-barra { display: flex; gap: 2px; height: 100%; min-width: 0; }
+  .fn-barra i { display: block; height: 100%; min-width: 3px; }
+  .fn-barra i:first-child { border-radius: 4px 0 0 4px; }
+  .fn-barra i:last-child { border-radius: 0 4px 4px 0; }
+  .fn-barra i:only-child { border-radius: 4px; }
+  .fn-segue { background: var(--link); }
+  .fn-segue.fn-fim { background: var(--ok-fg); }
+  .fn-and { background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--link); }
+  .fn-parou { background: var(--warn-dot); }
+  .fn-saiu { background: var(--muted); opacity: .55; }
+  .fn-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .fn-num b { display: block; font-size: 14px; }
+  .fn-num small { font-size: 11.5px; }
+  .fn-resto { grid-column: 2 / 4; font-size: 12px; margin-top: 3px; }
+  .fn-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: 0 0 6px 8px; }
+  .fn-leg span { display: inline-flex; align-items: center; gap: 6px; }
+  .fn-leg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+  .fn-tira { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
+  @media (max-width: 760px) {
+    .fn-linha { grid-template-columns: minmax(0, 1fr) 52px; row-gap: 4px; }
+    .fn-rot { grid-column: 1 / 3; }
+    .fn-resto { grid-column: 1 / 3; }
+  }
   .cv-filtros { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
   .cv-filtros select, .cv-filtros input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface, transparent); color: inherit; }
   /* 10/12: a lista cabe na largura — colunas juntas, nome de campanha cortado, títulos à esquerda */
@@ -283,9 +315,12 @@
     <!-- 05/12 (0501): o funil "para onde foram as conversas de anúncio" — tela própria, abre no período desta tela -->
     <p class="ma-nota" id="p-destino" style="margin:8px 0 0" hidden><a id="lk-destino" href="funil_anuncio.html"><b>Para onde foram as conversas de anúncio →</b></a> quantas podiam comprar (cobertura, área, já cliente) e quantas viraram OS</p>
     <section class="ma-gavetas" aria-label="Leads e atendimento">
+      <details class="gaveta" id="g-funil" open><summary><b>Funil dos leads</b><span id="r-funil">até onde os leads do anúncio chegaram na jornada da venda</span></summary>
+        <div class="cv-filtros"><select id="fn-camp" aria-label="Campanha do funil e da lista"><option value="">Todas as campanhas</option></select></div>
+        <div id="c-funil"></div></details>
       <details class="gaveta" id="g-atend" open><summary><b>Atendimento dos leads</b><span id="r-atend">se cada lead de anúncio foi respondido, e em quanto tempo</span></summary><div class="ma-rol" id="c-atend"></div></details>
       <details class="gaveta" id="g-conv" open><summary><b>Conversa por conversa</b><span id="r-conv">o retorno de cada lead de anúncio: CEP, viabilidade, crédito, etapa e a situação de agora</span></summary>
-        <div class="cv-filtros"><select id="cv-filtro" aria-label="Quais conversas mostrar"><option value="">Todas</option><option value="andamento">Em andamento</option><option value="parou">Cliente parou de responder</option><option value="venda">Viraram venda</option><option value="saiu">Saíram</option></select><input id="cv-busca" type="search" placeholder="CEP ou nº do lead" aria-label="Buscar por CEP ou número do lead"></div>
+        <div class="cv-filtros"><select id="cv-filtro" aria-label="Quais conversas mostrar"><option value="">Todas</option><option value="andamento">Em andamento</option><option value="parou">Cliente parou de responder</option><option value="venda">Viraram venda</option><option value="saiu">Saíram</option></select><input id="cv-busca" type="search" placeholder="CEP ou nº do lead" aria-label="Buscar por CEP ou número do lead"><button type="button" class="chip info fn-tira" id="cv-funil" hidden title="Tirar o filtro do funil"></button></div>
         <div class="ma-rol" id="c-conv"></div></details>
       <details class="gaveta" id="g-motivos" open><summary><b>Por que os leads saíram</b><span id="r-motivos">leads de anúncio que foram para Saída, por anúncio e por motivo</span></summary><div class="ma-rol" id="c-motivos"></div></details>
     </section>
@@ -1337,7 +1372,8 @@
   // 10/12 (Ricardo, com a imagem da ficha: "Mas a jornada da ficha é essa"): a coluna mostra o passo da Jornada da venda da ficha
   // em que o lead está (ou onde parou) — 1 Atendimento · 2 Viabilidade · 3 Crédito · 4 Biometria · 5 Pedido (OS) · 6 Instalação ·
   // 7 Pagamento da comissão —, tirado do que a linha já traz (CEP, viabilidade, crédito, situação gravada, OS, instalação).
-  const JORNADA_CV = ['Atendimento', 'Viabilidade', 'Crédito', 'Biometria', 'Pedido (OS)', 'Instalação', 'Pagamento da comissão'];
+  // 10/12 (Ricardo, no debate do funil, ponto 1): a agência não vê comissão — para ela o passo 7 é "Instalada".
+  const JORNADA_CV = ['Atendimento', 'Viabilidade', 'Crédito', 'Biometria', 'Pedido (OS)', 'Instalação', agencia ? 'Instalada' : 'Pagamento da comissão'];
   const CRED_OK = ['aprovado_todas', 'aprovado', 'aprovado_cartao', 'so_cartao', 'aprovado_parcial'];
   // 10/12 (Ricardo: "Coloque a biometria real na lista, igual à ficha"; 0520): o passo 4 usa a biometria da venda — status, link
   // enviado (GED360 ou gravado na venda), validada ou dispensada pela Nio — com o mesmo texto do passo Biometria da ficha
@@ -1356,7 +1392,7 @@
     if (x.bio_link_em) return `link enviado ${diaHora(x.bio_link_em)}${ged || ' · aguardando o cliente'}`;
     return 'pendente · link não enviado';
   };
-  const jornadaCv = (x) => {
+  const passoCv = (x) => {
     let n;
     const bioOk = x.bio_status === 'validada' && x.saida_motivo !== 'reprovado_biometria';
     if (x.instalado_em) n = 7;
@@ -1369,6 +1405,11 @@
       const k = COB[x.cobertura] || VIAB_NIO[x.viab_nio];
       n = k && k[0] === 'ok' ? 3 : 2;
     }
+    return n;
+  };
+  const jornadaCv = (x) => {
+    const n = passoCv(x);
+    const bioOk = x.bio_status === 'validada' && x.saida_motivo !== 'reprovado_biometria';
     const sub = n === 4 || (n === 5 && bioOk) ? `biometria: ${bioCv(x)}` : '';
     return `${esc(`${n}. ${JORNADA_CV[n - 1]}`)}${sub ? `<small class="apagado">${esc(sub)}</small>` : ''}`;
   };
@@ -1430,7 +1471,8 @@
     const f = document.getElementById('cv-filtro').value;
     const q = document.getElementById('cv-busca').value.replace(/\D/g, '');
     const qTxt = document.getElementById('cv-busca').value.trim().toUpperCase();
-    const lista = todas.filter((x) => (!f || (f === 'andamento' && emAndamento(x)) || (f === 'parou' && parou(x)) || (f === 'venda' && (x.os_em || x.venda_status))
+    const camp = document.getElementById('fn-camp').value;
+    const lista = todas.filter((x) => (convFunil == null || nivelFn(x) === convFunil) && (!camp || x.campanha_nome === camp) && (!f || (f === 'andamento' && emAndamento(x)) || (f === 'parou' && parou(x)) || (f === 'venda' && (x.os_em || x.venda_status))
         || (f === 'saiu' && saiu(x))) && (!qTxt || (q && String(x.cep || '').includes(q)) || String(x.lead || '').toUpperCase().includes(qTxt)));
     if (!lista.length) { alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa com esse filtro.</div>'; return; }
     const cep = (c) => (c ? `${String(c).slice(0, 5)}-${String(c).slice(5, 8)}` : '');
@@ -1438,7 +1480,7 @@
     const resto = lista.length - vis.length;
     alvo.innerHTML = `<table class="ma-g-tab cv-tab"><thead><tr><th>Lead</th><th>Anúncio</th><th title="O CEP e o número que o cliente informou à Mari.">Endereço</th>
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
-        <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. Pagamento da comissão.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
+        <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. ${esc(JORNADA_CV[6])}.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
       ${vis.map((x) => `<tr><td data-rot="Lead"><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
@@ -1463,6 +1505,7 @@
     convDados = data;
     convMostrar = 30;
     const l = data.linhas || [];
+    pintarFunil();
     if (!l.length) { document.getElementById('r-conv').textContent = `nenhuma conversa de anúncio · ${per.rotulo.toLowerCase()}`; alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa de anúncio chegou no período.</div>'; return; }
     const c = (fn) => l.filter(fn).length;
     document.getElementById('r-conv').textContent = [pl(l.length, 'conversa', 'conversas'), `${N(c((x) => x.cep))} com CEP`,
@@ -1474,7 +1517,72 @@
   document.getElementById('cv-filtro').addEventListener('change', () => { convMostrar = 30; pintarConversas(); });
   document.getElementById('cv-busca').addEventListener('input', () => { convMostrar = 30; pintarConversas(); });
   const convPronto = preguica(gConv, carregarConversas);
-  function convMudou() { if (convPronto()) carregarConversas(); else { convPeriodo = null; document.getElementById('r-conv').textContent = R_CONV; } }
+  function convMudou() { if (convPronto() || funPronto()) carregarConversas(); else { convPeriodo = null; document.getElementById('r-conv').textContent = R_CONV; document.getElementById('r-funil').textContent = R_FUN; } }
+
+  // ───────────── Funil dos leads (10/12, Ricardo: "um gráfico com uma visão de funil para a agência ver o andamento dos leads") ─────────────
+  // Combinado no debate: cada barra conta quem CHEGOU até o passo (não quem está nele); o que não seguiu se divide em ainda em
+  // andamento · parou de responder · saiu (com o motivo mais comum). Os passos são os da coluna Jornada da venda, com
+  // "Responderam" separado de "Chegaram" (só no gráfico); para a agência o último é "Instalada". Conta na tela a partir da mesma
+  // resposta da lista (meta_ads_conversas: até 500 conversas do período, pela data de chegada). Clicar num passo filtra a lista.
+  const gFunil = document.getElementById('g-funil');
+  const R_FUN = 'até onde os leads do anúncio chegaram na jornada da venda';
+  if (!['admin', 'backoffice', 'agencia'].includes(eu.perfil)) gFunil.hidden = true;
+  let convFunil = null;
+  const nivelFn = (x) => { const n = passoCv(x); return n >= 2 ? n : x.cliente_escreveu ? 1 : 0; };
+  const FUNIL = [['Chegaram', 'conversa aberta pelo anúncio'], ['Responderam', 'o cliente escreveu'], ['Viabilidade', 'mandaram o CEP'],
+    ['Crédito', 'endereço atendido pela Nio'], ['Biometria', 'crédito aprovado'], ['Pedido (OS)', 'biometria validada'], ['Instalação', 'OS aberta'], ['Instalada', 'a Nio instalou']];
+  const FN_COR = { segue: ['fn-segue', 'seguiram adiante'], andamento: ['fn-and', 'ainda em andamento'], parou: ['fn-parou', 'pararam de responder'], saiu: ['fn-saiu', 'saíram'] };
+  const fimFn = (x) => (saiu(x) ? 'saiu' : parou(x) ? 'parou' : emAndamento(x) ? 'andamento' : 'saiu');
+  function pintarFunil() {
+    const alvo = document.getElementById('c-funil');
+    if (!convDados) return;
+    const sel = document.getElementById('fn-camp');
+    const todas = convDados.linhas || [];
+    const camps = [...new Set(todas.map((x) => x.campanha_nome).filter(Boolean))].sort();
+    const atual = camps.includes(sel.value) ? sel.value : '';
+    sel.innerHTML = `<option value="">Todas as campanhas</option>${camps.map((c) => `<option${c === atual ? ' selected' : ''}>${esc(c)}</option>`).join('')}`;
+    sel.hidden = camps.length < 2 && !atual;
+    const l = todas.filter((x) => !atual || x.campanha_nome === atual);
+    if (!l.length) { alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa de anúncio chegou no período.</div>'; document.getElementById('r-funil').textContent = `nenhum lead · ${per.rotulo.toLowerCase()}`; return; }
+    const niv = l.map(nivelFn);
+    const tot = l.length;
+    const linhas = FUNIL.map(([nome, sub], k) => {
+      const chegou = niv.filter((n) => n >= k).length;
+      const aqui = l.filter((x, i) => niv[i] === k);
+      const seg = { segue: k === 7 ? 0 : chegou - aqui.length, andamento: 0, parou: 0, saiu: 0 };
+      if (k < 7) aqui.forEach((x) => { seg[fimFn(x)] += 1; });
+      const mots = {};
+      if (k < 7) aqui.filter((x) => fimFn(x) === 'saiu').forEach((x) => { const m = SAIDA[x.saida_motivo] || SAIDA[x.destino] || 'encerrada'; mots[m] = (mots[m] || 0) + 1; });
+      const top = Object.entries(mots).sort((a, b) => b[1] - a[1])[0];
+      const pct = Math.round((chegou / tot) * 100);
+      const barra = chegou ? Object.entries(seg).filter(([, v]) => v > 0).map(([c, v]) => `<i class="${FN_COR[c][0]}${k === 7 ? ' fn-fim' : ''}" style="flex:${v}" title="${esc(`${nome}: ${N(v)} ${k === 7 ? 'instaladas' : FN_COR[c][1]}`)}"></i>`).join('') : '';
+      const resto = k < 7 && aqui.length ? [seg.andamento ? `${N(seg.andamento)} em andamento` : '', seg.parou ? `${N(seg.parou)} ${seg.parou > 1 ? 'pararam' : 'parou'} de responder` : '',
+        seg.saiu ? `${N(seg.saiu)} ${seg.saiu > 1 ? 'saíram' : 'saiu'}${top ? ` (mais comum: ${top[0]}${Object.keys(mots).length > 1 ? `, ${N(top[1])}` : ''})` : ''}` : ''].filter(Boolean).join(' · ') : '';
+      const clic = aqui.length && k < 7 ? ` data-k="${k}" tabindex="0" role="button" title="Ver na lista os ${N(aqui.length)} que pararam em ${esc(nome)}"` : k === 7 && aqui.length ? ` data-k="7" tabindex="0" role="button" title="Ver na lista os ${N(aqui.length)} instalados"` : '';
+      return `<div class="fn-linha${convFunil === k ? ' on' : ''}"${clic}><div class="fn-rot"><b>${k >= 2 ? `${k}. ` : ''}${esc(nome)}</b><small class="apagado">${esc(sub)}</small></div>
+        <div class="fn-trilho"><div class="fn-barra" style="width:${chegou ? Math.max(1, (chegou / tot) * 100) : 0}%">${barra}</div></div>
+        <div class="fn-num"><b>${N(chegou)}</b><small class="apagado">${pct}%</small></div>
+        ${resto ? `<div class="fn-resto apagado">parou aqui: ${esc(resto)}</div>` : ''}</div>`;
+    });
+    alvo.innerHTML = `<div class="fn-leg">${Object.values(FN_COR).map(([c, t]) => `<span><i class="${c}"></i>${esc(t)}</span>`).join('')}<span><i class="fn-segue fn-fim"></i>instaladas</span></div>
+      <div class="fn">${linhas.join('')}</div>
+      <p class="ma-nota">Cada barra conta os leads que chegaram até o passo; a % é sobre os que chegaram pelo anúncio. Conta os leads pela data de chegada (${esc(per.rotulo.toLowerCase())}${atual ? ` · campanha ${esc(atual)}` : ''}): os mais novos ainda podem avançar (ficam "em andamento"). Clique num passo para ver esses leads na lista abaixo.${convDados.truncado ? ` Período longo: conta só as ${N(convDados.limite)} conversas mais novas.` : ''}</p>`;
+    const c = (k) => niv.filter((n) => n >= k).length;
+    document.getElementById('r-funil').textContent = [pl(tot, 'lead', 'leads'), `${N(c(3))} com endereço atendido`, `${N(c(4))} com crédito aprovado`, pl(c(7), 'instalado', 'instalados'), per.rotulo.toLowerCase()].join(' · ');
+    alvo.querySelectorAll('.fn-linha[data-k]').forEach((el) => {
+      const ir = () => { const k = Number(el.dataset.k); convFunil = convFunil === k ? null : k; convMostrar = 30; marcarFunil(); pintarFunil(); pintarConversas(); if (convFunil != null) { gConv.open = true; gConv.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+      el.addEventListener('click', ir);
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } });
+    });
+  }
+  function marcarFunil() {
+    const b = document.getElementById('cv-funil');
+    b.hidden = convFunil == null;
+    if (convFunil != null) b.textContent = convFunil === 7 ? 'Funil: instalados ✕' : `Funil: pararam em ${convFunil >= 2 ? `${convFunil}. ` : ''}${FUNIL[convFunil][0]} ✕`;
+  }
+  document.getElementById('cv-funil').addEventListener('click', () => { convFunil = null; convMostrar = 30; marcarFunil(); pintarFunil(); pintarConversas(); });
+  document.getElementById('fn-camp').addEventListener('change', () => { convFunil = null; convMostrar = 30; marcarFunil(); pintarFunil(); pintarConversas(); });
+  const funPronto = preguica(gFunil, carregarConversas);
 
   // ───────────── Bairros prioritários (sem mudança de comportamento; carrega quando a gaveta abre) ─────────────
   // A gaveta substitui a antiga vista "Bairros prioritários": estes três nomes existem só para o código dos bairros seguir igual.
