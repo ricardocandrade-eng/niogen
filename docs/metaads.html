@@ -109,8 +109,17 @@
   .ma-rol { overflow-x: auto; }
   .cv-filtros { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
   .cv-filtros select, .cv-filtros input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface, transparent); color: inherit; }
-  .ma-g-tab td.cv-txt { font-family: var(--sans); white-space: normal; min-width: 150px; text-align: left; }
-  .ma-g-tab td.cv-txt small { display: block; }
+  /* 10/12: a lista cabe na largura — colunas juntas, nome de campanha cortado, títulos à esquerda */
+  .cv-tab th, .cv-tab td, .cv-tab th:first-child, .cv-tab td:first-child { text-align: left; vertical-align: top; }
+  .cv-tab td { font-family: var(--sans); white-space: normal; }
+  .cv-tab td small { display: block; margin-top: 2px; }
+  .cv-tab .chip { white-space: nowrap; }
+  .cv-tab .cv-mono { font-family: var(--mono); white-space: nowrap; }
+  .cv-tab .cv-ad { max-width: 210px; }
+  .cv-tab .cv-ad span, .cv-tab .cv-ad small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cv-mais { margin: 8px 0 0; }
+  /* nome comprido de campanha não empurra as tabelas de Atendimento e Por que saíram para fora da tela */
+  .ma-g-tab td:first-child > small { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   .ma-pl { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; }
   .ma-pl > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ma-pl .barra { height: 9px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
@@ -1234,7 +1243,7 @@
   // parou de responder. Nunca nome, telefone ou CPF (o banco não manda). 1 chamada quando a rolagem chega (meta_ads_conversas).
   const gConv = document.getElementById('g-conv');
   const R_CONV = 'o retorno de cada lead de anúncio: CEP, viabilidade, crédito, etapa e a situação de agora';
-  let convPeriodo = null, convDados = null;
+  let convPeriodo = null, convDados = null, convMostrar = 30;
   if (!['admin', 'backoffice', 'agencia'].includes(eu.perfil)) gConv.hidden = true;
   const chipCv = (c, t, tit) => `<span class="chip ${c}"${tit ? ` title="${esc(tit)}"` : ''}>${esc(t)}</span>`;
   const quando = (iso) => {
@@ -1276,8 +1285,11 @@
     const mot = saiu(x) || x.situacao === 'nao_contatar' ? SAIDA[x.saida_motivo] || SAIDA[x.destino] || '' : '';
     const venda = x.instalado_em ? `instalada em ${NG.fmtDiaISO(NG.diaSP(x.instalado_em)).slice(0, 5)}`
       : x.os_em ? `OS gerada em ${NG.fmtDiaISO(NG.diaSP(x.os_em)).slice(0, 5)}${x.instalacao_para ? ` · instalação ${NG.fmtDiaISO(String(x.instalacao_para).slice(0, 10)).slice(0, 5)}` : ''}` : '';
-    const vez = x.vez && emAndamento(x) ? `vez: ${({ mari: 'Mari', time: 'time Dharma', cliente: 'cliente', nio: 'Nio' })[x.vez] || x.vez}${x.prazo_em ? ` · prazo ${diaHora(x.prazo_em)}` : ''}` : '';
-    return `${chipCv(SIT_COR[x.situacao] || 'info', nome)}${[mot, venda, vez].filter(Boolean).map((t) => `<small class="apagado">${esc(t)}</small>`).join('')}`;
+    // 0517 (Ricardo 10/12): prazo vencido só para admin e backoffice — o banco já não manda o vencido para a agência
+    const vencido = x.prazo_em && new Date(x.prazo_em).getTime() < Date.now();
+    const vez = x.vez && emAndamento(x) ? `vez: ${({ mari: 'Mari', time: 'time Dharma', cliente: 'cliente', nio: 'Nio' })[x.vez] || x.vez}${x.prazo_em && !vencido ? ` · prazo ${diaHora(x.prazo_em)}` : ''}` : '';
+    const atraso = vencido && emAndamento(x) && !agencia ? `<small>${chipCv('bad', `prazo vencido ${quando(x.prazo_em)}`, `Era até ${diaHora(x.prazo_em)}. Só admin e backoffice veem.`)}</small>` : '';
+    return `${chipCv(SIT_COR[x.situacao] || 'info', nome)}${[mot, venda, vez].filter(Boolean).map((t) => `<small class="apagado">${esc(t)}</small>`).join('')}${atraso}`;
   };
   const ultCv = (x) => {
     if (!x.cliente_escreveu) return '<span class="apagado">o cliente não escreveu</span>';
@@ -1297,17 +1309,22 @@
     const lista = todas.filter((x) => (!f || (f === 'andamento' && emAndamento(x)) || (f === 'parou' && parou(x)) || (f === 'venda' && (x.os_em || x.venda_status))
         || (f === 'saiu' && saiu(x))) && (!qTxt || (q && String(x.cep || '').includes(q)) || String(x.lead || '').toUpperCase().includes(qTxt)));
     if (!lista.length) { alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa com esse filtro.</div>'; return; }
-    const cep = (c) => (c ? `${String(c).slice(0, 5)}-${String(c).slice(5, 8)}` : '<span class="apagado">—</span>');
-    alvo.innerHTML = `<table class="ma-g-tab"><thead><tr><th>Lead</th><th>Chegou</th><th>Anúncio</th><th title="O CEP que o cliente informou à Mari.">CEP</th><th title="O número do endereço que o cliente informou.">Nº</th>
+    const cep = (c) => (c ? `${String(c).slice(0, 5)}-${String(c).slice(5, 8)}` : '');
+    const vis = lista.slice(0, convMostrar);
+    const resto = lista.length - vis.length;
+    alvo.innerHTML = `<table class="ma-g-tab cv-tab"><thead><tr><th>Lead</th><th>Anúncio</th><th title="O CEP e o número que o cliente informou à Mari.">Endereço</th>
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
-        <th title="Até onde o lead chegou na jornada: 1. Chegou → 11. Instalada.">Etapa da jornada</th><th title="A situação gravada no NIOGEN agora, de quem é a vez e o prazo.">Situação agora</th>
-        <th title="Quanto tempo a 1ª resposta levou depois da 1ª mensagem do cliente.">1ª resposta</th><th title="Quem falou por último.">Última mensagem</th></tr></thead><tbody>
-      ${lista.map((x) => `<tr><td><b>${esc(x.lead)}</b></td><td>${esc(diaHora(x.chegou_em))}</td>
-        <td class="cv-txt">${x.ad_id ? esc(x.ad_nome || `anúncio ${x.ad_id}`) : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado">${esc(x.campanha_nome)}</small>` : ''}</td>
-        <td>${cep(x.cep)}</td><td>${x.numero ? esc(x.numero) : '<span class="apagado">—</span>'}</td>
-        <td class="cv-txt">${viabCv(x)}</td><td class="cv-txt">${credCv(x)}</td><td class="cv-txt">${esc(etapaCv(x.etapa))}</td>
-        <td class="cv-txt">${sitCv(x)}</td><td>${tempo(x.resp1_s)}</td><td class="cv-txt">${ultCv(x)}</td></tr>`).join('')}</tbody></table>
-      <p class="ma-nota">${lista.length < todas.length ? `Mostrando ${N(lista.length)} de ${N(todas.length)}. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
+        <th title="Até onde o lead chegou na jornada: 1. Chegou → 11. Instalada.">Etapa da jornada</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
+        <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
+      ${vis.map((x) => `<tr><td><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
+        <td class="cv-ad">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
+        <td>${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
+        <td>${viabCv(x)}</td><td>${credCv(x)}</td><td>${esc(etapaCv(x.etapa))}</td>
+        <td>${sitCv(x)}</td><td>${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
+      ${resto > 0 ? `<div class="cv-mais"><button type="button" class="btn btn-ghost" id="cv-mais">Mostrar mais ${N(Math.min(resto, 30))} · faltam ${N(resto)}</button></div>` : ''}
+      <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
+    const bm = document.getElementById('cv-mais');
+    if (bm) bm.addEventListener('click', () => { convMostrar += 30; pintarConversas(); });
   }
   async function carregarConversas() {
     const p = per.valor();
@@ -1320,6 +1337,7 @@
     if (convPeriodo !== chave) return;
     if (error || !data) { convPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura das conversas.')}</div>`; return; }
     convDados = data;
+    convMostrar = 30;
     const l = data.linhas || [];
     if (!l.length) { document.getElementById('r-conv').textContent = `nenhuma conversa de anúncio · ${per.rotulo.toLowerCase()}`; alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa de anúncio chegou no período.</div>'; return; }
     const c = (fn) => l.filter(fn).length;
@@ -1329,8 +1347,8 @@
       c(parou) ? pl(c(parou), 'parou de responder', 'pararam de responder') : '', per.rotulo.toLowerCase()].filter(Boolean).join(' · ');
     pintarConversas();
   }
-  document.getElementById('cv-filtro').addEventListener('change', pintarConversas);
-  document.getElementById('cv-busca').addEventListener('input', pintarConversas);
+  document.getElementById('cv-filtro').addEventListener('change', () => { convMostrar = 30; pintarConversas(); });
+  document.getElementById('cv-busca').addEventListener('input', () => { convMostrar = 30; pintarConversas(); });
   const convPronto = preguica(gConv, carregarConversas);
   function convMudou() { if (convPronto()) carregarConversas(); else { convPeriodo = null; document.getElementById('r-conv').textContent = R_CONV; } }
 
