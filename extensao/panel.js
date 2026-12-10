@@ -397,7 +397,7 @@
     if (!S.venda || !S.dados || !S.dados.venda_id) return;   // lead sem venda: o resultado segue pelo caminho de hoje
     if ((S.registro || {})[msg.qual] === msg.resultado) return;
     const vendaId = S.dados.venda_id;
-    registra(msg.qual, msg.resultado).then((ok) => {
+    registra(msg.qual, msg.resultado, null, msg.motivo || null).then((ok) => {
       if (ok && S.dados && S.dados.venda_id === vendaId) { S.lidoPortal = { ...(S.lidoPortal || {}), [msg.qual]: msg.resultado }; desenha(); }
     });
   });
@@ -726,7 +726,7 @@
   const aprovou = (qual, resultado) => qual === 'credito' && ['aprovado', 'so_cartao'].includes(resultado);
   // 20/11 (revisão da extensão): grava na venda que estava aberta quando a condução começou (vendaFixa) — antes usava a do momento
   // da mensagem, e trocar de venda no meio gravava o crédito na outra. Devolve true/false (a condução mostra se não gravou).
-  async function registra(qual, resultado, vendaFixa) {
+  async function registra(qual, resultado, vendaFixa, motivo) {
     const vendaId = vendaFixa || (S.dados && S.dados.venda_id);
     if (!vendaId) { aviso('Abra uma venda para registrar.', 'bad'); desenha(); return false; }
     const mesma = S.dados && S.dados.venda_id === vendaId;
@@ -740,7 +740,8 @@
       if (aprovou(qual, resultado) && (S.selos || []).length) {
         try { await rpc('venda_conferencia_recompra', { p_venda: vendaId, p_selos: S.selos.map((x) => x.tipo), p_origem: 'extensao' }); } catch (e) { /* não segura a venda */ }
       }
-      const r = await rpc('backoffice_momento', { p_venda: vendaId, p_momento: qual, p_dados: { resultado, origem: 'extensao' } });
+      // 0.13.5 (0513, L-1297): motivo 'debito_nio' = negado por débito na Nio (sem oferta do parente ao cliente; pendência de negociação)
+      const r = await rpc('backoffice_momento', { p_venda: vendaId, p_momento: qual, p_dados: { resultado, origem: 'extensao', ...(motivo ? { motivo } : {}) } });
       if (mesma) {
         S.registro = { ...(S.registro || {}), [qual]: resultado };
         S.feitas[qual === 'viabilidade' ? 2 : 3] = true; salvaJornada();
@@ -891,7 +892,7 @@
       const rot = { viavel: 'Viável', aprovado: 'aprovado', so_cartao: 'só cartão', negado: 'negado', pendente: 'pendente' }[msg.resultado] || msg.resultado;
       condLog(msg.qual === 'viabilidade' ? `${rot} — registrando no NIOGEN.` : `Crédito ${rot} — registrando no NIOGEN.`);
       // 20/11: espera a gravação e diz no registro da condução se não gravou (antes o erro sumia num aviso coberto pelos seguintes)
-      registra(msg.qual, msg.resultado, S.cond.vendaId).then((ok) => { condLog(ok ? `✓ ${rot} gravado no NIOGEN.` : `⚠ ${rot} NÃO foi gravado no NIOGEN — grave na ficha.`); desenha(); });
+      registra(msg.qual, msg.resultado, S.cond.vendaId, msg.motivo || null).then((ok) => { condLog(ok ? `✓ ${rot} gravado no NIOGEN.` : `⚠ ${rot} NÃO foi gravado no NIOGEN — grave na ficha.`); desenha(); });
       responde({ ok: true }); return false;
     }
     return false;

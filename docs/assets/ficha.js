@@ -3851,7 +3851,8 @@ Registrar?`)) return;
       <label class="campo">CPF do titular<input name="cpf" required inputmode="numeric" autocomplete="off"></label>
       <label class="campo">Parentesco com ${quem}<input name="relacao" required list="f-rel-l" placeholder="ex.: filha" autocomplete="off"></label>
       <datalist id="f-rel-l"><option value="pai"><option value="mãe"><option value="filho(a)"><option value="cônjuge"><option value="irmão(ã)"><option value="avô/avó"><option value="outro parente"></datalist>
-      <label class="campo">Crédito no CPF do titular<select name="credito" required><option value="aprovado">aprovado</option><option value="so_cartao">aprovado só no cartão</option></select></label>
+      <label class="campo">Crédito que o portal mostrou no CPF do titular<select name="credito" required><option value="" selected disabled>Escolher o que o portal mostrou…</option><option value="aprovado">aprovado</option><option value="so_cartao">aprovado só no cartão</option></select>
+        <span class="nota-campo">10/12 (L-1297): não marque "aprovado" sem ter visto o crédito <b>deste CPF</b> no portal. Se o portal negar depois, a extensão grava o negado na venda.</span></label>
       <label class="campo">Observação (opcional)<input name="motivo" maxlength="200" placeholder="ex.: crédito negado no CPF dela" autocomplete="off"></label>`);
     if (!fd) return;
     const { data, error } = await NG.sb.rpc('lead_trocar_titular', { p_conversa: d.conversaId, p_nome: String(fd.get('nome') || ''), p_cpf: String(fd.get('cpf') || ''),

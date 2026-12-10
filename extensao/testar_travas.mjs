@@ -197,7 +197,9 @@ caso('crédito negado → negado', res('Resultado da análise de crédito', 'Cr�
 caso('análise pendente → pendente', res('Resultado da análise de crédito', 'Análise pendente. Retorno em até 24h', 3) === 'credito:pendente');
 caso('"Aguarde…" não é crédito pendente', res('', 'Aguarde, carregando', 4) === null);
 caso('antifraude não é gravado sozinho', res('Resultado da análise de crédito', 'Negado - Critérios Antifraude', 4) === null);
-caso('débito na Nio não é gravado sozinho', res('Análise de crédito', 'Negado: CPF/CNPJ com débito na Nio', 4) === null);
+caso('débito na Nio → negado com motivo debito_nio (0.13.5, L-1297)', res('Análise de crédito', 'Negado: CPF/CNPJ com débito na Nio', 4) === 'credito:negado'
+  && T.resultadoDoPopup('Análise de crédito', 'Negado: CPF/CNPJ com débito na Nio', 4).motivo === 'debito_nio');
+caso('negado comum vai sem motivo', !T.resultadoDoPopup('Resultado da análise de crédito', 'Crédito negado', 4).motivo);
 caso('pedido em andamento não vira crédito', res('Pedido encontrado', 'Já existe outro pedido em andamento', 3) === null);
 caso('fora das etapas 2 a 5 não lê', res('', 'Crédito aprovado para todas as formas', 6) === null && res('', 'disponível', 1) === null);
 

@@ -87,7 +87,7 @@
   // gravar no NIOGEN mesmo quando o pedido é preenchido à mão (antes só a condução lia). Conservador de propósito:
   //  · viabilidade: só o "disponível" (o mesmo teste da condução); indisponível/não encontrado ficam com o humano;
   //  · crédito: aprovado e só cartão pelo texto "Crédito aprovado…"; negado e pendente só se o aviso falar de crédito/análise
-  //    (um "Aguarde…" qualquer não é pendente); antifraude e débito na Nio nunca são gravados sozinhos (como na condução).
+  //    (um "Aguarde…" qualquer não é pendente); antifraude nunca é gravado sozinho; débito na Nio grava negado com o motivo debito_nio (0.13.5, 0513).
   function resultadoDoPopup(titulo, texto, etapa) {
     const t = norm(`${titulo || ''} ${texto || ''}`);
     if (etapa === 2) return /disponi/.test(t) && !/indisponi/.test(t) ? { qual: 'viabilidade', resultado: 'viavel' } : null;
@@ -97,6 +97,8 @@
     if (/^aprovado/.test(cls)) return { qual: 'credito', resultado: 'aprovado' };
     if (!/credito|analise/.test(t)) return null;
     if (cls === 'negado') return { qual: 'credito', resultado: 'negado' };
+    // 0.13.5 (10/12, L-1297): débito na Nio grava negado com o motivo (o NIOGEN não manda a oferta do parente — 0513)
+    if (cls === 'negado_debito') return { qual: 'credito', resultado: 'negado', motivo: 'debito_nio' };
     if (cls === 'pendente') return { qual: 'credito', resultado: 'pendente' };
     return null;
   }

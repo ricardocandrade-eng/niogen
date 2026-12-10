@@ -748,9 +748,11 @@
     const cls = T.classificarPopup(r.pp.titulo, r.pp.texto, 4);
     // 20/11: o resultado vai para o NIOGEN ANTES de qualquer parada ou pausa (antes, negado/pendente/só cartão paravam sem gravar, e o
     // aprovado só gravava depois do clique humano — se a pausa caísse, perdia-se). Antifraude fica com o humano: nunca outro CPF. Débito na
-    // Nio (24/11, L-70) também: não grava "negado" (o NIOGEN mandaria ao cliente a oferta do parente) — o humano entra no mérito.
-    const lido = cls === 'aprovado_cartao' ? 'so_cartao' : /^aprovado/.test(cls) ? 'aprovado' : cls === 'negado' ? 'negado' : cls === 'pendente' ? 'pendente' : null;
-    if (lido) avisaPainel({ tipo: 'conduzir_registro', qual: 'credito', resultado: lido });
+    // Nio (24/11, L-70): desde 0.13.5 grava "negado" com motivo debito_nio — o NIOGEN não manda a oferta do parente (0513); o humano entra no mérito.
+    // 0.13.5 (10/12, L-1297): o débito na Nio agora grava "negado" com o motivo — o NIOGEN não manda a oferta do parente (0513),
+    // mas a venda deixa de ficar "aprovado" na trilha. Antifraude segue com o humano.
+    const lido = cls === 'aprovado_cartao' ? 'so_cartao' : /^aprovado/.test(cls) ? 'aprovado' : (cls === 'negado' || cls === 'negado_debito') ? 'negado' : cls === 'pendente' ? 'pendente' : null;
+    if (lido) avisaPainel({ tipo: 'conduzir_registro', qual: 'credito', resultado: lido, motivo: cls === 'negado_debito' ? 'debito_nio' : null });
     if (!/^aprovado/.test(cls)) pararPorPopup(r.pp);
     const forma = T.formaDaVenda(v.oferta.forma_pagamento);
     if (cls === 'aprovado_cartao' && forma.valor !== 'CREDITO') throw new Parada('credito', 'Crédito aprovado só para cartão, e a venda é em boleto. Combine com o cliente (troque a forma na ficha) antes de seguir.', { classe: cls });
@@ -929,7 +931,7 @@
     const chave = `${lido.qual}:${lido.resultado}:${String(pp.texto || '').slice(0, 80)}`;
     if (chave === RES.ultimo) return;
     RES.ultimo = chave;
-    try { chrome.runtime.sendMessage({ tipo: 'portal_resultado_lido', qual: lido.qual, resultado: lido.resultado }, () => void chrome.runtime.lastError); } catch (e) { /* painel fechado */ }
+    try { chrome.runtime.sendMessage({ tipo: 'portal_resultado_lido', qual: lido.qual, resultado: lido.resultado, motivo: lido.motivo || null }, () => void chrome.runtime.lastError); } catch (e) { /* painel fechado */ }
   }
 
   // ------------------------------------------------------------------ 0.12.3 (01/12): biometria pendente na tela → NIOGEN avisa o cliente
