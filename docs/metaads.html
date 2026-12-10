@@ -1339,19 +1339,33 @@
   // 7 Pagamento da comissão —, tirado do que a linha já traz (CEP, viabilidade, crédito, situação gravada, OS, instalação).
   const JORNADA_CV = ['Atendimento', 'Viabilidade', 'Crédito', 'Biometria', 'Pedido (OS)', 'Instalação', 'Pagamento da comissão'];
   const CRED_OK = ['aprovado_todas', 'aprovado', 'aprovado_cartao', 'so_cartao', 'aprovado_parcial'];
+  // 10/12 (Ricardo: "Coloque a biometria real na lista, igual à ficha"; 0520): o passo 4 usa a biometria da venda — status, link
+  // enviado (GED360 ou gravado na venda), validada ou dispensada pela Nio — com o mesmo texto do passo Biometria da ficha
+  // (passosVenda). Biometria validada sem OS = passo 5. Sem venda, segue a situação gravada.
+  const diaCv = (iso) => NG.fmtDiaISO(NG.diaSP(iso)).slice(0, 5);
+  const bioCv = (x) => {
+    const ged = x.bio_ged ? ` · GED360: ${String(x.bio_ged).toLowerCase()}` : '';
+    if (x.saida_motivo === 'reprovado_biometria') return 'reprovada · saída';
+    if (x.bio_status === 'validada') return x.bio_dispensada_em ? `dispensada pela Nio ${diaCv(x.bio_dispensada_em)}` : `validada${x.bio_validada_em ? ` ${diaCv(x.bio_validada_em)}` : ''}`;
+    if (x.bio_status === 'com_risco') return `com risco${ged}`;
+    if (x.bio_link_em) return `link enviado ${diaHora(x.bio_link_em)}${ged || ' · aguardando o cliente'}`;
+    return 'pendente · link não enviado';
+  };
   const jornadaCv = (x) => {
     let n;
+    const bioOk = x.bio_status === 'validada' && x.saida_motivo !== 'reprovado_biometria';
     if (x.instalado_em) n = 7;
     else if (x.os_em || /^instalacao_/.test(x.situacao || '')) n = 6;
-    else if (x.situacao === 'qualificado_os') n = 5;
-    else if (x.situacao === 'qualificado_biometria' || CRED_OK.includes(x.credito)) n = 4;
+    else if (x.situacao === 'qualificado_os' || bioOk) n = 5;
+    else if (x.situacao === 'qualificado_biometria' || CRED_OK.includes(x.credito) || ['pendente', 'com_risco'].includes(x.bio_status) || x.bio_link_em || x.saida_motivo === 'reprovado_biometria') n = 4;
     else if (!x.cep) n = 1;
     else if (x.dentro_area === false || semRedeCv(x)) n = 2;
     else {
       const k = COB[x.cobertura] || VIAB_NIO[x.viab_nio];
       n = k && k[0] === 'ok' ? 3 : 2;
     }
-    return `${n}. ${JORNADA_CV[n - 1]}`;
+    const sub = n === 4 || (n === 5 && bioOk) ? `biometria: ${bioCv(x)}` : '';
+    return `${esc(`${n}. ${JORNADA_CV[n - 1]}`)}${sub ? `<small class="apagado">${esc(sub)}</small>` : ''}`;
   };
   const COB = { viavel: ['ok', 'Atende'], elegivel_200m: ['ok', 'Atende', 'rede a até 200 m'], elegivel_mancha: ['ok', 'Atende', 'mancha de cobertura'],
     sem_cobertura: ['bad', 'Sem rede no endereço'], unidade_fora_lista: ['bad', 'Fora da lista da Nio', 'apto ou unidade'], indefinida: ['warn', 'Em conferência'] };
@@ -1424,7 +1438,7 @@
       ${vis.map((x) => `<tr><td data-rot="Lead"><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
         <td data-rot="Endereço">${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
-        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${esc(jornadaCv(x))}</td>
+        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${jornadaCv(x)}</td>
         <td data-rot="Situação agora">${sitCv(x)}</td><td data-rot="Atendimento">${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
       ${resto > 0 ? `<div class="cv-mais"><button type="button" class="btn btn-ghost" id="cv-mais">Mostrar mais ${N(Math.min(resto, 30))} · faltam ${N(resto)}</button></div>` : ''}
       <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
