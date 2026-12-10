@@ -3432,16 +3432,32 @@ Registrar?`)) return;
 
   // ---------- trilha das etapas ----------
   const ETAPAS_K = ['viab', 'cred', 'bio', 'os', 'inst'];   // 0247: a biometria aprovada vem antes da OS
+  // 10/12 (Ricardo, L-1308: "a Escada e a Jornada… precisam estar alinhadas, inclusive com cores" — 0521): a posição do lead é
+  // UMA só, a da Escada (v_leads.etapa; em Saída, onde parou). A Jornada pinta a partir dela: em Atendimento nenhuma etapa
+  // daqui é "a da vez" (a da vez é o Atendimento); de Pré-qualificado em diante a da vez é a primeira não feita DEPOIS da
+  // Viabilidade. Sem a leitura da escada (d.lead), vale a regra de antes: a primeira não feita.
+  const ESC_ORD = { atendimento: 1, viabilidade: 2, pre_qualificado: 3, qualificado: 4, instalacao: 5, instalada: 6 };
+  function escadaPos() {
+    const l = d && d.lead;
+    if (!l) return null;
+    const fora = l.destino === 'saida' || l.destino === 'teste_duplicada';
+    const etapa = fora ? l.etapa_parou || l.etapa : l.etapa;
+    return ESC_ORD[etapa] ? { etapa, ord: ESC_ORD[etapa], fora } : null;
+  }
   function trilhaPassos(passos) {
-    const iAtual = passos.findIndex((p) => p.s !== 'ok');
+    const pos = escadaPos();
+    const desde = pos && pos.ord >= 3 ? 1 : 0;
+    const iAtual = pos && pos.ord === 1 ? -1 : passos.findIndex((p, i) => i >= desde && p.s !== 'ok');
     const parou = passos.some((p) => p.s === 'x');
     // 15/11 (revisão dos fluxos, F4): lead em Saída sem etapa que falhou (recusou, sem resposta, já cliente…) não mostra "agora":
-    // a etapa onde parou fica cinza com "parou aqui · Saída".
+    // a etapa onde parou diz "parou aqui · Saída" (parouAqui: a Jornada pinta de vermelho, como o degrau da Escada).
     const fora = !!(d && ((d.lead && d.lead.destino === 'saida') || (!d.soConversa && d.v && d.v.status === 'saida')));
     return passos.map((p, i) => {
       const st = p.s === 'ok' ? 'done' : p.s === 'x' ? 'fail' : p.s === 'wa' ? 'wait' : parou || fora ? 'todo' : i === iAtual ? (d.pend ? 'wait' : 'now') : 'todo';
-      const dd = fora && !parou && i === iAtual ? `${p.d ? `${p.d} · ` : ''}parou aqui · Saída` : p.d;
-      return { ...p, d: dd, k: ETAPAS_K[i], st, segDone: p.s === 'ok' && passos[i + 1] && passos[i + 1].s === 'ok' };
+      const parouAqui = fora && !parou && i === iAtual;
+      const dd = parouAqui ? `${p.d ? `${p.d} · ` : ''}parou aqui · Saída` : p.d;
+      // atual: a etapa da vez, também quando está esperando ("sem viabilidade", pendência) — amarela como o degrau da Escada
+      return { ...p, d: dd, k: ETAPAS_K[i], st, atual: i === iAtual && !parou && !fora, parouAqui, segDone: p.s === 'ok' && passos[i + 1] && passos[i + 1].s === 'ok' };
     });
   }
   const linhaDet = (k, v) => `<div class="fc-dr"><span>${esc(k)}</span><b>${v}</b></div>`;
@@ -5244,26 +5260,30 @@ Registrar?`)) return;
     const aberta = fc.etapa || null;
     const icone = (st) => (st === 'done' ? IC.ok : st === 'now' ? '<span class="fc-rdot"></span>' : st === 'wait' ? IC.pausa : st === 'run' ? IC.gira : st === 'warn' ? ICL.alerta : st === 'fail' ? IC.x : '');
     let detAberto = '';
-    const linha = (k, nome, sub, st, det) => {
+    const linha = (k, nome, sub, st0, det, atual) => {
       const on = aberta === k;
       const subT = sub || '—';
       const info = resumoEtapa(k).filter((x) => x && !subT.toLowerCase().includes(String(x).toLowerCase()));
+      const st = atual && st0 === 'wait' ? 'wait atual' : st0;   // 10/12: a etapa da vez que está esperando fica amarela (classe "atual")
       if (on) {
         detAberto = `<div class="fc2-jl-ab s-${st}"><div class="fc2-jl-abh"><button type="button" class="fc2-jl-volta" data-f="fc2-et" data-k="${k}" data-on="1" title="Voltar para as etapas">${IC.voltar}Jornada</button>
-          <span class="fc2-et-ic">${icone(st)}</span><b>${esc(nome)}</b><small title="${esc(subT)}">${esc(subT)}</small><span class="fc-sp"></span>
+          <span class="fc2-et-ic">${icone(st0)}</span><b>${esc(nome)}</b><small title="${esc(subT)}">${esc(subT)}</small><span class="fc-sp"></span>
           <button type="button" class="fc-x" data-f="fc2-et" data-k="${k}" data-on="1" aria-label="Fechar a etapa">${IC.x}</button></div>
           <div class="fc2-det">${det ? (det.includes('fc-vf2-raiz') ? det : organizarDet(det)) : `<span class="apagado">${esc(subT)}</span>`}</div></div>`;
       }
       return `<div class="fc2-et s-${st}${on ? ' on' : ''}"><button type="button" class="fc2-et-b" data-f="fc2-et" data-k="${k}" data-on="${on ? 1 : 0}" aria-expanded="${on}">
-        <span class="fc2-et-ic">${icone(st)}</span><span class="fc2-et-t"><b>${esc(nome)}</b><small title="${esc(subT)}">${esc(subT)}</small>${info.map((x) => `<em>${esc(x)}</em>`).join('')}</span><span class="fc2-et-sx">${IC.baixo}</span></button></div>`;
+        <span class="fc2-et-ic">${icone(st0)}</span><span class="fc2-et-t"><b>${esc(nome)}</b><small title="${esc(subT)}">${esc(subT)}</small>${info.map((x) => `<em>${esc(x)}</em>`).join('')}</span><span class="fc2-et-sx">${IC.baixo}</span></button></div>`;
     };
-    const itens = [linha('atend', 'Atendimento', at.d, at.st, at.det)];
+    // 10/12 (0521): o Atendimento segue a Escada — amarelo enquanto o lead está nele, vermelho se parou nele (Saída), feito depois.
+    const pos = escadaPos();
+    const atSt = !pos ? at.st : pos.ord === 1 ? (pos.fora ? 'fail' : 'now') : 'done';
+    const itens = [linha('atend', 'Atendimento', pos && pos.ord === 1 && pos.fora ? `${at.d ? `${at.d} · ` : ''}parou aqui · Saída` : at.d, atSt, at.det)];
     L.forEach((x) => {
       const o = fc.op[x.k] && fc.op[x.k].estado === 'rodando';
-      const st = o ? 'run' : (x.k === 'viab' && at.ruaConferir ? 'warn' : x.st);
-      const ANTES = { viab: 'consultar o endereço no portal', cred: 'depois da viabilidade', os: 'depois do crédito aprovado', bio: 'a Nio manda o link quando a OS abre', inst: 'agendada depois da biometria' };
+      const st = o ? 'run' : (x.k === 'viab' && at.ruaConferir ? 'warn' : x.parouAqui ? 'fail' : x.st);
+      const ANTES = { viab: pos && pos.ord === 1 ? 'depois do CEP do cliente' : 'consultar o endereço no portal', cred: 'depois da viabilidade', os: 'depois do crédito aprovado', bio: 'a Nio manda o link quando a OS abre', inst: 'agendada depois da biometria' };
       const sub = x.d && x.d !== '—' ? x.d : (ANTES[x.k] || '—');
-      itens.push(linha(x.k, x.nome, o ? 'consultando o portal…' : (x.k === 'viab' && at.ruaConferir ? 'conferir: o portal consultou outra rua' : sub), st, etapaDetalhe(x)));
+      itens.push(linha(x.k, x.nome, o ? 'consultando o portal…' : (x.k === 'viab' && at.ruaConferir ? 'conferir: o portal consultou outra rua' : sub), st, etapaDetalhe(x), x.atual && !o));
     });
     const din = d && !d.soConversa ? d.din : null;
     const v = d && !d.soConversa ? d.v : null;
@@ -5284,7 +5304,7 @@ Registrar?`)) return;
         : `<span class="apagado">${esc(sub)}. Quem o cliente indicar aparece aqui, com o que virou.</span>`;
       itens.push(linha('ind', 'Indicações', sub, inst ? 'done' : M.length || (po && po.pediu_em) ? 'now' : 'todo', det));
     }
-    const feitas = L.filter((x) => x.st === 'done').length + (at.st === 'done' ? 1 : 0) + (din && din.estado === 'paga' ? 1 : 0);
+    const feitas = L.filter((x) => x.st === 'done').length + (atSt === 'done' ? 1 : 0) + (din && din.estado === 'paga' ? 1 : 0);
     return { html: `<div class="fc2-lista fc2-jl${detAberto ? ' fc2-jl-on' : ''}" style="--n:${itens.length}">${itens.join('')}</div>${detAberto}`, feitas, total: L.length + 2, aberta: !!detAberto };
   }
   // Uma linha de dado: rótulo · valor (ou "falta" em amarelo) · cadeado/lápis · copiar.

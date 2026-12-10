@@ -3760,6 +3760,11 @@ button.fc-id:hover { color: inherit; }
 .fc2-et.s-now .fc2-et-ic { background: rgba(227,179,65,.15); border-color: #B38422; color: #F2C46B; }
 .fc2-et.s-now .fc2-et-ic .fc-rdot { background: #F2C46B; }
 .fc2-jl-ab.s-now .fc2-jl-abh b { color: #F2C46B; }
+/* 10/12 (Ricardo, L-1308: "as duas precisam estar alinhadas, inclusive com cores"): a etapa da vez que está ESPERANDO
+   ("sem viabilidade", pendência aberta) também fica amarela, como o degrau da Escada — só o ícone de pausa a distingue. */
+.fc2-jl .fc2-et.s-wait.atual { border-color: #6B5320; background: #17140C; }
+.fc2-et.s-wait.atual .fc2-et-ic { background: rgba(227,179,65,.15); border-color: #B38422; color: #F2C46B; }
+.fc2-jl-ab.s-wait.atual .fc2-jl-abh b { color: #F2C46B; }
 
 /* 20/11 (Ricardo: "dá uma organizada nas informações e 'colorida' nos cards… padronizando-os"): o card da etapa aberta no mesmo
    molde — cabeçalho com a cor do estado, "O que se sabe" (painel de dados) e "O que fazer" (robô, avisos, botões), lado a lado. */
