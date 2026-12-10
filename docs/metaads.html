@@ -1346,7 +1346,9 @@
   const bioCv = (x) => {
     // 10/12 (Ricardo: "Na visão da agência, troque 'com risco' por 'em análise'"): vale também para o rótulo de risco do GED360
     const g = String(x.bio_ged || '').toLowerCase();
-    if (agencia && (x.bio_status === 'com_risco' || /risco/.test(g))) return x.saida_motivo === 'reprovado_biometria' ? 'reprovada · saída' : 'em análise';
+    // 10/12 (Ricardo: "Troque também 'reprovada · saída' por 'não aprovada' na visão da agência"): também o "Reprovada" do GED360
+    if (agencia && (x.saida_motivo === 'reprovado_biometria' || g === 'reprovada')) return 'não aprovada';
+    if (agencia && (x.bio_status === 'com_risco' || /risco/.test(g))) return 'em análise';
     const ged = g && g !== 'link enviado' ? ` · GED360: ${g}` : '';
     if (x.saida_motivo === 'reprovado_biometria') return 'reprovada · saída';
     if (x.bio_status === 'validada') return x.bio_dispensada_em ? `dispensada pela Nio ${diaCv(x.bio_dispensada_em)}` : `validada${x.bio_validada_em ? ` ${diaCv(x.bio_validada_em)}` : ''}`;
