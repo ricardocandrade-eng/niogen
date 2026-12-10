@@ -1343,8 +1343,15 @@
     const tit = [x.viab_nio ? `Portal da Nio: ${x.viab_nio}` : '', x.viab_em ? `consultado em ${diaHora(x.viab_em)}` : ''].filter(Boolean).join(' · ');
     if (!x.cep) return chipCv('dim', 'Não informou o CEP');
     if (x.dentro_area === false) return chipCv('bad', 'Cidade fora da área', tit);
+    // 10/12 (Ricardo: "L-1298 fachada não atendida e a tela da agência mostra viabilidade atendida"): o desfecho manda. A conta
+    // da mancha/200 m dá "elegível" antes do portal; se o lead saiu sem cobertura, a linha diz "Sem rede", nunca "Atende".
+    if (x.destino === 'sem_cobertura' || ['fachada_nao_atendida', 'sem_cobertura'].includes(x.saida_motivo)) {
+      return `${chipCv('bad', 'Sem rede no endereço', tit)}${x.viab_nio === 'sem_viabilidade' ? '<small class="apagado">fachada recusada no portal da Nio</small>' : ''}`;
+    }
     const k = COB[x.cobertura] || VIAB_NIO[x.viab_nio];
-    return k ? `${chipCv(k[0], k[1], tit)}${k[2] ? `<small class="apagado">${esc(k[2])}</small>` : ''}` : chipCv('dim', 'Não consultada');
+    // elegível pela regra dos 200 m / mancha com o portal dizendo "sem viabilidade": segue vendável, mas a linha avisa
+    const aviso = k && k[0] === 'ok' && x.viab_nio === 'sem_viabilidade' ? ' · portal da Nio: sem viabilidade' : '';
+    return k ? `${chipCv(k[0], k[1], tit)}${k[2] || aviso ? `<small class="apagado">${esc((k[2] || '') + aviso).replace(/^ · /, '')}</small>` : ''}` : chipCv('dim', 'Não consultada');
   };
   const CRED = { aprovado_todas: ['ok', 'Aprovado'], aprovado: ['ok', 'Aprovado'], aprovado_cartao: ['ok', 'Aprovado', 'só no cartão'], so_cartao: ['ok', 'Aprovado', 'só no cartão'],
     aprovado_parcial: ['ok', 'Aprovado', 'parcial'], negado: ['bad', 'Negado'], pedido_em_andamento: ['warn', 'Já tem pedido', 'o CPF já tem pedido na Nio'],
