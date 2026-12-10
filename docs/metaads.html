@@ -125,6 +125,16 @@
   .cv-tab .cv-ad { max-width: 210px; }
   .cv-tab .cv-ad span, .cv-tab .cv-ad small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cv-mais { margin: 8px 0 0; }
+  /* celular: um cartão por conversa, com o rótulo de cada campo (a tabela pediria rolagem para o lado) */
+  @media (max-width: 760px) {
+    .cv-tab thead { display: none; }
+    .cv-tab, .cv-tab tbody { display: block; }
+    .cv-tab tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 10px 2px; border-bottom: 1px solid var(--border); }
+    .cv-tab td { display: block; padding: 0; border: 0; }
+    .cv-tab td::before { content: attr(data-rot); display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+    .cv-tab td[data-rot="Anúncio"], .cv-tab td[data-rot="Situação agora"], .cv-tab td[data-rot="Atendimento"] { grid-column: 1 / -1; }
+    .cv-tab .cv-ad { max-width: none; }
+  }
   /* nome comprido de campanha não empurra as tabelas de Atendimento e Por que saíram para fora da tela */
   .ma-g-tab th { white-space: normal; vertical-align: bottom; line-height: 1.25; }   /* 10/12: título comprido quebra em vez de alargar a tabela */
   .ma-g-tab td:first-child > small { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
@@ -1383,11 +1393,11 @@
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
         <th title="Até onde o lead chegou na jornada: 1. Chegou → 11. Instalada.">Etapa da jornada</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
-      ${vis.map((x) => `<tr><td><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
-        <td class="cv-ad">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
-        <td>${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
-        <td>${viabCv(x)}</td><td>${credCv(x)}</td><td>${esc(etapaCv(x.etapa))}</td>
-        <td>${sitCv(x)}</td><td>${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
+      ${vis.map((x) => `<tr><td data-rot="Lead"><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
+        <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
+        <td data-rot="Endereço">${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
+        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Etapa">${esc(etapaCv(x.etapa))}</td>
+        <td data-rot="Situação agora">${sitCv(x)}</td><td data-rot="Atendimento">${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
       ${resto > 0 ? `<div class="cv-mais"><button type="button" class="btn btn-ghost" id="cv-mais">Mostrar mais ${N(Math.min(resto, 30))} · faltam ${N(resto)}</button></div>` : ''}
       <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
     const bm = document.getElementById('cv-mais');
