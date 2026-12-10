@@ -1335,6 +1335,15 @@
   const ETAPA_CV = [['nova', 'Chegou'], ['respondeu', 'Respondeu'], ['cep', 'Mandou o CEP'], ['area_ok', 'Área atendida'], ['viavel', 'Endereço viável'],
     ['viu_planos', 'Viu os planos'], ['qualificada', 'Qualificada'], ['pedido', 'Pedido'], ['biometria', 'Biometria'], ['agendada', 'Instalação agendada'], ['instalada', 'Instalada']];
   const etapaCv = (e) => { const i = ETAPA_CV.findIndex((x) => x[0] === e); return i < 0 ? (e || '—') : `${i + 1}. ${ETAPA_CV[i][1]}`; };
+  // saiu porque a fachada não tem rede (o desfecho, não a conta da mancha/200 m)
+  const semRedeCv = (x) => x.destino === 'sem_cobertura' || ['fachada_nao_atendida', 'sem_cobertura'].includes(x.saida_motivo);
+  // 10/12 (Ricardo: "Ajusta a etapa também, para não mostrar endereço viável"): quem saiu sem rede para em "Área atendida"
+  // (ou antes), mesmo que a escada tenha subido pela conta da mancha/200 m antes da resposta do portal.
+  const etapaLinhaCv = (x) => {
+    if (!semRedeCv(x)) return etapaCv(x.etapa);
+    const i = ETAPA_CV.findIndex((e) => e[0] === x.etapa), teto = ETAPA_CV.findIndex((e) => e[0] === 'area_ok');
+    return etapaCv(i > teto ? 'area_ok' : x.etapa);
+  };
   const COB = { viavel: ['ok', 'Atende'], elegivel_200m: ['ok', 'Atende', 'rede a até 200 m'], elegivel_mancha: ['ok', 'Atende', 'mancha de cobertura'],
     sem_cobertura: ['bad', 'Sem rede no endereço'], unidade_fora_lista: ['bad', 'Fora da lista da Nio', 'apto ou unidade'], indefinida: ['warn', 'Em conferência'] };
   const VIAB_NIO = { viavel: ['ok', 'Atende'], sem_viabilidade: ['bad', 'Sem rede no endereço'], indisponivel: ['warn', 'Não consultada', 'portal da Nio fora do ar'],
@@ -1345,7 +1354,7 @@
     if (x.dentro_area === false) return chipCv('bad', 'Cidade fora da área', tit);
     // 10/12 (Ricardo: "L-1298 fachada não atendida e a tela da agência mostra viabilidade atendida"): o desfecho manda. A conta
     // da mancha/200 m dá "elegível" antes do portal; se o lead saiu sem cobertura, a linha diz "Sem rede", nunca "Atende".
-    if (x.destino === 'sem_cobertura' || ['fachada_nao_atendida', 'sem_cobertura'].includes(x.saida_motivo)) {
+    if (semRedeCv(x)) {
       return `${chipCv('bad', 'Sem rede no endereço', tit)}${x.viab_nio === 'sem_viabilidade' ? '<small class="apagado">fachada recusada no portal da Nio</small>' : ''}`;
     }
     const k = COB[x.cobertura] || VIAB_NIO[x.viab_nio];
@@ -1404,7 +1413,7 @@
       ${vis.map((x) => `<tr><td data-rot="Lead"><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
         <td data-rot="Endereço">${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
-        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Etapa">${esc(etapaCv(x.etapa))}</td>
+        <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Etapa">${esc(etapaLinhaCv(x))}</td>
         <td data-rot="Situação agora">${sitCv(x)}</td><td data-rot="Atendimento">${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
       ${resto > 0 ? `<div class="cv-mais"><button type="button" class="btn btn-ghost" id="cv-mais">Mostrar mais ${N(Math.min(resto, 30))} · faltam ${N(resto)}</button></div>` : ''}
       <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
