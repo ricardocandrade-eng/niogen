@@ -1528,8 +1528,11 @@
   const R_FUN = 'até onde os leads do anúncio chegaram na jornada da venda';
   if (!['admin', 'backoffice', 'agencia'].includes(eu.perfil)) gFunil.hidden = true;
   let convFunil = null;
-  const nivelFn = (x) => { const n = passoCv(x); return n >= 2 ? n : x.cliente_escreveu ? 1 : 0; };
-  const FUNIL = [['Chegaram', 'conversa aberta pelo anúncio'], ['Responderam', 'o cliente escreveu'], ['Viabilidade', 'mandaram o CEP'],
+  // "Responderam": no anúncio que abre o WhatsApp a 1ª mensagem do cliente sempre existe ("Oi, vi o anúncio"); conta quem escreveu
+  // de novo depois da nossa 1ª resposta (chegada + tempo da 1ª resposta), ou já mandou o CEP.
+  const respondeuFn = (x) => x.resp1_s != null && x.ultima_cliente_em && new Date(x.ultima_cliente_em).getTime() > new Date(x.chegou_em).getTime() + x.resp1_s * 1000;
+  const nivelFn = (x) => { const n = passoCv(x); return n >= 2 ? n : respondeuFn(x) ? 1 : 0; };
+  const FUNIL = [['Chegaram', 'conversa aberta pelo anúncio'], ['Responderam', 'escreveram de novo depois da 1ª resposta'], ['Viabilidade', 'mandaram o CEP'],
     ['Crédito', 'endereço atendido pela Nio'], ['Biometria', 'crédito aprovado'], ['Pedido (OS)', 'biometria validada'], ['Instalação', 'OS aberta'], ['Instalada', 'a Nio instalou']];
   const FN_COR = { segue: ['fn-segue', 'seguiram adiante'], andamento: ['fn-and', 'ainda em andamento'], parou: ['fn-parou', 'pararam de responder'], saiu: ['fn-saiu', 'saíram'] };
   const fimFn = (x) => (saiu(x) ? 'saiu' : parou(x) ? 'parou' : emAndamento(x) ? 'andamento' : 'saiu');
