@@ -140,6 +140,7 @@
   .fn-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: 0 0 6px 8px; }
   .fn-leg span { display: inline-flex; align-items: center; gap: 6px; }
   .fn-leg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+  #fn-camp { max-width: min(100%, 420px); text-overflow: ellipsis; }
   .fn-tira { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
   @media (max-width: 760px) {
     .fn-linha { grid-template-columns: minmax(0, 1fr) 52px; row-gap: 4px; }
@@ -1555,12 +1556,12 @@
       const seg = { segue: k === 7 ? 0 : chegou - aqui.length, andamento: 0, parou: 0, saiu: 0 };
       if (k < 7) aqui.forEach((x) => { seg[fimFn(x)] += 1; });
       const mots = {};
-      if (k < 7) aqui.filter((x) => fimFn(x) === 'saiu').forEach((x) => { const m = SAIDA[x.saida_motivo] || SAIDA[x.destino] || 'encerrada'; mots[m] = (mots[m] || 0) + 1; });
+      if (k < 7) aqui.filter((x) => fimFn(x) === 'saiu').forEach((x) => { const m = x.saida_motivo === 'sem_resposta' ? 'encerrado sem resposta' : SAIDA[x.saida_motivo] || SAIDA[x.destino] || 'encerrada'; mots[m] = (mots[m] || 0) + 1; });
       const top = Object.entries(mots).sort((a, b) => b[1] - a[1])[0];
       const pct = Math.round((chegou / tot) * 100);
       const barra = chegou ? Object.entries(seg).filter(([, v]) => v > 0).map(([c, v]) => `<i class="${FN_COR[c][0]}${k === 7 ? ' fn-fim' : ''}" style="flex:${v}" title="${esc(`${nome}: ${N(v)} ${k === 7 ? 'instaladas' : FN_COR[c][1]}`)}"></i>`).join('') : '';
       const resto = k < 7 && aqui.length ? [seg.andamento ? `${N(seg.andamento)} em andamento` : '', seg.parou ? `${N(seg.parou)} ${seg.parou > 1 ? 'pararam' : 'parou'} de responder` : '',
-        seg.saiu ? `${N(seg.saiu)} ${seg.saiu > 1 ? 'saíram' : 'saiu'}${top ? ` (mais comum: ${top[0]}${Object.keys(mots).length > 1 ? `, ${N(top[1])}` : ''})` : ''}` : ''].filter(Boolean).join(' · ') : '';
+        seg.saiu ? `${N(seg.saiu)} ${seg.saiu > 1 ? 'saíram' : 'saiu'}${top ? (Object.keys(mots).length > 1 ? ` (mais comum: ${top[0]}, ${N(top[1])})` : ` (${top[0]})`) : ''}` : ''].filter(Boolean).join(' · ') : '';
       const clic = aqui.length && k < 7 ? ` data-k="${k}" tabindex="0" role="button" title="Ver na lista os ${N(aqui.length)} que pararam em ${esc(nome)}"` : k === 7 && aqui.length ? ` data-k="7" tabindex="0" role="button" title="Ver na lista os ${N(aqui.length)} instalados"` : '';
       return `<div class="fn-linha${convFunil === k ? ' on' : ''}"${clic}><div class="fn-rot"><b>${k >= 2 ? `${k}. ` : ''}${esc(nome)}</b><small class="apagado">${esc(sub)}</small></div>
         <div class="fn-trilho"><div class="fn-barra" style="width:${chegou ? Math.max(1, (chegou / tot) * 100) : 0}%">${barra}</div></div>
