@@ -1375,7 +1375,9 @@
   const parou = (x) => !!x.sem_resposta_desde && emAndamento(x);
   const saiu = (x) => /^saida/.test(x.situacao || '') || (!x.situacao && x.destino !== 'em_andamento');
   const sitCv = (x) => {
-    const nome = x.situacao_nome || (x.destino === 'em_andamento' ? 'Em atendimento' : 'Encerrada');
+    // 10/12 (Ricardo: "Na tela da agência, troque 'Mari atendendo' por 'IA qualificando'"): só o nome na visão da agência
+    const nome = agencia && x.situacao === 'mari_atendendo' ? 'IA qualificando'
+      : x.situacao_nome || (x.destino === 'em_andamento' ? 'Em atendimento' : 'Encerrada');
     const mot = saiu(x) || x.situacao === 'nao_contatar' ? SAIDA[x.saida_motivo] || SAIDA[x.destino] || '' : '';
     const venda = x.instalado_em ? `instalada em ${NG.fmtDiaISO(NG.diaSP(x.instalado_em)).slice(0, 5)}`
       : x.os_em ? `OS gerada em ${NG.fmtDiaISO(NG.diaSP(x.os_em)).slice(0, 5)}${x.instalacao_para ? ` · instalação ${NG.fmtDiaISO(String(x.instalacao_para).slice(0, 10)).slice(0, 5)}` : ''}` : '';
