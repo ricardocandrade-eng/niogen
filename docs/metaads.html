@@ -1276,7 +1276,7 @@
     const mot = saiu(x) || x.situacao === 'nao_contatar' ? SAIDA[x.saida_motivo] || SAIDA[x.destino] || '' : '';
     const venda = x.instalado_em ? `instalada em ${NG.fmtDiaISO(NG.diaSP(x.instalado_em)).slice(0, 5)}`
       : x.os_em ? `OS gerada em ${NG.fmtDiaISO(NG.diaSP(x.os_em)).slice(0, 5)}${x.instalacao_para ? ` · instalação ${NG.fmtDiaISO(String(x.instalacao_para).slice(0, 10)).slice(0, 5)}` : ''}` : '';
-    const vez = x.vez && emAndamento(x) ? `vez: ${x.vez}${x.prazo_em ? ` · prazo ${diaHora(x.prazo_em)}` : ''}` : '';
+    const vez = x.vez && emAndamento(x) ? `vez: ${({ mari: 'Mari', time: 'time Dharma', cliente: 'cliente', nio: 'Nio' })[x.vez] || x.vez}${x.prazo_em ? ` · prazo ${diaHora(x.prazo_em)}` : ''}` : '';
     return `${chipCv(SIT_COR[x.situacao] || 'info', nome)}${[mot, venda, vez].filter(Boolean).map((t) => `<small class="apagado">${esc(t)}</small>`).join('')}`;
   };
   const ultCv = (x) => {
