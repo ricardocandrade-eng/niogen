@@ -128,6 +128,7 @@
   /* nome comprido de campanha não empurra as tabelas de Atendimento e Por que saíram para fora da tela */
   .ma-g-tab th { white-space: normal; vertical-align: bottom; line-height: 1.25; }   /* 10/12: título comprido quebra em vez de alargar a tabela */
   .ma-g-tab td:first-child > small { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  .ma-g-tab td:first-child > small.cv-camp { display: block; max-width: 300px; font-size: 11.5px; }
   .ma-pl { display: grid; grid-template-columns: minmax(0, 190px) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; }
   .ma-pl > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ma-pl .barra { height: 9px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
@@ -1043,7 +1044,7 @@
     document.getElementById('r-motivos').textContent = `${pl(totSai, 'saída', 'saídas')} em ${pl(totLeads, 'lead de anúncio', 'leads de anúncio')} · o que mais tira: ${maior.nome.toLowerCase()} (${N(totCol(maior))}) · ${per.rotulo.toLowerCase()}`;
     const nome = (x) => (x.ad_id ? nomeAd.get(x.ad_id) || [`anúncio ${x.ad_id}`, ''] : ['Sem anúncio identificado', 'o WhatsApp não disse de qual anúncio veio']);
     alvo.innerHTML = `<table class="ma-g-tab"><thead><tr><th>Anúncio</th><th title="Leads de anúncio que chegaram no período.">Leads</th><th title="Quantos desses foram para Saída.">Saíram</th>${cols.map((m) => `<th>${esc(m.nome)}</th>`).join('')}</tr></thead><tbody>
-      ${linhasM.map((x) => `<tr><td>${esc(nome(x)[0])}${nome(x)[1] ? ` <small class="apagado">· ${esc(nome(x)[1])}</small>` : ''}</td><td>${N(x.leads)}</td><td><b>${N(x.saidas)}</b></td>${cols.map((m) => `<td>${x.m[m.codigo] ? N(x.m[m.codigo]) : '<span class="apagado">·</span>'}</td>`).join('')}</tr>`).join('')}
+      ${linhasM.map((x) => `<tr><td>${esc(nome(x)[0])}${nome(x)[1] ? `<small class="apagado cv-camp">${esc(nome(x)[1])}</small>` : ''}</td><td>${N(x.leads)}</td><td><b>${N(x.saidas)}</b></td>${cols.map((m) => `<td>${x.m[m.codigo] ? N(x.m[m.codigo]) : '<span class="apagado">·</span>'}</td>`).join('')}</tr>`).join('')}
       <tr><td><b>Total do período</b></td><td><b>${N(totLeads)}</b></td><td><b>${N(totSai)}</b></td>${cols.map((m) => `<td><b>${N(totCol(m))}</b></td>`).join('')}</tr></tbody></table>
       <p class="ma-nota">Leads de anúncio que chegaram no período e já foram para Saída, pelo motivo registrado. Fachada não atendida = a rua não tem rede · cidade não atendida = fora da área · sem resposta = parou de responder. Só contagem: nenhum dado de cliente. Quem ainda está em atendimento não entra em "Saíram".</p>`;
   }
@@ -1235,7 +1236,7 @@
       : x.consultor_medidas ? `${tempo(Number(x.consultor_mediana_min) * 60)} <small class="apagado">· medido em ${N(x.consultor_medidas)} de ${N(x.passadas_consultor)}</small>`
         : `<span class="apagado">medido em 0 de ${N(x.passadas_consultor)}</span>`);
     const nomeL = (x) => (x.ad_id ? [x.ad_nome || (nomeAd.get(x.ad_id) || [])[0] || `anúncio ${x.ad_id}`, x.campanha_nome || ''] : ['Sem anúncio identificado', 'o WhatsApp não disse de qual anúncio veio']);
-    const linha = (x, tot) => `<tr${tot ? ' class="total"' : ''}><td>${tot ? '<b>Total do período</b>' : `${esc(nomeL(x)[0])}${nomeL(x)[1] ? ` <small class="apagado">· ${esc(nomeL(x)[1])}</small>` : ''}`}</td>
+    const linha = (x, tot) => `<tr${tot ? ' class="total"' : ''}><td>${tot ? '<b>Total do período</b>' : `${esc(nomeL(x)[0])}${nomeL(x)[1] ? `<small class="apagado cv-camp">${esc(nomeL(x)[1])}</small>` : ''}`}</td>
         <td>${N(x.conversas)}</td><td>${N(x.respondidas)}</td><td>${x.sem_resposta ? `<span class="chip bad">${N(x.sem_resposta)}</span>` : '0'}</td>
         <td>${tempo(x.resp_mediana_s)}</td><td>${tempo(x.resp_p95_s)}</td><td>${tempo(x.resp_pior_s)}</td>
         <td>${N(x.passadas_consultor)}</td><td>${cons(x)}</td>
