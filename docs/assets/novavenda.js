@@ -122,6 +122,8 @@
         <div class="grade2">
           <label class="campo" style="grid-column:1/-1">Nome completo<input type="text" name="nome" placeholder="como no documento" required></label>
           <label class="campo">CPF / CNPJ<input type="text" name="doc" inputmode="numeric" placeholder="valida dígito"><span class="erro" id="doc-erro"></span></label>
+          <!-- 11/12 (0525): empresa (MEI/NMEI) leva o CPF do sócio — o portal da Nio pede junto com o CNPJ (botão "CPF" na Etapa 3) -->
+          <label class="campo" id="campo-socio" hidden>CPF do sócio<input type="text" name="cpf_socio" inputmode="numeric" placeholder="a Nio pede junto com o CNPJ"><span class="erro" id="socio-erro"></span></label>
           <label class="campo">WhatsApp<input type="tel" name="whatsapp" placeholder="confirmado com o cliente" required></label>
           <label class="campo">E-mail<input type="email" name="email" placeholder="para a fatura"></label>
           <label class="campo">Origem<select name="origem"><option value="rua">Rua / PAP</option><option value="indicacao">Indicação Cliente</option><option value="outro">Evento</option></select></label>
@@ -599,11 +601,16 @@
       const enderecoOk = NG.soDigitos(F.cep.value).length === 8 && !!estado.viacep && !!F.numero.value.trim() && estado.area === true;
       const docTxt = F.doc.value.trim();
       const docOk = NG.documentoValido(docTxt);
+      // 0525: CPF do sócio só em empresa. Para qualificar, se escrito tem de valer; para Registrar venda, é obrigatório.
+      const pj = F.segmento.value !== 'PF';
+      const socioTxt = pj ? F.cpf_socio.value.trim() : '';
+      const socioOk = NG.soDigitos(socioTxt).length === 11 && NG.documentoValido(socioTxt);
+      const socioRuim = !!socioTxt && !socioOk;
       const confs = [radio('cf_cancelou'), radio('cf_cliente'), radio('cf_endereco')];
       const ocupado = F.dfv_resultado.value === 'endereco_ocupado';
       const pronto = [
         enderecoOk,
-        !!F.nome.value.trim() && !!F.whatsapp.value.trim() && F.contato_ok.checked && (!docTxt || docOk),
+        !!F.nome.value.trim() && !!F.whatsapp.value.trim() && F.contato_ok.checked && (!docTxt || docOk) && !socioRuim,
         !!planoEscolhido(),
         confs.every((x) => x === 'nao') && F.app_ok.checked,
         !!F.pedido.value.trim() && !!F.inst_dia.value && !!F.inst_pref.value && F.biometria.value !== 'com_risco',
@@ -611,7 +618,7 @@
       const naoViavel = F.dfv_viabilidade.value !== 'nao_consultado' && !dfvOk();
       const est = [
         estado.area === false ? 'bad' : enderecoOk ? (naoViavel || estado.dfvErro ? 'warn' : 'ok') : '',
-        docTxt && !docOk ? 'warn' : pronto[1] ? 'ok' : '',
+        (docTxt && !docOk) || socioRuim ? 'warn' : pronto[1] ? 'ok' : '',
         pronto[2] ? 'ok' : '',
         confs.includes('sim') ? 'bad' : pronto[3] ? 'ok' : ocupado ? 'warn' : '',
         F.biometria.value === 'com_risco' ? 'bad' : pronto[4] ? 'ok' : F.biometria.value === 'pendente' ? 'warn' : '',
@@ -621,7 +628,7 @@
       const ehParceiro = F.origem.value === 'parceiro_pap';
       if (ehParceiro && !F.parceiro_id.value) faltaQ.push('parceiro');
       if (!pronto[0]) faltaQ.push(foraArea);
-      if (!pronto[1]) faltaQ.push(docTxt && !docOk ? 'CPF/CNPJ válido' : 'cliente');
+      if (!pronto[1]) faltaQ.push(docTxt && !docOk ? 'CPF/CNPJ válido' : socioRuim ? 'CPF do sócio válido' : 'cliente');
       if (!pronto[2]) faltaQ.push('plano');
       const faltaV = [];
       if (ehParceiro) faltaV.push('conferência de qualidade do parceiro (o nosso time aprova antes)');
@@ -629,6 +636,7 @@
       if (!dfvOk()) faltaV.push('cobertura');
       if (!F.nome.value.trim() || !F.whatsapp.value.trim() || !F.contato_ok.checked) faltaV.push('cliente');
       if (!docOk) faltaV.push('CPF/CNPJ válido');
+      if (pj && !socioOk) faltaV.push('CPF do sócio');
       if (!pronto[2]) faltaV.push('plano');
       if (!pronto[3]) faltaV.push('conferências');
       if (estado.dup && estado.dup.endereco) faltaV.push('endereço já tem venda ativa');
@@ -693,8 +701,15 @@
       $('doc-erro').textContent = v && !NG.documentoValido(v) ? 'CPF/CNPJ inválido' : '';
       checarDuplicidade();
     });
+    F.cpf_socio.addEventListener('change', () => {
+      const v = F.cpf_socio.value.trim();
+      $('socio-erro').textContent = v && !(NG.soDigitos(v).length === 11 && NG.documentoValido(v)) ? 'CPF inválido' : '';
+    });
     // Segmento e forma agora são segmentos (rádios): a troca chega pelo change do formulário.
-    form.addEventListener('change', (ev) => { if (['segmento', 'forma'].includes(ev.target.name)) renderPlanos(); });
+    form.addEventListener('change', (ev) => {
+      if (['segmento', 'forma'].includes(ev.target.name)) renderPlanos();
+      if (ev.target.name === 'segmento') $('campo-socio').hidden = F.segmento.value === 'PF';   // 0525
+    });
     $('planos-op').addEventListener('change', renderResumo);
     $('adicionais').addEventListener('change', renderResumo);
     F.nfid.addEventListener('change', renderResumo);
@@ -725,6 +740,8 @@
         parceiro_id: F.origem.value === 'parceiro_pap' ? (F.parceiro_id.value || null) : null,
         cliente_nome: F.nome.value.trim(),
         cliente_cpf_cnpj: NG.soDigitos(F.doc.value) || null,
+        // 0525: só empresa e só com os 11 números (o banco recusa outro formato)
+        cliente_cpf_socio: F.segmento.value !== 'PF' && NG.soDigitos(F.cpf_socio.value).length === 11 ? NG.soDigitos(F.cpf_socio.value) : null,
         cliente_whatsapp: NG.soDigitos(F.whatsapp.value) || null,
         cliente_email: F.email.value.trim() || null,
         segmento: F.segmento.value,
@@ -758,6 +775,7 @@
       form.reset();
       Object.assign(estado, { viacep: null, cobertura: null, area: null, cluster: null, dup: null, recompra: null, avisos: null, dfv: null, dfvErro: false, consultando: false });
       $('endereco').hidden = true;
+      $('campo-socio').hidden = true; $('socio-erro').textContent = '';   // 0525: o reset volta para PF
       $('doc-erro').textContent = '';
       $('campo-ref').hidden = true;
       $('campo-parceiro').hidden = true;
@@ -904,6 +922,9 @@
       F.whatsapp.value = f.whatsapp || '';
       F.email.value = f.email || '';
       form.querySelector(`input[name="segmento"][value="${seg}"]`).checked = true;
+      $('campo-socio').hidden = seg === 'PF';   // 0525: empresa — o CPF que veio junto do CNPJ é o do sócio
+      F.cpf_socio.value = seg === 'PF' ? '' : (f.cpf || '');
+      if (F.cpf_socio.value) disparar(F.cpf_socio, 'change');
       if (f.forma) form.querySelector(`input[name="forma"][value="${f.forma}"]`).checked = true;
       if (f.horario) F.inst_pref.value = f.horario;
       // vendedor da ficha = parceiro PAP ativo com o mesmo nome (ou o mesmo primeiro nome, se só um bater)
