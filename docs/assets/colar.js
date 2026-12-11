@@ -15,7 +15,8 @@
 
   // rótulo normalizado (sem acento, sem pontuação) → campo. A ordem importa: o primeiro que casa vence.
   const ROTULOS = [
-    ['ignorar', /^(dados (necessarios|para debito)|banco|agencia|conta( corrente)?|obs(ervacao)?$)/],
+    // "conta" só sozinha ou "conta corrente": sem o $ o rótulo "CONTATO" (telefone) era jogado fora (11/12)
+    ['ignorar', /^(dados (necessarios|para debito)|banco|agencia|conta( corrente)?$|obs(ervacao)?$)/],
     ['vendedor', /^(vendedor|vendedora|consultor|consultora)\b/],
     ['nascimento', /nascimento|^data nasc|^nasc/],
     ['mae', /\bmae\b|^nome da mae|^filiacao/],
@@ -168,11 +169,15 @@
     // tipo da venda: só com CPF é Pessoa; com CNPJ quem decide é o backoffice (MEI ou Empresa — a Nio pede CNPJ e CPF)
     const segmento = cpf && !cnpj ? 'PF' : null;
 
-    const zap = telefone(f.whatsapp);
+    let zap = telefone(f.whatsapp);
     const contato = telefone(f.contato);
+    // 11/12 (Ricardo: "quando o campo Whatsapp vier em branco, preencher com o número do campo Telefone"): WhatsApp em branco
+    // usa o telefone de contato. Só quando o WhatsApp não veio — WhatsApp com erro continua aviso, não é trocado calado.
+    let zapDoContato = false;
+    if (!String(f.whatsapp || '').trim() && contato.num && !contato.erro) { zap = contato; zapDoContato = true; notas.push('WhatsApp veio em branco: usei o telefone de contato'); }
     if (zap.erro) avisos.push(`WhatsApp ${zap.erro}`);
     if (!zap.num) avisos.push('Falta o WhatsApp');
-    if (contato.erro) notas.push(`Telefone de contato ${contato.erro}`);
+    if (contato.erro && !zapDoContato) notas.push(`Telefone de contato ${contato.erro}`);
 
     const nome = nomeBonito(f.nome);
     if (!nome) avisos.push('Falta o nome');
@@ -256,7 +261,7 @@
     if (segmento === 'PF' && f.cnpj) l.push(`CNPJ informado: ${f.cnpj}`);
     if (f.nascimento) l.push(`Nascimento: ${f.nascimento}`);
     if (f.mae) l.push(`Mãe: ${f.mae}`);
-    if (f.contato) l.push(`Outro telefone: ${f.contato}`);
+    if (f.contato && f.contato !== f.whatsapp) l.push(`Outro telefone: ${f.contato}`);
     if (f.agendamento) l.push(`Data pedida pelo vendedor: ${f.agendamento} (vale a que o portal da Nio mostrar)`);
     if (f.plano_texto) l.push(`Plano escrito: ${f.plano_texto}`);
     return l.join(' · ');

@@ -114,5 +114,31 @@ const ex = C.extras(a, 'NMEI');
 confere('extras de empresa levam o CPF do responsável, vendedor, mãe e nascimento', /CPF do responsável: 52998224725/.test(ex) && /Vendedor: Fulano/.test(ex) && /Mãe:/.test(ex) && /Nascimento:/.test(ex), ex);
 confere('extras de Pessoa levam o CNPJ informado', /CNPJ informado: 11222333000181/.test(C.extras(a, 'PF')));
 
+// 11/12: máscara de empresa — "CNPJ" sem dois pontos, WHATSAPP em branco e o telefone em "CONTATO" (antes "CONTATO" caía no
+// "conta" do débito e sumia). WhatsApp em branco usa o contato.
+const EMPRESA = `NOME : Pedro Teste Inventado
+CPF :111.444.777-35
+CNPJ 11.222.333/0001-81
+MÃE : Ana Teste Inventada
+WHATSAPP :
+CONTATO : 32900000004
+EMAIL : pedro@exemplo.com
+ENDEREÇO :  Rua Tres
+NUMERO : 195
+COMPLEMENTO : casa
+BAIRRO : Centro
+CEP : 36000002
+PLANO :  1gb
+VALOR :  170
+FORMA DE PAGAMENTO : pix
+DATA DE AGENDAMENTO : 08/09`;
+const [d] = C.ler(EMPRESA);
+confere('empresa: CPF do sócio e CNPJ (sem dois pontos)', d.cpf === '11144477735' && d.cnpj === '11222333000181' && d.segmento === null, d);
+confere('empresa: "CONTATO" é telefone, não conta do débito', d.contato === '32900000004', d.contato);
+confere('empresa: WhatsApp em branco usa o contato, sem aviso', d.whatsapp === '32900000004' && !d.avisos.length && d.notas.some((x) => /em branco/.test(x)), d);
+confere('empresa: extras não repetem o telefone', !/Outro telefone/.test(C.extras(d, 'NMEI')) && /CPF do responsável: 11144477735/.test(C.extras(d, 'NMEI')));
+confere('WhatsApp com letra não é trocado pelo contato', C.ler('NOME : A Bc\nCPF : 11144477735\nWHATSAPP : 3290000000z\nCONTATO : 32900000004')[0].avisos.some((x) => /letra/.test(x)));
+confere('rótulo "Conta" sozinho continua ignorado', !C.ler('NOME : A Bc\nCPF : 11144477735\nConta: 12345-6')[0].contato);
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntudo certo');
 process.exit(falhas ? 1 : 0);
