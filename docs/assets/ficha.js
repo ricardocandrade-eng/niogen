@@ -305,7 +305,7 @@
       usuariosCache ? Promise.resolve(usuariosCache) : NG.carregarUsuarios(),
       // 0048 (prompt 27): v_funil congela v.* — quem registrou a viabilidade do portal e a referência vêm da tabela. Na mesma
       // leitura, a obs. interna e quem/quando aprovou a conferência (só usadas em venda de parceiro, por admin/backoffice).
-      daVenda('extra', () => NG.sb.from('vendas').select('lead_numero, nio_viab_por, ponto_referencia, nio_os, nio_os_em, contato_nome, contato_relacao, nio_interesse, nio_interesse_em, titular_trocado_em, docs_dispensados_em, biometria_dispensada_em, biometria_dispensa_motivo, cartao_pago_em, conferencia_obs, conferencia_em, conferencia_por, parceiro_indevida, parceiro_indevida_motivo, parceiro_indevida_em, credito_origem').eq('id', id).maybeSingle()),
+      daVenda('extra', () => NG.sb.from('vendas').select('lead_numero, nio_viab_por, ponto_referencia, nio_os, nio_os_em, contato_nome, contato_relacao, nio_interesse, nio_interesse_em, titular_trocado_em, docs_dispensados_em, biometria_dispensada_em, biometria_dispensa_motivo, cartao_pago_em, conferencia_obs, conferencia_em, conferencia_por, parceiro_indevida, parceiro_indevida_motivo, parceiro_indevida_em, credito_origem, cliente_cpf_socio').eq('id', id).maybeSingle()),
       // 0064: pendências da venda (aberta + histórico) e a lista de motivos (config). 0076: avisos de ficha única (só aviso).
       daVenda('pend', () => NG.sb.from('venda_pendencias').select('*').eq('venda_id', id).order('aberta_em', { ascending: false })),
       motivosCache ? Promise.resolve({ data: motivosCache }) : NG.sb.from('config_motivos_pendencia').select('*').eq('ativo', true).order('ordem'),
@@ -1425,6 +1425,7 @@
       ]],
       ['Etapa 3 · Cliente', [
         [NG.soDigitos(v.cliente_cpf_cnpj).length === 14 ? 'CNPJ' : 'CPF', v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : '', true],
+        ...(v.cliente_cpf_socio ? [['CPF do sócio (botão "CPF" ao lado do CNPJ)', fmtDoc(v.cliente_cpf_socio), true]] : []),   // 0525
         ['Nome (o portal traz da Receita — conferir)', v.cliente_nome || '', true, true],
       ]],
       ['Etapa 4 · Contato', [
@@ -2185,6 +2186,7 @@
         resumo: [v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : 'sem CPF/CNPJ', fmtTel(v.cliente_whatsapp)].join(' · '),
         corpo: () => `${linha('Nome', esc(v.cliente_nome))}
           ${linha('CPF / CNPJ', v.cliente_cpf_cnpj ? `<span class="mono">${esc(fmtDoc(v.cliente_cpf_cnpj))}</span>` : '—')}
+          ${v.cliente_cpf_socio ? linha('CPF do sócio', `<span class="mono">${esc(fmtDoc(v.cliente_cpf_socio))}</span>`) : ''}
           ${linha('WhatsApp', esc(fmtTel(v.cliente_whatsapp)))}
           ${linha('E-mail', esc(v.cliente_email || '—'))}
           ${linha('Segmento', esc(SEGMENTOS[v.segmento] || '—'))}

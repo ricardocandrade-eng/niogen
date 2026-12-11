@@ -517,7 +517,7 @@
     Object.assign(envio, {
       inicio: Date.now(), colada: { i, ficha: f },
       end: { numero: f.numero || '', complemento: f.complemento || '', referencia: f.referencia || '' },
-      cli: { segmento: seg, nome: f.nome || '', doc: (seg === 'PF' ? f.cpf : f.cnpj) || '', zap: f.whatsapp || '', email: f.email || '' },
+      cli: { segmento: seg, nome: f.nome || '', doc: (seg === 'PF' ? f.cpf : f.cnpj) || '', socio: (seg === 'PF' ? '' : f.cpf) || '', zap: f.whatsapp || '', email: f.email || '' },
       forma: f.forma || 'boleto', pref: f.horario || '', obs: NGColar.extras(f, seg).slice(0, 400),
     });
     telaEnviar();
@@ -645,6 +645,7 @@
           <label><input type="radio" name="seg" value="NMEI" ${seg === 'NMEI' ? 'checked' : ''}>Empresa</label></div></div>
         <div class="campo"><label for="c-nome">Nome completo do cliente</label><input id="c-nome" autocomplete="off" value="${esc(c.nome || '')}"></div>
         <div class="campo"><label for="c-doc" id="c-doc-rot">${seg === 'PF' ? 'CPF do cliente' : 'CNPJ da empresa'}</label><input id="c-doc" inputmode="numeric" autocomplete="off" value="${esc(c.doc || '')}"></div>
+        <div class="campo" id="c-socio-campo"${seg === 'PF' ? ' hidden' : ''}><label for="c-socio">CPF do sócio <small>(a Nio pede junto com o CNPJ)</small></label><input id="c-socio" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" value="${esc(c.socio || '')}"></div>
         <div class="campo"><label for="c-zap">WhatsApp do cliente <small>(a gente liga neste número)</small></label><input id="c-zap" type="tel" inputmode="tel" autocomplete="off" placeholder="(32) 90000-0000" value="${esc(c.zap || '')}"></div>
         <div class="campo"><label for="c-mail">E-mail do cliente <small>(se tiver)</small></label><input id="c-mail" type="email" inputmode="email" autocomplete="off" value="${esc(c.email || '')}"></div>
       </form>
@@ -652,7 +653,9 @@
         <button type="button" class="bt sec" id="c-volta">Voltar ao endereço</button><button type="button" class="bt" id="c-seguir">Continuar</button></div>`, null);
     const f = document.getElementById('f-cli');
     $tela.querySelector('.voltar a').addEventListener('click', (ev) => { ev.preventDefault(); guardarCli(); envio.passo = 1; telaEnviar(); });
-    f.addEventListener('change', (ev) => { if (ev.target.name === 'seg') { document.getElementById('c-doc-rot').textContent = ev.target.value === 'PF' ? 'CPF do cliente' : 'CNPJ da empresa'; } });
+    f.addEventListener('change', (ev) => { if (ev.target.name === 'seg') { document.getElementById('c-doc-rot').textContent = ev.target.value === 'PF' ? 'CPF do cliente' : 'CNPJ da empresa'; document.getElementById('c-socio-campo').hidden = ev.target.value === 'PF'; } });
+    // 11/12 (0525): CPF do sócio com a máscara 000.000.000-00, como o CPF do cadastro do parceiro
+    document.getElementById('c-socio').addEventListener('input', (ev) => { const s = dig(ev.target.value).slice(0, 11); ev.target.value = s.length > 9 ? `${s.slice(0, 3)}.${s.slice(3, 6)}.${s.slice(6, 9)}-${s.slice(9)}` : s.length > 6 ? `${s.slice(0, 3)}.${s.slice(3, 6)}.${s.slice(6)}` : s.length > 3 ? `${s.slice(0, 3)}.${s.slice(3)}` : s; });
     document.getElementById('c-volta').addEventListener('click', () => { guardarCli(); envio.passo = 1; telaEnviar(); });
     document.getElementById('c-seguir').addEventListener('click', () => {
       guardarCli();
@@ -660,11 +663,15 @@
       if (!/\S+\s+\S+/.test(envio.cli.nome || '')) return toast('Escreva o nome completo do cliente.', 'bad');
       if (envio.cli.segmento === 'PF' ? d.length !== 11 : d.length !== 14) return toast(envio.cli.segmento === 'PF' ? 'O CPF tem 11 números.' : 'O CNPJ tem 14 números.', 'bad');
       if (z.length < 10) return toast('WhatsApp do cliente: DDD + número.', 'bad');
+      if (envio.cli.segmento !== 'PF') {
+        const s = dig(envio.cli.socio);
+        if (s.length !== 11 || (window.NGColar && !NGColar.cpfValido(s))) return toast('Escreva o CPF do sócio da empresa (11 números). Confira os números.', 'bad');
+      }
       envio.passo = 3; telaEnviar();
     });
     function guardarCli() {
       Object.assign(envio.cli, { segmento: (f.querySelector('input[name=seg]:checked') || {}).value || 'PF', nome: document.getElementById('c-nome').value.trim(),
-        doc: document.getElementById('c-doc').value.trim(), zap: document.getElementById('c-zap').value.trim(), email: document.getElementById('c-mail').value.trim() });
+        doc: document.getElementById('c-doc').value.trim(), socio: document.getElementById('c-socio').value.trim(), zap: document.getElementById('c-zap').value.trim(), email: document.getElementById('c-mail').value.trim() });
     }
   }
 
@@ -722,6 +729,7 @@
       try {
         envio.ok = await rpc('parceiro_enviar_venda', { p: {
           cliente_nome: envio.cli.nome, cliente_doc: envio.cli.doc, cliente_whatsapp: envio.cli.zap, cliente_email: envio.cli.email || null,
+          cliente_cpf_socio: envio.cli.segmento !== 'PF' ? dig(envio.cli.socio) || null : null,   // 0525
           segmento: envio.cli.segmento, cep: envio.end.cep, logradouro: envio.end.logradouro, numero: envio.end.numero, complemento: envio.end.complemento || null,
           bairro: envio.end.bairro, cidade: envio.end.cidade, uf: envio.end.uf, ponto_referencia: envio.end.referencia || null, plano_id: Number(envio.plano), forma_pagamento: envio.forma,
           instalacao_preferencia: envio.pref || null, observacao: envio.obs || null,
