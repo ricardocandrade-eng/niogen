@@ -271,8 +271,11 @@
     const partes = [];
     if (r.abertas && r.hoje === r.abertas && r.proximas === r.abertas) partes.push(`todas as OS abertas às ${quandoCurto(r.abertas)}`);
     else {
-      if (r.hoje) partes.push(`as de hoje às ${quandoCurto(r.hoje)}`);
-      if (r.proximas && r.proximas !== r.hoje) partes.push(`amanhã, sem data e pendências às ${quandoCurto(r.proximas)}`);
+      if (r.hoje && r.hoje === r.proximas) partes.push(`as de hoje, amanhã, sem data e pendências às ${quandoCurto(r.hoje)}`);
+      else {
+        if (r.hoje) partes.push(`as de hoje às ${quandoCurto(r.hoje)}`);
+        if (r.proximas) partes.push(`amanhã, sem data e pendências às ${quandoCurto(r.proximas)}`);
+      }
       if (r.abertas) partes.push(`todas as abertas às ${quandoCurto(r.abertas)}`);
     }
     const i = r.incompleta;
