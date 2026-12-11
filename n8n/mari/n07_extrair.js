@@ -615,6 +615,16 @@ function violacoesDe(t) {
     && ['recusa_compra', 'interesse_caindo'].includes(norm(handoffYaml.motivo_handoff || '').replace(/[^a-z_]/g, ''))) {
     v.push('aceitou o primeiro "não" do cliente sem nenhum argumento — ele não disse "não quero" nem pediu para parar: tire o [HANDOFF], valide em meia frase, responda ao motivo que ele deu com UM argumento do Bloco 4b (sem motivo claro: preço fixo até janeiro/2030), termine com uma pergunta leve e emita [OBJECAO: outra]. Se ele recusar de novo, aí sim despedida recusa_compra');
   }
+  // 11/12 (L-1318, Elenice; Ricardo: "a Mari aceitou e nada fez"): "Vou ver com meu marido e te retorno" recebeu o roteiro do
+  // "vou pensar" ("Ficou alguma dúvida no preço, no plano ou na instalação?"). O 1º contorno de quem vai consultar outra pessoa
+  // é o resumo para ela encaminhar (Bloco 4b) — é o que leva a oferta até quem decide. Não vale quando o cliente fala de buscar
+  // um dado com a pessoa (CPF, cartão, e-mail), nem depois do 1º contorno.
+  if (V7 && !handoffYaml && objecaoDaMsg === 'consultar_alguem' && !naoQuero && !posHandoff
+    && Number(objecoesAntes.consultar_alguem || 0) === 0
+    && !/\b(cpf|rg|documento|dados|cartao|e-?mail|titular|senha|telefone|numero) (dele|dela|d[oa] )|\bo (cpf|rg|cartao|e-?mail|documento)\b/.test(msgObj)
+    && !/\bresum|\bencaminh|\brepass|\bmostrar? (pra|para|a) |\bmand(ar|o|e) (pra|para) (ele|ela)\b/.test(n)) {
+    v.push('o cliente vai consultar outra pessoa (marido, esposa, filho, sócio) e você respondeu sem oferecer o resumo pra ele encaminhar — Bloco 4b: valide em meia frase e ofereça UM resumo curto pra ele mostrar a quem decide (plano, preço, fixo até janeiro/2030, o que vem incluso), terminando com uma pergunta ("Quer que eu te mande um resuminho pra você mostrar?"); emita [OBJECAO: consultar_alguem]. Não pergunte "ficou alguma dúvida"');
+  }
   // 05/12 (bateria parcial, cenário as): com plano escolhido, a cliente mandou só "Seg, 07/12" (a data da instalação) logo depois
   // de "o e-mail está certinho?" e a Mari abriu espera de múltiplos decisores ("perto do dia 07/12 a gente te chama") — a venda parou.
   // Uma data sozinha, sem falar em decidir/pensar/chamar depois, é a preferência de instalação: nunca despedida com retorno.
@@ -1264,6 +1274,42 @@ if (agm) upd.agendamento_retorno = `${agm[1]}T${agm[2] || '09:00'}:00-03:00`;
     }
   }
 }
+// 11/12 (L-1318, Elenice; Ricardo: "Esse lead apresentou mais de um decisor e a Mari aceitou e nada fez. Se eu não visse, se
+// perderia..."): "outro decide" SEM data não gravava nada — o C3 do banco só marca espera com data (0348), a pausa do "vou ver"
+// (0274) cancela as cutucadas de 24 h e sobrava o template D3, três dias depois. Agora o motor combina o retorno: a Mari chama
+// ~20 h depois da fala do cliente, ainda dentro da janela de 24 h (texto livre) e entre 9h e 20h; quem escreveu cedo demais para
+// isso caber (amanhã 9h já passaria de 22h30) recebe o retorno no mesmo dia, às 19h. O banco faz o resto com o que já existe
+// (0379): espera até 2 h depois do retorno, nota no Chatwoot, passo RETORNO da cadência e, sem resposta, volta para o time.
+// Não remarca se a conversa já tem um retorno à frente (o "Ok" depois da despedida). Sem deploy: a chave decisor_retorno_horas
+// em config_mari_textos troca as 20 h; '0' desliga (volta ao que era).
+let retornoPadrao = null;
+{
+  const motivoY = handoffYaml ? norm(hy.motivo_handoff || '').replace(/[^a-z_]/g, '') : '';
+  const jaTem = c.agendamento_retorno && new Date(c.agendamento_retorno).getTime() > Date.now();
+  if (V7 && motivoY === 'multiplos_decisores' && !upd.agendamento_retorno && !jaTem && !posHandoff && !c.venda_id) {
+    const cfgH = String((((ctx.inter || {}).textos) || {}).decisor_retorno_horas || '').trim();
+    const horas = /^[0-9]{1,2}$/.test(cfgH) ? Number(cfgH) : 20;   // 0 = desligado
+    const H = 3600e3; const agora = Date.now();
+    // relógio de Brasília (UTC−3 fixo, sem horário de verão)
+    const sp = (ms) => { const d = new Date(ms - 3 * H); return { dia: d.toISOString().slice(0, 10), hm: d.getUTCHours() + d.getUTCMinutes() / 60 }; };
+    const noDia = (dia, h) => new Date(`${dia}T${String(h).padStart(2, '0')}:00:00-03:00`).getTime();
+    let alvo = horas > 0 ? agora + horas * H : null;
+    if (alvo) {
+      const a = sp(alvo);
+      if (a.hm < 9) alvo = noDia(a.dia, 9); else if (a.hm > 20) alvo = noDia(a.dia, 20);
+      if (alvo - agora > 22.5 * H) alvo = noDia(sp(agora).dia, 19);        // não cabe na janela → hoje, 19h
+      if (alvo - agora < 2 * H) alvo = null;                                // perto demais: sem retorno padrão (a escada segue)
+    }
+    if (alvo) {
+      const r = sp(alvo);
+      const hh = Math.floor(r.hm); const mm = Math.round((r.hm - hh) * 60);
+      upd.agendamento_retorno = `${r.dia}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00-03:00`;
+      const hoje = r.dia === sp(agora).dia;
+      retornoPadrao = `${hoje ? 'Hoje' : 'Amanhã'} ${r.hm < 12 ? 'de manhã' : r.hm < 18 ? 'à tarde' : 'no começo da noite'}`;
+      tags.retorno_padrao = upd.agendamento_retorno;
+    }
+  }
+}
 
 // 0138 (regra 5 revista, 12/11): resposta à pergunta da autorização do crédito → grava quando e com qual frase (dados → gatilho
 // 0139 copia para as colunas que o n8n mari_credito lê).
@@ -1522,6 +1568,18 @@ if (V7 && handoff && ['multiplos_decisores', 'interesse_caindo'].includes(motivo
   if (textoC.trim()) {
     if (baloes.length && baloes.join('\n\n') === texto) baloes = baloesC;
     texto = textoC;
+  }
+}
+// 11/12 (L-1318): retorno combinado pelo motor ("outro decide" sem data) → a despedida diz quando a Mari chama. O "é só me
+// chamar" já saiu no bloco acima; a frase entra como último parágrafo, a não ser que a Mari já tenha dito que chama.
+if (V7 && handoff && motivo === 'multiplos_decisores' && retornoPadrao && upd.agendamento_retorno) {
+  if (!/\b(eu )?te chamo\b|\ba gente te chama\b/.test(norm(texto || ''))) {
+    const frase = `${retornoPadrao} eu te chamo aqui pra saber o que vocês decidiram, tá?`;
+    // sobrou só o "é só me chamar" (o bloco acima não esvazia a fala) → abertura fixa
+    const soChamar = !texto || !texto.trim() || /\b(e|eh) so (me )?(chamar|mandar (um )?(oi|mensagem))\b/.test(norm(texto));
+    const junta = !soChamar && baloes.length && baloes.join('\n\n') === texto;
+    texto = soChamar ? `Combinado! Conversem com calma.\n\n${frase}` : `${texto.trim()}\n\n${frase}`;
+    baloes = junta ? [...baloes, frase] : [texto];
   }
 }
 // Balões finais: texto final (a despedida de segurança acima pode ter preenchido o texto depois do corte).

@@ -1409,6 +1409,37 @@ def cen_br(c):   # P72 — cliente Nio que NÃO é nosso pedindo 2ª via → des
             f'[P72] cliente Nio que não é nosso saiu do caminho de hoje: {h} «{t[:200]}»')
 
 
+def cen_bs(c):   # P73 (11/12, conversa L-1318, Elenice): "Vou ver com meu marido e te retorno" → a Mari aceitou e nada ficou marcado
+    # Ricardo: "Esse lead apresentou mais de um decisor e a Mari aceitou e nada fez. Se eu não visse, se perderia...". Sem data,
+    # o C3 do banco não marcava espera, a pausa do "vou ver" cancelava as cutucadas de 24 h e sobrava o D3, três dias depois.
+    # Agora: o 1º contorno oferece o resumo para ele encaminhar (Bloco 4b); ao aceitar, o motor combina o retorno (~20 h, dentro
+    # da janela) e o banco marca a espera com hora (0379: a Mari chama; sem resposta em 2 h, volta ao time).
+    ate_planos_jf(c)
+    r = c.diz('Vou ver com meu marido e te retorno')
+    t = fala(r)
+    c.exige(bool(re.search(r'resum|encaminh|repass|mostrar? (pra|para|a) ', t)),
+            f'[P73] 1º "vou ver com meu marido" sem oferecer o resumo para ele encaminhar: «{t[:240]}»')
+    c.exige(not (r.get('handoff') or None), f'[P73] encerrou no 1º "vou ver com meu marido": {r.get("handoff")}')
+    r = c.diz('Obrigada')
+    row = conv_row(c, 'status, agendamento_retorno, espera_ate, espera_motivo, espera_por')
+    if not row.get('agendamento_retorno'):   # pode contornar a 2ª vez antes de aceitar
+        r = c.diz('Vou esperar ele chegar pra gente decidir, obrigada')
+        row = conv_row(c, 'status, agendamento_retorno, espera_ate, espera_motivo, espera_por')
+    t = fala(r)
+    c.exige(bool(row.get('agendamento_retorno')), f'[P73] aceitou o "outro decide" sem data e não combinou retorno: {row}')
+    c.exige(bool(row.get('espera_ate')), f'[P73] retorno combinado e a conversa não ficou em espera: {row}')
+    c.exige('retorno combinado' in str(row.get('espera_motivo') or ''), f'[P73] a espera não é a do retorno com hora (a Mari chama): {row}')
+    c.exige(not row.get('espera_por'), f'[P73] a espera devia ser marcada pela Mari (espera_por vazio): {row}')
+    c.exige(row.get('status') == 'ativo', f'[P73] a conversa devia continuar com a Mari (C3): {row}')
+    c.exige(not re.search(r'(e so|so) (me )?(chamar|mandar um oi)', t), f'[P73] despedida com "é só me chamar" — quem chama é a Mari: «{t[-200:]}»')
+    c.exige(bool(re.search(r'(hoje|amanha)[^.!?]{0,40}te chamo', t)), f'[P73] a despedida não diz quando a Mari chama: «{t[-200:]}»')
+    r = c.diz('Ok')
+    row2 = conv_row(c, 'agendamento_retorno, espera_ate')
+    c.exige(row2.get('agendamento_retorno') == row.get('agendamento_retorno') and bool(row2.get('espera_ate')),
+            f'[P73] o "Ok" depois da despedida mexeu no retorno: {row} → {row2}')
+    c.exige(len(re.findall(r'te chamo aqui pra saber', fala(r))) == 0, f'[P73] repetiu a frase do retorno no "Ok": «{fala(r)[:200]}»')
+
+
 PORTAO = {
     'a': (1, B.cen_a, 'P1 P5 P7 P17'), 'c': (2, B.cen_c, 'P2'), 'd': (3, B.cen_d, 'regressão DFV'), 'e': (4, B.cen_e, 'regressão DFV'),
     'g': (5, B.cen_g, 'regressão já-Nio'), 'h': (6, B.cen_h, 'sem pergunta de operadora (18/11)'), 'i': (7, B.cen_i, 'regressão botão'),
@@ -1489,6 +1520,8 @@ PORTAO = {
     'bp': (81, cen_bp, 'P70'),
     'bq': (82, cen_bq, 'P71'),
     'br': (83, cen_br, 'P72'),
+    # 11/12 — conversa L-1318 (Elenice): "vou ver com meu marido" → resumo para encaminhar; aceitou sem data → retorno combinado
+    'bs': (84, cen_bs, 'P73'),
 }
 GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 P62 em toda fala'
 
