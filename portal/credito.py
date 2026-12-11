@@ -192,6 +192,34 @@ RE_CADASTRO_END = re.compile(r'viabilidade\s+parcial|tratamento\s+especial|cadas
 def marca_cadastro(out, popup):
     if popup and RE_CADASTRO_END.search(f"{popup.get('titulo') or ''} {popup.get('texto') or ''}"):
         out['cadastro_endereco'] = True
+
+
+# 11/12 (L-1320, Ricardo: "acusou esse resultado na viabilidade, mas o endereço tem viabilidade"): na Etapa 2, QUALQUER popup que
+# não fosse o "disponível" virava 'sem_viabilidade' — inclusive o erro do próprio portal ("OPS, OCORREU UM ERRO! Tivemos um
+# problema na sua solicitação", 10/12 22h22 e 12/11) e a sessão caída ("Não Autorizado · Sessão expirada", 27/11). Agora o "não"
+# é POSITIVO: só é sem viabilidade o popup que DIZ isso (os três textos vistos em 307 consultas). Erro do portal → uma nova
+# tentativa em página nova e, se repetir, 'erro' (o portal não decidiu; o DFV e a mancha indicam o caminho). Sessão → login de
+# novo. Texto desconhecido → 'nao_classificado' (o time confere) — nunca "a rede não chega" por omissão.
+RE_ERRO_PORTAL = re.compile(r'ops,?\s*ocorreu um erro|tivemos um problema na sua solicita', re.I)
+RE_SESSAO_POPUP = re.compile(r'sess[aã]o expirada|n[aã]o autorizado|logar novamente', re.I)
+RE_SEM_VIAB = re.compile(r'sem viabilidade|n[aã]o tem viabilidade|n[aã]o (foi )?localizado', re.I)
+
+
+def popup_etapa2(pp):
+    """O que o popup da Etapa 2 (endereço e viabilidade) quer dizer:
+    'pedido_endereco' · 'sessao' · 'erro_portal' · 'sem_viabilidade' · 'nao_classificado'."""
+    t = f"{(pp or {}).get('titulo') or ''} {(pp or {}).get('texto') or ''}"
+    if RE_PEDIDO_END.search(t):       # 0383: pedido de lá no endereço não é falta de rede
+        return 'pedido_endereco'
+    if RE_SESSAO_POPUP.search(t):
+        return 'sessao'
+    if RE_ERRO_PORTAL.search(t):
+        return 'erro_portal'
+    if RE_SEM_VIAB.search(t) or RE_CADASTRO_END.search(t):
+        return 'sem_viabilidade'
+    return 'nao_classificado'
+
+
 RE_PENDENTE = re.compile(r'pendente|24\s*h|aguard', re.I)
 RE_RECEITA = re.compile(r'ops,?\s*ocorreu um erro', re.I)
 # Etapa 4 (11/11 18h50): "Não é possível utilizar o telefone de contato informado pois excede a quantidade de repetições
@@ -826,11 +854,7 @@ class Consulta:
         ref = self.resolver_endereco(e)
         pp = self.popup()
         if pp and not ref:
-            self.out['popup'] = pp
-            if RE_PEDIDO_END.search(f"{pp.get('titulo') or ''} {pp.get('texto') or ''}"):   # 0383: pedido de lá no endereço
-                raise Parar('pedido_endereco')
-            marca_cadastro(self.out, pp)
-            raise Parar('sem_viabilidade')
+            self.parar_popup_etapa2(pp, 'na busca do endereço')
         if not ref:
             raise Parar('nao_classificado', texto_tela=self.texto_tela(), motivo='endereço não resolveu na Etapa 2')
         ref = self.conferir_rua(e, ref)
@@ -861,12 +885,25 @@ class Consulta:
                 raise Parar('erro', motivo='botão Continuar sumiu do modal de viabilidade')
             self.clicar(b)               # NUNCA "Salvar interesse" (lista negra)
             return
-        self.out['popup'] = pp
         self.out['endereco']['viabilidade'] = resumo_viabilidade(pp)
-        if RE_PEDIDO_END.search(txt):      # 0383: "já existe um pedido … em andamento para o endereço" não é falta de rede
-            raise Parar('pedido_endereco')
-        marca_cadastro(self.out, pp)
-        raise Parar('sem_viabilidade')
+        self.parar_popup_etapa2(pp, 'na consulta de viabilidade')
+
+    def parar_popup_etapa2(self, pp, onde):
+        """Fim da Etapa 2 por um popup que não é o "disponível". Só o popup que DIZ sem viabilidade vira 'sem_viabilidade'
+        (11/12, L-1320): erro do portal, sessão caída e texto desconhecido nunca viram "a rede não chega"."""
+        self.out['popup'] = pp
+        cls = popup_etapa2(pp)
+        if cls == 'sessao':
+            raise SessaoCaida(f'portal disse sessão expirada {onde}')
+        if cls == 'erro_portal':
+            self.out['erro_portal'] = True       # o serviço tenta UMA vez de novo, em página nova (nunca um botão do popup)
+            raise Parar('erro', motivo=f'o portal respondeu "ocorreu um erro" {onde} — não é sem viabilidade; consulte de novo')
+        if cls == 'nao_classificado':
+            raise Parar('nao_classificado', texto_tela=self.texto_tela(),
+                        motivo=f'aviso do portal não reconhecido {onde}: {sem_pii(pp.get("titulo") or "")[:80]}')
+        if cls == 'sem_viabilidade':
+            marca_cadastro(self.out, pp)
+        raise Parar(cls)
 
     def conferir_rua(self, e, ref):
         """14/11 (Helton): depois do Buscar o portal pode preencher SOZINHO outra rua do mesmo CEP. Antes de Avançar, compara a rua

@@ -230,6 +230,12 @@ class Operador:
             c = cr.Consulta(self.ctx, params, cfg, progresso=progresso, log=pl.log)
             try:
                 out = c.rodar()
+                # 11/12 (L-1320): o portal respondeu "OPS, ocorreu um erro" na Etapa 2 (antes de qualquer CPF). Não é sem
+                # viabilidade: tenta UMA vez de novo, em página nova; repetiu → o job sai como 'erro' (o portal não decidiu).
+                if tentativa == 1 and out.get('erro_portal'):
+                    pl.log('crédito: o portal deu "ocorreu um erro" na Etapa 2 — nova tentativa em página nova')
+                    time.sleep(4)
+                    continue
                 self.estado['ultimo_uso'] = agora()
                 return out, getattr(c, 'amostras_corpos', []), (getattr(c, 'print_jpeg', None), getattr(c, 'print_viab', None))
             except cr.SessaoCaida:

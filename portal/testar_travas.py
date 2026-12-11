@@ -126,6 +126,48 @@ ok(not cr.RE_PEDIDO_END.search('Pedido encontrado Não é possível abrir um nov
 ok(not cr.RE_PEDIDO_END.search('Indisponível Endereço sem viabilidade técnica no momento'), 'sem viabilidade de verdade continua sem viabilidade')
 ok('pedido_endereco' in cr.RESULTADOS, 'pedido_endereco é resultado conhecido')
 ok(cr.classificar_popup('OPS, OCORREU UM ERRO!', '', 3) == 'receita_retry', 'erro da Receita na Etapa 3 → nova tentativa')
+# 11/12 (L-1320): na Etapa 2 o "não" é positivo — só o popup que DIZ sem viabilidade vira sem_viabilidade. Textos reais do banco.
+P2 = lambda titulo, texto: cr.popup_etapa2({'titulo': titulo, 'texto': texto})   # noqa: E731
+ok(P2('OPS, OCORREU UM ERRO!', 'OPS, OCORREU UM ERRO!\n\nTivemos um problema na sua solicitação, clique no botão abaixo para tentarmos novamente.\n\nTentar novamente')
+   == 'erro_portal', 'Etapa 2: "OPS, ocorreu um erro" é erro do portal, não sem viabilidade (L-1320)')
+ok(P2('Não Autorizado', 'Não Autorizado Sessão expirada. Por gentileza, logar novamente no Portal. OK') == 'sessao',
+   'Etapa 2: "Sessão expirada" é sessão caída, não sem viabilidade')
+ok(P2('Indisponível', 'Indisponível Sem viabilidade técnica O endereço consultado não tem viabilidade. Voltar Salvar interesse')
+   == 'sem_viabilidade', 'Etapa 2: "Sem viabilidade técnica" continua sem viabilidade')
+ok(P2('CEP/Endereço não localizado', 'CEP/Endereço não localizado O CEP/Endereço informado não foi localizado na base. Verifique se ele está correto')
+   == 'sem_viabilidade', 'Etapa 2: "CEP/Endereço não localizado" continua como era')
+ok(P2('Viabilidade parcial', 'Viabilidade parcial Endereço com tratamento especial Será necessário efetuar o cadastro do endereço. Continuar')
+   == 'sem_viabilidade', 'Etapa 2: "Viabilidade parcial" continua sem_viabilidade (com cadastro_endereco)')
+ok(P2('Indisponível', 'Pedido encontrado Não é possível abrir um pedido para o endereço consultado pois identificamos que já existe um pedido (Nova Fibra) em andamento para o endereço informado.')
+   == 'pedido_endereco', 'Etapa 2: pedido no endereço continua pedido_endereco')
+ok(P2('Atenção', 'Serviço indisponível no momento') == 'nao_classificado', 'Etapa 2: aviso desconhecido → nao_classificado (o time confere)')
+ok(P2(None, None) == 'nao_classificado', 'Etapa 2: popup vazio → nao_classificado')
+
+
+def _fim_etapa2(titulo, texto):
+    """Roda o fim da Etapa 2 com um popup, sem navegador: devolve (resultado ou exceção, out)."""
+    c = cr.Consulta.__new__(cr.Consulta)
+    c.out, c.etapa, c.page = {}, 2, None
+    try:
+        c.parar_popup_etapa2({'titulo': titulo, 'texto': texto, 'botoes': []}, 'na busca do endereço')
+    except cr.Parar as p:
+        return p.resultado, c.out, p.extra
+    except cr.SessaoCaida:
+        return 'SessaoCaida', c.out, {}
+    return None, c.out, {}
+
+
+r, o, x = _fim_etapa2('OPS, OCORREU UM ERRO!', 'Tivemos um problema na sua solicitação')
+ok(r == 'erro' and o.get('erro_portal') is True and 'sem viabilidade' in (x.get('motivo') or ''),
+   'Etapa 2: erro do portal sai como "erro", marcado para a nova tentativa')
+r, o, x = _fim_etapa2('Não Autorizado', 'Sessão expirada. Por gentileza, logar novamente no Portal.')
+ok(r == 'SessaoCaida', 'Etapa 2: sessão expirada levanta SessaoCaida (login e recomeço)')
+r, o, x = _fim_etapa2('Indisponível', 'Sem viabilidade técnica O endereço consultado não tem viabilidade.')
+ok(r == 'sem_viabilidade' and 'erro_portal' not in o and 'cadastro_endereco' not in o, 'Etapa 2: sem viabilidade de verdade segue igual')
+r, o, x = _fim_etapa2('Viabilidade parcial', 'Endereço com tratamento especial Será necessário efetuar o cadastro do endereço.')
+ok(r == 'sem_viabilidade' and o.get('cadastro_endereco') is True, 'Etapa 2: viabilidade parcial marca cadastro_endereco')
+r, o, x = _fim_etapa2('Atenção', 'Algo que o portal nunca disse antes')
+ok(r == 'nao_classificado' and 'não reconhecido' in (x.get('motivo') or ''), 'Etapa 2: aviso desconhecido sai como nao_classificado')
 ok(cr.classificar_popup('Crédito', 'Cliente não aprovado na análise', 5) == 'negado', 'não aprovado → negado')
 ok(cr.classificar_popup('Análise', 'Aguarde 24 h', 5) == 'pendente', 'aguarde 24 h → pendente')
 ok(cr.classificar_popup('Atenção!', 'Não é possível utilizar o telefone de contato informado pois excede a quantidade de repetições de mesmo número permitidas. Informe outro número para prosseguir.', 4)
