@@ -5,7 +5,8 @@
      do serviço, botão para atualizar buscando no portal" e "A lista deve ficar em ordem cronológica, independente do status."
      O que a tela é: AS MESMAS vendas da tela Vendas (só com OS gerada), NA MESMA ordem (OS mais recente primeiro), com as colunas
      da instalação: data e turno · status da execução com o texto exato da Nio · reagendamento (quantas vezes e o motivo) ·
-     se o cliente confirmou · quando foi lido na Nio, com o botão Atualizar na linha. No topo, "Atualizar todas na Nio".
+     se o cliente confirmou · quando mudou na Nio, com o botão Atualizar na linha. No topo, "Atualizar todas na Nio" e, desde
+     11/12 (0523), a hora em que a rotina conferiu as OS (por faixas: hoje 15 min · amanhã/sem data/pendência 30 min · todas 1 h).
      Reagendamento: sai das leituras da OS (os_leituras) — cada troca de data; o motivo é a pendência que a Nio mostrou na troca.
      Sem pendência, a tela diz "a Nio não informou o motivo" (nunca inventa).
      Saíram daqui: os blocos Hoje/Amanhã/Sem data/Pendências/Biometria/Recém-instaladas em cartões e as 5 caixas do topo
@@ -56,6 +57,9 @@
   .lista-densa .tab tr.op-mudou td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   .nio-txt.op-erro { color: var(--bad-fg); font-weight: 600; }
   .op-mudou-chip { display: block; margin-top: 4px; padding: 4px 8px; border-radius: 8px; background: var(--ok-bg); color: var(--ok-fg); font-size: 11.5px; line-height: 1.4; max-width: 300px; white-space: normal; }
+  /* 11/12 (0523): quando a rotina conferiu as OS na Nio */
+  .op-rotina { margin-top: 4px; font-size: 12.5px; }
+  .op-rotina.warn { color: var(--warn-fg); font-weight: 600; }
   .op-barra { display: inline-block; height: 8px; border-radius: 4px; background: var(--accent); vertical-align: middle; margin-right: 6px; min-width: 2px; }
 </style>
 </head>
@@ -67,6 +71,7 @@
       <div>
         <h1>Instalações</h1>
         <div class="sub">As mesmas vendas da tela <a href="vendas.html">Vendas</a>, na mesma ordem, com o que a Nio diz da instalação de cada uma.</div>
+        <div class="sub op-rotina" id="rotina" role="status" hidden></div>
       </div>
       <div class="cab-acoes" id="cab-acoes"></div>
     </header>
@@ -92,7 +97,7 @@
             <th>Status da execução</th>
             <th title="Quantas vezes a Nio trocou a data da instalação e o motivo que ela mostrou.">Reagendamento</th>
             <th title="Resposta do cliente ao lembrete da véspera.">Cliente confirmou</th>
-            <th title="Quando o Operador de OS leu esta OS no portal da Nio pela última vez.">Lido na Nio</th>
+            <th title="Quando a Nio mudou esta OS pela última vez (data, status, turno ou pendência). O Operador de OS confere sozinho de 15 em 15 min as de hoje e de hora em hora todas; conferência sem mudança não troca esta data — a hora da última conferência está no alto da tela.">Mudou na Nio</th>
           </tr></thead>
           <tbody id="tbody"><tr><td colspan="6" class="vazio">Carregando…</td></tr></tbody>
         </table>
@@ -125,7 +130,7 @@
   // 22/11 (Ricardo): o que a consulta ao Portal fez em cada linha, enquanto a tela está aberta. Só exibição, nada é gravado aqui.
   //   aviso[id] = { tipo: 'lendo' | 'fila' | 'igual' | 'mudou' | 'erro', txt, em }
   //   foto[id]  = como a OS estava antes da consulta (para dizer O QUE mudou)
-  let aviso = {}, foto = {}, varrDesde = null;
+  let aviso = {}, foto = {}, varrDesde = null, ultMudou = null;
 
   const hoje = () => NG.diaSP();
   const amanha = () => NG.somaDias(NG.diaSP(), 1);
@@ -218,7 +223,7 @@
         : a.tipo === 'igual' ? `<span class="op-aviso igual" role="status">✓ Conferida às ${esc(a.em)}: nada mudou</span>`
           : a.tipo === 'mudou' ? `<span class="op-aviso mudou" role="status">● Mudou às ${esc(a.em)}: veja o status</span>`
             : `<span class="op-aviso erro" role="status">⚠ ${esc(a.txt)}</span>`;
-    return `<span title="${quando ? esc(`Lido por ${o.origem_ultima === 'osab' ? 'OSAB' : 'Operador de OS'}; última mudança ${NG.fmtDataHora(o.mudou_em)}`) : ''}">${txt}</span>${bt}${av}`;
+    return `<span title="${quando ? esc(`Última mudança vista por ${o.origem_ultima === 'osab' ? 'OSAB' : 'Operador de OS'} em ${NG.fmtDataHora(o.mudou_em)}. Conferência sem mudança não troca esta data.`) : ''}">${txt}</span>${bt}${av}`;
   }
 
   function renderFaixa(b) {
@@ -249,16 +254,40 @@
     const u = varr.ultima;
     const ult = u ? `última ${hm(u.terminada_em)}: ${u.estado === 'falhou' ? 'não terminou' : `${NG.fmtNum(u.lidas || 0)} de ${NG.fmtNum(u.na_fila || 0)} lidas · ${NG.fmtNum(u.mudaram || 0)} com mudança${u.erros ? ` · ${u.erros} com erro` : ''}`}` : '';
     let rot = `⟳ Atualizar todas na Nio${varr.abertas ? ` (${NG.fmtNum(varr.abertas)})` : ''}`, nota = ult; const off = !varr.pode;
-    if (varr.motivo === 'em_andamento') { const a = varr.andamento || {}; rot = 'lendo as OS na Nio…'; nota = `pedida por ${a.por || 'alguém'} às ${hm(a.pedida_em)} · ~12 s por OS`; }
+    if (varr.motivo === 'em_andamento') { const a = varr.andamento || {}; rot = 'lendo as OS na Nio…'; nota = `pedida por ${a.por || 'alguém'} às ${hm(a.pedida_em)} · ~15 s por OS; se o robô estiver numa consulta de crédito, ela espera`; }
     else if (varr.motivo === 'intervalo') nota = `${ult ? ult + ' · ' : ''}libera às ${hm(varr.libera_em)}`;
     else if (varr.motivo === 'sem_os') nota = 'nenhuma OS aberta para ler';
-    el.innerHTML = `${nota ? `<small>${esc(nota)}</small>` : ''}<button type="button" class="btn btn-sm ${off ? 'btn-ghost' : 'btn-acc'}" id="varrer" ${off ? 'disabled' : ''} title="${esc(A.ops_varrer)}">${esc(rot)}</button>`;
+    el.innerHTML = `${nota ? `<small>${esc(nota)}</small>` : ''}<button type="button" class="btn btn-sm ${off ? 'btn-ghost' : 'btn-acc'}" id="varrer" ${off ? 'disabled' : ''} title="${esc(T_VARRER)}">${esc(rot)}</button>`;
+  }
+  // 11/12 (0523, Ricardo: "sem que eu precise ficar atualizando a todo momento"): a rotina lê sozinha, por faixas, e a tela diz
+  // QUANDO conferiu. O carimbo é um por volta (os_rotina), não por OS; a tela só mostra.
+  const T_VARRER = 'Lê agora, no portal da Nio, todas as OS em andamento (uns 15 segundos por OS, uma de cada vez; se o robô estiver numa consulta de crédito ou viabilidade, a leitura espera a vez). Em geral não precisa: o Operador de OS já confere sozinho, e a hora da última conferência está no alto da tela. Só roda uma leitura por vez; depois de uma leitura feita há um intervalo mínimo, igual para toda a equipe.';
+  const T_ROTINA = 'O Operador de OS confere sozinho no portal da Nio, das 7h às 21h: as instalações de hoje a cada 15 min; as de amanhã, as sem data e as com pendência a cada 30 min; todas as abertas de hora em hora; as instaladas, 1 vez ao dia (7h). Esta tela se atualiza sozinha a cada minuto. A coluna "Mudou na Nio" só anda quando a Nio muda algo na OS.';
+  const quandoCurto = (x) => (NG.diaSP(x) === hoje() ? hm(x) : `${NG.fmtData(x).slice(0, 5)} ${hm(x)}`);
+  function renderRotina() {
+    const el = document.getElementById('rotina');
+    const r = varr && varr.rotina;
+    if (!BO || !r || !varr.abertas) { el.hidden = true; return; }
+    const partes = [];
+    if (r.abertas && r.hoje === r.abertas && r.proximas === r.abertas) partes.push(`todas as OS abertas às ${quandoCurto(r.abertas)}`);
+    else {
+      if (r.hoje) partes.push(`as de hoje às ${quandoCurto(r.hoje)}`);
+      if (r.proximas && r.proximas !== r.hoje) partes.push(`amanhã, sem data e pendências às ${quandoCurto(r.proximas)}`);
+      if (r.abertas) partes.push(`todas as abertas às ${quandoCurto(r.abertas)}`);
+    }
+    const i = r.incompleta;
+    const inc = i ? ` · última volta (${hm(i.volta_em)}): ${NG.fmtNum(i.lidas || 0)} de ${NG.fmtNum(i.na_fila || 0)} lidas${i.ocupado ? ', robô ocupado' : ''}${i.erros ? `, ${i.erros} com erro` : ''}` : '';
+    el.hidden = false;
+    el.className = `sub op-rotina${r.atrasada ? ' warn' : ''}`;
+    el.title = T_ROTINA;
+    el.textContent = `${r.atrasada ? '⚠ Leitura automática atrasada. ' : ''}${partes.length ? `Conferido na Nio: ${partes.join(' · ')}` : 'A leitura automática ainda não conferiu as OS'}${inc}${r.atrasada ? '. Clique em Atualizar todas na Nio; se não ler, avise o Ricardo.' : ''}`;
   }
 
   function render() {
     const b = base();
     renderFaixa(b);
     renderVarrer();
+    renderRotina();
     const conta = (a) => b.filter((v) => naAba(v, a)).length;
     const pils = V.STATUS.filter((s) => s.id !== 'campo' || conta('campo') > 0 || aba === 'campo');
     NG.abasPilulas(document.getElementById('abas'), [{ id: 'todas', nome: 'Todas', n: b.length }, { id: 'hoje', nome: 'Hoje', n: conta('hoje') }, { id: 'amanha', nome: 'Amanhã', n: conta('amanha') },
@@ -324,6 +353,7 @@
     varr = rs && !rs.error ? rs.data : null;
     radar = rb && !rb.error ? rb.data : null;
     pend = Object.fromEntries(((rp && !rp.error && rp.data) || []).map((x) => [x.codigo, x]));
+    ultMudou = Object.values(d.os).reduce((m, o) => (o.mudou_em && (!m || new Date(o.mudou_em) > new Date(m)) ? o.mudou_em : m), null);
     vigiarVarredura();
     conferirVarredura();
     renderOsab();
@@ -362,7 +392,8 @@
     render();
   }
   // "Atualizar todas": enquanto o Operador lê, cada OS aberta mostra "Na fila"; lida, a linha troca para "nada mudou" ou "mudou".
-  // Sabe-se que uma OS foi lida quando o "Lido na Nio" dela passa do horário em que a leitura foi pedida.
+  // A OS que mudou aparece na hora (o "Mudou na Nio" dela passa do horário do pedido). A que não mudou só se sabe no fim:
+  // 11/12 (0523): se o Portal respondeu por todas, ela fica "Conferida: nada mudou" (antes o aviso sumia sem dizer nada).
   function conferirVarredura() {
     const rodando = !!(varr && varr.motivo === 'em_andamento');
     if (rodando && !varrDesde) {
@@ -377,7 +408,12 @@
       if (agora.ref && new Date(agora.ref) > new Date(varrDesde)) {
         const dif = diferenca(foto[v.id] || agora, agora);
         aviso[v.id] = dif ? { tipo: 'mudou', txt: dif, em: hm(agora.ref) } : { tipo: 'igual', em: hm(agora.ref) };
-      } else if (!rodando) delete aviso[v.id];   // a leitura acabou e esta OS não foi lida: o aviso sai (o total fica no topo)
+      } else if (!rodando) {
+        const u = (varr && varr.ultima) || {};
+        const todas = u.estado === 'terminada' && Number(u.na_fila) > 0 && Number(u.lidas) >= Number(u.na_fila) && new Date(u.terminada_em) >= new Date(varrDesde);
+        if (todas) aviso[v.id] = { tipo: 'igual', em: hm(u.terminada_em) };
+        else delete aviso[v.id];   // não deu para ler todas: não se sabe qual ficou de fora, o aviso sai (o total fica no topo)
+      }
     });
     if (!rodando) varrDesde = null;
   }
@@ -391,9 +427,13 @@
         if (error || !data) return;
         const acabou = data.motivo !== 'em_andamento';
         varr = data;
-        // 22/11: a lista é relida a cada volta (só enquanto a leitura roda) para a linha de cada OS mostrar que já foi conferida
-        NG.limparCache(); await carregar();
-        if (acabou) { clearInterval(vigia); vigia = null; const u = data.ultima || {}; NG.toast(u.estado === 'falhou' ? 'A leitura não terminou. Veja o pulso do Operador de OS.' : `Pronto: ${u.lidas || 0} de ${u.na_fila || 0} OS lidas na Nio, ${u.mudaram || 0} com mudança.`, u.estado === 'falhou' ? 'bad' : 'ok'); }
+        // 11/12 (0523, Ricardo: "dá um gargalo quando eu clico"): antes a tela refazia as 8 consultas da carga a cada 10 s.
+        // Agora pergunta só a hora da última mudança das OS (1 linha); a lista inteira é relida se alguma OS mudou, e no fim.
+        const { data: m } = await NG.sb.from('v_os_andamento').select('mudou_em').not('venda_id', 'is', null).order('mudou_em', { ascending: false }).limit(1);
+        const novo = m && m[0] ? m[0].mudou_em : null;
+        if (acabou || (novo && (!ultMudou || new Date(novo) > new Date(ultMudou)))) { NG.limparCache(); await carregar(); }
+        else { renderVarrer(); renderRotina(); }
+        if (acabou) { clearInterval(vigia); vigia = null; const u = data.ultima || {}; const faltou = Number(u.lidas || 0) < Number(u.na_fila || 0); NG.toast(u.estado === 'falhou' ? 'A leitura não terminou. Veja o pulso do Operador de OS.' : `${faltou ? 'Leitura incompleta' : 'Pronto'}: ${u.lidas || 0} de ${u.na_fila || 0} OS lidas na Nio, ${u.mudaram || 0} com mudança.${faltou ? ' O robô estava ocupado; pode pedir de novo.' : ''}`, u.estado === 'falhou' || faltou ? 'bad' : 'ok'); }
       }, 10000);
     } else if (!rodando && vigia) { clearInterval(vigia); vigia = null; }
   }
@@ -402,7 +442,7 @@
     const { data, error } = await NG.sb.rpc('os_varredura_pedir');
     if (error) { NG.toast(NG.msgErro(error), 'bad'); botao.disabled = false; return; }
     varr = data;
-    if (data.ok) NG.toast(`Pedido feito: o Operador de OS começa em até 1 minuto (${data.abertas || 0} OS, ~12 s cada).`, 'ok');
+    if (data.ok) NG.toast(`Pedido feito: o Operador de OS começa em até 1 minuto (${data.abertas || 0} OS, ~15 s cada).`, 'ok');
     else NG.toast(data.motivo === 'em_andamento' ? 'Já há uma leitura de todas as OS em andamento.' : data.motivo === 'intervalo' ? `Leitura feita há pouco. Libera às ${hm(data.libera_em)}.` : 'Nenhuma OS aberta para ler.', 'bad');
     vigiarVarredura();
     conferirVarredura();
@@ -424,7 +464,7 @@
   btLimpar.addEventListener('click', () => { fBusca.value = ''; fReag.value = ''; fConf.value = ''; aba = 'todas'; render(); });
 
   document.getElementById('csv').addEventListener('click', () => {
-    V.baixarCsv('niogen_instalacoes', ['Cliente', 'Bairro', 'Cidade', 'Nº da OS', 'OS gerada em', 'Status', 'Status na Nio', 'Instalação', 'Turno', 'Instalada em', 'Reagendamentos', 'Motivos', 'Cliente confirmou', 'Lido na Nio'],
+    V.baixarCsv('niogen_instalacoes', ['Cliente', 'Bairro', 'Cidade', 'Nº da OS', 'OS gerada em', 'Status', 'Status na Nio', 'Instalação', 'Turno', 'Instalada em', 'Reagendamentos', 'Motivos', 'Cliente confirmou', 'Mudou na Nio'],
       filtradas().map((v) => { const s = st(v), o = os(v) || {}, r = reag[v.id] || [], dd = dia(v);
         return [v.cliente_nome, v.bairro, v.cidade, v.nio_os, NG.fmtDataHora(V.dataOS(v)), V.STATUS_POR[s].nome, V.textoNio(o), dd ? NG.fmtDiaISO(dd) : '', V.turno(v, o), v.instalado_em ? NG.fmtData(v.instalado_em) : '',
           r.length, r.map((x) => `${dm(x.de)} → ${dm(x.para)}: ${x.motivo || 'a Nio não informou o motivo'}`).join(' | '),
@@ -436,6 +476,35 @@
   await carregar();
   NGFicha.iniciar();
   NG.aoVoltarAba(() => carregar());   // trocar de aba só recarrega depois de 1 min
+  // 11/12 (0523, Ricardo: "sem que eu precise ficar atualizando a todo momento"): a tela aberta se atualiza sozinha. A cada
+  // 1 min (aba visível, nenhuma leitura em curso) faz duas perguntas pequenas: a hora da última mudança das OS (1 linha) e o
+  // carimbo da rotina. A lista inteira só é relida quando alguma OS mudou, e a linha que mudou diz o quê.
+  setInterval(async () => {
+    if (document.hidden || vigia || Object.keys(lendo).length) return;
+    const [rm, rs] = await Promise.all([
+      NG.sb.from('v_os_andamento').select('mudou_em').not('venda_id', 'is', null).order('mudou_em', { ascending: false }).limit(1),
+      BO ? NG.sb.rpc('os_varredura_estado') : null,
+    ]);
+    const novo = rm && !rm.error && rm.data && rm.data[0] ? rm.data[0].mudou_em : null;
+    if (novo && (!ultMudou || new Date(novo) > new Date(ultMudou))) {
+      const fotos = Object.fromEntries(d.vendas.map((v) => [v.id, fotoDe(v)]));
+      NG.limparCache();
+      await carregar();
+      d.vendas.forEach((v) => {
+        if (!fotos[v.id] || aviso[v.id]) return;
+        const agora = fotoDe(v), dif = diferenca(fotos[v.id], agora);
+        if (dif) aviso[v.id] = { tipo: 'mudou', txt: dif, em: hm(agora.ref) };
+      });
+      render();
+      return;
+    }
+    if (!rs || rs.error || !rs.data) return;
+    const antes = varr && varr.motivo;
+    varr = rs.data;
+    vigiarVarredura();
+    conferirVarredura();
+    if (varr.motivo !== antes) render(); else { renderVarrer(); renderRotina(); }
+  }, 60000);
 })();
 </script>
 </body>

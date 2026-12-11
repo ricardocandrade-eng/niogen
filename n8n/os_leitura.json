@@ -131,7 +131,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Varredura pedida pela tela (vem do \"2v\"): { id } → todas as abertas. Rota de teste: { \"tipo\": \"hoje\" | \"abertas\" |\n// \"instaladas\" }. Agendado: decide pela hora de Brasília.\nconst varredura = $json.id ? Number($json.id) : null;\nconst b = ($json.body && typeof $json.body === 'object') ? $json.body : {};\nlet tipo = varredura ? 'abertas' : (['hoje', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);\nif (!tipo) {\n  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());\n  const h = Number(p.find((x) => x.type === 'hour').value), m = Number(p.find((x) => x.type === 'minute').value);\n  tipo = (h === 7 && m < 15) ? 'instaladas' : ([8, 13, 18].includes(h) && m < 15) ? 'abertas' : 'hoje';\n}\nreturn [{ json: { tipo, varredura, limite: varredura ? 40 : 12 } }];"
+        "jsCode": "// Varredura pedida pela tela (vem do \"2v\"): { id } → todas as abertas. Rota de teste: { \"tipo\": \"hoje\" | \"proximas\" |\n// \"abertas\" | \"instaladas\" }. Agendado: decide pela hora de Brasília (0523: por faixas).\nconst varredura = $json.id ? Number($json.id) : null;\nconst b = ($json.body && typeof $json.body === 'object') ? $json.body : {};\nlet tipo = varredura ? 'abertas' : (['hoje', 'proximas', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);\nif (!tipo) {\n  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());\n  const h = Number(p.find((x) => x.type === 'hour').value), m = Number(p.find((x) => x.type === 'minute').value);\n  const q = Math.floor(m / 15);   // 0 = :00 · 1 = :15 · 2 = :30 · 3 = :45\n  tipo = (h === 7 && q === 0) ? 'instaladas' : (q === 0 || (h === 7 && q === 2)) ? 'abertas' : q === 2 ? 'proximas' : 'hoje';\n}\nreturn [{ json: { tipo, varredura, limite: varredura ? 40 : 40, inicio: Date.now() } }];"
       },
       "name": "2 · Qual volta",
       "type": "n8n-nodes-base.code",
@@ -252,7 +252,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ cpf: $json.cpf, os: $json.pedido, criada_em: $json.criada_em, origem: 'rotina' }) }}"
+        "jsonBody": "={{ JSON.stringify({ cpf: ($json.cpf ? $json : $('5 · Uma por vez').first().json).cpf, os: ($json.cpf ? $json : $('5 · Uma por vez').first().json).pedido, criada_em: ($json.cpf ? $json : $('5 · Uma por vez').first().json).criada_em, origem: 'rotina' }) }}"
       },
       "name": "6 · Pedir leitura",
       "type": "n8n-nodes-base.httpRequest",
@@ -271,7 +271,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Cabeça do laço de espera: chega do \"6 · Pedir leitura\" (1ª vez) ou do \"9 · Status\" (voltas). Decide: fim ou esperar mais.\nconst r = $input.first().json || {};\nconst alvo = $('5 · Uma por vez').first().json;\nconst sc = r.statusCode || 0;\nconst b = (r.body && typeof r.body === 'object') ? r.body : (r.statusCode ? {} : r);\nconst job = b.job_id || null;\nlet volta = 0;\ntry { const e = $('8b · Espera 6 s').last().json; if (e && job && e.job_id === job) volta = (e.volta || 0) + 1; } catch (e) { volta = 0; }\nlet fim = false, resultado = null, motivo = null;\nif (sc && sc !== 200 && sc !== 202) {\n  fim = true; resultado = sc === 429 ? 'ocupado' : 'erro'; motivo = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 120);\n} else if (b.estado === 'pronto' || b.estado === 'erro') {\n  fim = true; resultado = b.resultado || 'erro'; motivo = b.motivo ? String(b.motivo).slice(0, 200) : null;\n} else if (volta >= 12) {\n  fim = true; resultado = 'erro'; motivo = 'o portal demorou mais que o n8n espera';\n}\nif (b.trava) throw new Error('TRAVA do operador de OS acionada — a rotina parou: ' + String(b.motivo || '').slice(0, 200));\nreturn [{ json: { fim, lida: resultado === 'lida' && !!b.leitura, resultado, motivo, pedido: alvo.pedido, job_id: job,\n                  leitura: b.leitura || null, consultado_em: b.consultado_em || null, volta } }];"
+        "jsCode": "// Cabeça do laço de espera: chega do \"6 · Pedir leitura\" (1ª vez) ou do \"9 · Status\" (voltas). Decide: fim ou esperar mais.\nconst r = $input.first().json || {};\nconst alvo = $('5 · Uma por vez').first().json;\nconst sc = r.statusCode || 0;\nconst b = (r.body && typeof r.body === 'object') ? r.body : (r.statusCode ? {} : r);\nconst job = b.job_id || null;\nlet volta = 0;\ntry { const e = $('8b · Espera 6 s').last().json; if (e && job && e.job_id === job) volta = (e.volta || 0) + 1; } catch (e) { volta = 0; }\nlet fim = false, resultado = null, motivo = null, esperar = false, tentativa = 0;\nif (sc === 429) {\n  // 0523: robô ocupado (crédito ou viabilidade na frente) → espera e pede de novo; limite por hora → não insiste.\n  motivo = 'HTTP 429 ' + String(b.erro || '').slice(0, 120);\n  const ocupado = /ocupado/i.test(String(b.erro || ''));\n  try { const e = $('8c · Espera o robô').last().json; if (e && e.pedido === alvo.pedido) tentativa = e.tentativa || 0; } catch (e) { tentativa = 0; }\n  const noPrazo = Date.now() - ($('2 · Qual volta').first().json.inicio || 0) < 9 * 60000;\n  if (ocupado && tentativa < 8 && noPrazo) { esperar = true; tentativa += 1; }\n  else { fim = true; resultado = ocupado ? 'ocupado' : 'limite'; }\n} else if (sc && sc !== 200 && sc !== 202) {\n  fim = true; resultado = 'erro'; motivo = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 120);\n} else if (b.estado === 'pronto' || b.estado === 'erro') {\n  fim = true; resultado = b.resultado || 'erro'; motivo = b.motivo ? String(b.motivo).slice(0, 200) : null;\n} else if (volta >= 12) {\n  fim = true; resultado = 'erro'; motivo = 'o portal demorou mais que o n8n espera';\n}\nif (b.trava) throw new Error('TRAVA do operador de OS acionada — a rotina parou: ' + String(b.motivo || '').slice(0, 200));\nreturn [{ json: { fim, esperar, tentativa, lida: resultado === 'lida' && !!b.leitura, resultado, motivo, pedido: alvo.pedido, job_id: job,\n                  leitura: b.leitura || null, consultado_em: b.consultado_em || null, volta } }];"
       },
       "name": "7 · Estado",
       "type": "n8n-nodes-base.code",
@@ -371,6 +371,54 @@
           },
           "conditions": [
             {
+              "id": "b935f3f9-e40d-583d-adaf-a5599178fa1d",
+              "leftValue": "={{ $json.esperar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "8a · Robô ocupado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        400
+      ],
+      "id": "627d972b-60c0-5f3b-b6a7-a8a12ad24080"
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "name": "8c · Espera o robô",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        600
+      ],
+      "id": "d462e635-2711-50dd-afc0-4f3f72daf993",
+      "webhookId": "0f6092d4-956c-52cb-ac70-3a9c602c5853"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
               "id": "ae7165b4-ab96-5258-8c88-64e5ccc8d962",
               "leftValue": "={{ $json.lida }}",
               "rightValue": "",
@@ -427,7 +475,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Fim da volta: conta o que aconteceu (sem CPF). Nenhuma leitura boa e alguma falha de verdade → \"falha\": o \"13\" fecha a\n// varredura (se havia) e o \"14\" derruba a execução de propósito, para aparecer no pulso.\nconst fins = [];\nfor (let i = 0; i < 400; i++) {\n  let it = null;\n  try { it = $('7 · Estado').all(0, i); } catch (e) { break; }\n  if (!it || !it.length) break;\n  for (const x of it) if (x.json && x.json.fim) fins.push(x.json);\n}\nconst conta = (res) => fins.filter((f) => f.resultado === res).length;\nconst volta = $('2 · Qual volta').first().json;\nconst resumo = { ok: true, tipo: volta.tipo, varredura: volta.varredura || null, na_fila: $('4 · Limite').all().filter((i) => i.json && i.json.pedido).length, lidas: conta('lida'),\n                 nao_encontradas: conta('nao_encontrada'), ocupado: conta('ocupado'), erros: conta('erro'),\n                 motivos: [...new Set(fins.filter((f) => f.resultado === 'erro' && f.motivo).map((f) => f.motivo.slice(0, 120)))].slice(0, 3) };\nresumo.falha = resumo.na_fila > 0 && resumo.lidas === 0 && resumo.erros > 0;\nreturn [{ json: resumo }];"
+        "jsCode": "// Fim da volta: conta o que aconteceu (sem CPF). Nenhuma leitura boa e alguma falha de verdade → \"falha\": o \"13\" fecha a\n// varredura (se havia) e o \"14\" derruba a execução de propósito, para aparecer no pulso.\nconst fins = [];\nlet esperas = 0;\nfor (let i = 0; i < 1500; i++) {\n  let it = null;\n  try { it = $('7 · Estado').all(0, i); } catch (e) { break; }\n  if (!it || !it.length) break;\n  for (const x of it) { if (x.json && x.json.fim) fins.push(x.json); if (x.json && x.json.esperar) esperas += 1; }\n}\nconst conta = (res) => fins.filter((f) => f.resultado === res).length;\nconst volta = $('2 · Qual volta').first().json;\nconst naFila = $('4 · Limite').all().filter((i) => i.json && i.json.pedido).length;\nlet total = naFila;\ntry { total = $('3 · Supabase fila').all().filter((i) => i.json && i.json.pedido && i.json.cpf).length; } catch (e) { total = naFila; }\n// 0523: ocupado = o robô seguiu ocupado depois das esperas · limite = teto de leituras por hora do robô · fora = OS além do teto\n// da volta · esperas = quantas vezes a volta esperou o robô. O \"13\" usa isto para dizer se a faixa foi conferida por inteiro.\nconst resumo = { ok: true, tipo: volta.tipo, varredura: volta.varredura || null, na_fila: naFila, lidas: conta('lida'),\n                 nao_encontradas: conta('nao_encontrada'), ocupado: conta('ocupado'), limite: conta('limite'), erros: conta('erro'),\n                 fora: Math.max(total - naFila, 0), esperas, seg: Math.round((Date.now() - (volta.inicio || Date.now())) / 1000),\n                 motivos: [...new Set(fins.filter((f) => f.resultado === 'erro' && f.motivo).map((f) => f.motivo.slice(0, 120)))].slice(0, 3) };\nresumo.falha = resumo.na_fila > 0 && resumo.lidas === 0 && resumo.erros > 0;\nreturn [{ json: resumo }];"
       },
       "name": "12 · Resumo",
       "type": "n8n-nodes-base.code",
@@ -642,7 +690,36 @@
         ],
         [
           {
+            "node": "8a · Robô ocupado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8a · Robô ocupado?": {
+      "main": [
+        [
+          {
+            "node": "8c · Espera o robô",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "8b · Espera 6 s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8c · Espera o robô": {
+      "main": [
+        [
+          {
+            "node": "6 · Pedir leitura",
             "type": "main",
             "index": 0
           }

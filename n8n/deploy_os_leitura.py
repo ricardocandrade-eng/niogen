@@ -4,10 +4,14 @@
 # (RPC os_fila), pede UMA POR VEZ a leitura ao operador do portal (POST /os pelo túnel, dentro da rede do n8n) e grava no
 # NIOGEN só a leitura que veio (RPC os_registrar_leitura — leitura igual à anterior não grava nada).
 #
-#   Qual volta lê o quê (hora de Brasília):
-#     07:00            → 'instaladas'  (instaladas há menos de 30 dias — pega cancelamento)        1× ao dia
-#     08:00 13:00 18:00 → 'abertas'     (toda OS em andamento)                                       3× ao dia
-#     as outras voltas → 'hoje'        (só OS com instalação marcada para hoje)                    a cada 15 min
+#   Qual volta lê o quê (hora de Brasília) — 11/12 (0523, Ricardo: "Sim, por faixas"; as faixas ficam uma dentro da outra):
+#     07:00              → 'instaladas'  (instaladas há menos de 30 dias — pega cancelamento)             1× ao dia
+#     07:30 e :00 (8–20h) → 'abertas'     (toda OS em andamento)                                           de hora em hora
+#     :30                → 'proximas'    (instala hoje ou amanhã, data vencida, sem data, com pendência)   a cada 30 min
+#     :15 e :45          → 'hoje'        (só OS com instalação marcada para hoje)                         a cada 15 min
+#   Antes de 11/12: 'abertas' só às 8h, 13h e 18h, e teto de 12 OS por volta (as instaladas passavam de 12 e sobrava OS sem ler).
+#   Toda volta termina no "13" (os_varredura_fechar), que anota em os_rotina quando a faixa foi conferida — UMA gravação por
+#   volta (regra 19). É de lá que a tela Instalações tira o "Conferido na Nio às…".
 # 19/11 (0323, Ricardo: "15 min no dia"): a Situação do agendamento (Atribuído → Em deslocamento → Em execução) muda em
 # menos de 30 min; a volta passou de 30 para 15 min (o 'hoje' só lê as OS do dia).
 #
@@ -19,7 +23,9 @@
 # e fecha com os_varredura_fechar(). A trava (uma por vez + intervalo) fica no banco, em os_varredura_pedir().
 #
 # O que o robô faz no portal está em portal/consulta_os.py (só "Filtros" e "Filtrar"; rede em lista branca; regra 5).
-# Crédito e viabilidade da Mari têm prioridade: operador ocupado responde 429 e a OS fica para a próxima volta.
+# Crédito e viabilidade da Mari têm prioridade: operador ocupado responde 429. Desde 11/12 (0523) a volta ESPERA 15 s e pede de
+# novo (até 8 vezes por OS e só nos primeiros 9 min da volta); antes a OS era pulada e a varredura pedida pela tela terminava com
+# 0 de 11 lidas (03/12). 429 do limite por hora não é repetido: a OS fica para a próxima volta e a volta sai como incompleta.
 # TRAVA acionada no operador → a execução FALHA de propósito (aparece no pulso e para a volta).
 # Não fala com cliente. Não guarda execução com sucesso (só erro), para não encher o n8n. Sem CPF em log: o CPF vai da
 # os_fila direto para o operador, dentro da execução.
@@ -33,7 +39,7 @@
 #   python n8n/deploy_os_leitura.py criar       # cria o workflow INATIVO
 #   python n8n/deploy_os_leitura.py estrutura   # PUT do workflow inteiro, backup antes
 #   python n8n/deploy_os_leitura.py ativar | desativar | exportar
-#   python n8n/deploy_os_leitura.py rodar [hoje|abertas|instaladas]   # roda agora pela rota de teste e mostra o resumo
+#   python n8n/deploy_os_leitura.py rodar [hoje|proximas|abertas|instaladas]   # roda agora pela rota de teste e mostra o resumo
 
 import datetime
 import json
@@ -54,21 +60,25 @@ CRED_PORTAL = 'Portal Nio (operador)'
 ROTA_TESTE = 'niogen-os-leitura-teste'
 OPERADOR = 'http://niogen-portal-tunel:8090'     # túnel SSH até a VPS BR, só dentro da rede do n8n
 VPS_BR = 'root@216.128.168.202'
-LIMITE = 12                                      # no máximo 12 OS por volta agendada
+LIMITE = 40                                      # no máximo 40 OS por volta agendada (era 12 até 11/12)
 LIMITE_VARREDURA = 40                            # varredura pedida pela tela: até 40 OS
+OCUPADO_ESPERA_S = 15                            # robô ocupado: espera e pede de novo
+OCUPADO_TENTATIVAS = 8                           # … até 8 vezes por OS
+OCUPADO_TETO_MIN = 9                             # … e só nos primeiros 9 min da volta (a próxima vem em 15)
 
 JS_VOLTA = r"""
-// Varredura pedida pela tela (vem do "2v"): { id } → todas as abertas. Rota de teste: { "tipo": "hoje" | "abertas" |
-// "instaladas" }. Agendado: decide pela hora de Brasília.
+// Varredura pedida pela tela (vem do "2v"): { id } → todas as abertas. Rota de teste: { "tipo": "hoje" | "proximas" |
+// "abertas" | "instaladas" }. Agendado: decide pela hora de Brasília (0523: por faixas).
 const varredura = $json.id ? Number($json.id) : null;
 const b = ($json.body && typeof $json.body === 'object') ? $json.body : {};
-let tipo = varredura ? 'abertas' : (['hoje', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);
+let tipo = varredura ? 'abertas' : (['hoje', 'proximas', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);
 if (!tipo) {
   const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
   const h = Number(p.find((x) => x.type === 'hour').value), m = Number(p.find((x) => x.type === 'minute').value);
-  tipo = (h === 7 && m < 15) ? 'instaladas' : ([8, 13, 18].includes(h) && m < 15) ? 'abertas' : 'hoje';
+  const q = Math.floor(m / 15);   // 0 = :00 · 1 = :15 · 2 = :30 · 3 = :45
+  tipo = (h === 7 && q === 0) ? 'instaladas' : (q === 0 || (h === 7 && q === 2)) ? 'abertas' : q === 2 ? 'proximas' : 'hoje';
 }
-return [{ json: { tipo, varredura, limite: varredura ? __LIMITE_VARREDURA__ : __LIMITE__ } }];
+return [{ json: { tipo, varredura, limite: varredura ? __LIMITE_VARREDURA__ : __LIMITE__, inicio: Date.now() } }];
 """
 
 JS_LIMITE = r"""
@@ -87,16 +97,24 @@ const b = (r.body && typeof r.body === 'object') ? r.body : (r.statusCode ? {} :
 const job = b.job_id || null;
 let volta = 0;
 try { const e = $('8b · Espera 6 s').last().json; if (e && job && e.job_id === job) volta = (e.volta || 0) + 1; } catch (e) { volta = 0; }
-let fim = false, resultado = null, motivo = null;
-if (sc && sc !== 200 && sc !== 202) {
-  fim = true; resultado = sc === 429 ? 'ocupado' : 'erro'; motivo = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 120);
+let fim = false, resultado = null, motivo = null, esperar = false, tentativa = 0;
+if (sc === 429) {
+  // 0523: robô ocupado (crédito ou viabilidade na frente) → espera e pede de novo; limite por hora → não insiste.
+  motivo = 'HTTP 429 ' + String(b.erro || '').slice(0, 120);
+  const ocupado = /ocupado/i.test(String(b.erro || ''));
+  try { const e = $('8c · Espera o robô').last().json; if (e && e.pedido === alvo.pedido) tentativa = e.tentativa || 0; } catch (e) { tentativa = 0; }
+  const noPrazo = Date.now() - ($('2 · Qual volta').first().json.inicio || 0) < __TETO_MIN__ * 60000;
+  if (ocupado && tentativa < __TENTATIVAS__ && noPrazo) { esperar = true; tentativa += 1; }
+  else { fim = true; resultado = ocupado ? 'ocupado' : 'limite'; }
+} else if (sc && sc !== 200 && sc !== 202) {
+  fim = true; resultado = 'erro'; motivo = 'HTTP ' + sc + ' ' + String(b.erro || '').slice(0, 120);
 } else if (b.estado === 'pronto' || b.estado === 'erro') {
   fim = true; resultado = b.resultado || 'erro'; motivo = b.motivo ? String(b.motivo).slice(0, 200) : null;
 } else if (volta >= 12) {
   fim = true; resultado = 'erro'; motivo = 'o portal demorou mais que o n8n espera';
 }
 if (b.trava) throw new Error('TRAVA do operador de OS acionada — a rotina parou: ' + String(b.motivo || '').slice(0, 200));
-return [{ json: { fim, lida: resultado === 'lida' && !!b.leitura, resultado, motivo, pedido: alvo.pedido, job_id: job,
+return [{ json: { fim, esperar, tentativa, lida: resultado === 'lida' && !!b.leitura, resultado, motivo, pedido: alvo.pedido, job_id: job,
                   leitura: b.leitura || null, consultado_em: b.consultado_em || null, volta } }];
 """
 
@@ -104,16 +122,23 @@ JS_RESUMO = r"""
 // Fim da volta: conta o que aconteceu (sem CPF). Nenhuma leitura boa e alguma falha de verdade → "falha": o "13" fecha a
 // varredura (se havia) e o "14" derruba a execução de propósito, para aparecer no pulso.
 const fins = [];
-for (let i = 0; i < 400; i++) {
+let esperas = 0;
+for (let i = 0; i < 1500; i++) {
   let it = null;
   try { it = $('7 · Estado').all(0, i); } catch (e) { break; }
   if (!it || !it.length) break;
-  for (const x of it) if (x.json && x.json.fim) fins.push(x.json);
+  for (const x of it) { if (x.json && x.json.fim) fins.push(x.json); if (x.json && x.json.esperar) esperas += 1; }
 }
 const conta = (res) => fins.filter((f) => f.resultado === res).length;
 const volta = $('2 · Qual volta').first().json;
-const resumo = { ok: true, tipo: volta.tipo, varredura: volta.varredura || null, na_fila: $('4 · Limite').all().filter((i) => i.json && i.json.pedido).length, lidas: conta('lida'),
-                 nao_encontradas: conta('nao_encontrada'), ocupado: conta('ocupado'), erros: conta('erro'),
+const naFila = $('4 · Limite').all().filter((i) => i.json && i.json.pedido).length;
+let total = naFila;
+try { total = $('3 · Supabase fila').all().filter((i) => i.json && i.json.pedido && i.json.cpf).length; } catch (e) { total = naFila; }
+// 0523: ocupado = o robô seguiu ocupado depois das esperas · limite = teto de leituras por hora do robô · fora = OS além do teto
+// da volta · esperas = quantas vezes a volta esperou o robô. O "13" usa isto para dizer se a faixa foi conferida por inteiro.
+const resumo = { ok: true, tipo: volta.tipo, varredura: volta.varredura || null, na_fila: naFila, lidas: conta('lida'),
+                 nao_encontradas: conta('nao_encontrada'), ocupado: conta('ocupado'), limite: conta('limite'), erros: conta('erro'),
+                 fora: Math.max(total - naFila, 0), esperas, seg: Math.round((Date.now() - (volta.inicio || Date.now())) / 1000),
                  motivos: [...new Set(fins.filter((f) => f.resultado === 'erro' && f.motivo).map((f) => f.motivo.slice(0, 120)))].slice(0, 3) };
 resumo.falha = resumo.na_fila > 0 && resumo.lidas === 0 && resumo.erros > 0;
 return [{ json: resumo }];
@@ -190,13 +215,20 @@ def build(ids):
                                        'operator': {'type': 'boolean', 'operation': 'true', 'singleValue': True}}],
                        'combinator': 'and'}, 'options': {}}, 770, 300)
     add('5 · Uma por vez', 'n8n-nodes-base.splitInBatches', 3, {'batchSize': 1, 'options': {}}, 880, 100)
+    # 0523: vindo do "5" o item é a OS; vindo do "8c" (robô estava ocupado) o item é o estado — a OS é a do lote atual do "5".
     op('6 · Pedir leitura', 'POST', f'{OPERADOR}/os', 1100, 200,
-       "={{ JSON.stringify({ cpf: $json.cpf, os: $json.pedido, criada_em: $json.criada_em, origem: 'rotina' }) }}")
-    add('7 · Estado', 'n8n-nodes-base.code', 2, {'jsCode': JS_ESTADO.strip()}, 1320, 200)
+       "={{ JSON.stringify({ cpf: ($json.cpf ? $json : $('5 · Uma por vez').first().json).cpf,"
+       " os: ($json.cpf ? $json : $('5 · Uma por vez').first().json).pedido,"
+       " criada_em: ($json.cpf ? $json : $('5 · Uma por vez').first().json).criada_em, origem: 'rotina' }) }}")
+    add('7 · Estado', 'n8n-nodes-base.code', 2,
+        {'jsCode': JS_ESTADO.replace('__TETO_MIN__', str(OCUPADO_TETO_MIN)).replace('__TENTATIVAS__', str(OCUPADO_TENTATIVAS)).strip()}, 1320, 200)
     se('8 · Terminou?', 'fim', 1540, 200)
     add('8b · Espera 6 s', 'n8n-nodes-base.wait', 1.1, {'amount': 6, 'unit': 'seconds'}, 1540, 400,
         webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'niogen/os_leitura/espera')))
     op('9 · Status', 'GET', "={{ '" + OPERADOR + "/os/' + $json.job_id }}", 1320, 400)
+    se('8a · Robô ocupado?', 'esperar', 1760, 400)
+    add('8c · Espera o robô', 'n8n-nodes-base.wait', 1.1, {'amount': OCUPADO_ESPERA_S, 'unit': 'seconds'}, 1760, 600,
+        webhookId=str(uuid.uuid5(uuid.NAMESPACE_URL, 'niogen/os_leitura/espera_robo')))
     se('10 · Lida?', 'lida', 1760, 200)
     sb('11 · Supabase gravar', 'os_registrar_leitura',
        "={{ JSON.stringify({ p_pedido: $json.pedido, p_origem: 'operador', p_dados: $json.leitura, p_referencia_em: $json.consultado_em }) }}",
@@ -221,7 +253,9 @@ def build(ids):
         '5 · Uma por vez': liga('12 · Resumo', '6 · Pedir leitura'),        # saída 0 = acabou · saída 1 = próxima OS
         '6 · Pedir leitura': liga('7 · Estado'),
         '7 · Estado': liga('8 · Terminou?'),
-        '8 · Terminou?': liga('10 · Lida?', '8b · Espera 6 s'),
+        '8 · Terminou?': liga('10 · Lida?', '8a · Robô ocupado?'),
+        '8a · Robô ocupado?': liga('8c · Espera o robô', '8b · Espera 6 s'),   # ocupado: espera e pede de novo · senão: espera o job
+        '8c · Espera o robô': liga('6 · Pedir leitura'),
         '8b · Espera 6 s': liga('9 · Status'),
         '9 · Status': liga('7 · Estado'),
         '10 · Lida?': liga('11 · Supabase gravar', '5 · Uma por vez'),
@@ -320,7 +354,7 @@ def cmd_rodar():
     req = urllib.request.Request(f'{dm.N8N}/webhook/{ROTA_TESTE}', data=json.dumps({'tipo': tipo}).encode(), method='POST',
                                  headers={dm.HEADER_TESTE: segredo, 'Content-Type': 'application/json'})
     try:
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with urllib.request.urlopen(req, timeout=900) as r:
             print(json.dumps(json.loads(r.read().decode() or 'null'), ensure_ascii=False, indent=1))
     except urllib.error.HTTPError as e:
         raise SystemExit(f'HTTP {e.code}: {e.read().decode()[:800]}')
