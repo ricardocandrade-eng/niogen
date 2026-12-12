@@ -237,7 +237,9 @@
   // o limite do banco: "Quadro indisponível"). Agora vem da v_mari_quadro_jornada (as mesmas linhas, sem a cadência) e a tela desenha;
   // a v_mari_cadencia chega depois e completa as 7 colunas dela. A hora do toque dentro do horário permitido (mari_proximo_horario) sai
   // de config_regras.mari_horario_toques; sem "todos os dias" depende de feriado: a tela mostra o toque sem a hora.
-  let cadPedida = null, horaToques = null;
+  // As duas leituras pesadas (cadência ~6,4 s e mari_ao_vivo ~5,6 s) vão uma de cada vez: juntas passavam dos 8 s do limite.
+  let cadPedida = null, horaToques = null, filaPesada = Promise.resolve();
+  const naFila = (f) => { const p = filaPesada.then(f); filaPesada = p.then(() => {}, () => {}); return p; };
   function toqueNoHorario(iso) {
     const h = horaToques;
     if (!iso || !h || !h.todos_os_dias) return null;
@@ -257,10 +259,11 @@
   }
   function carregarCadencia() {   // uma por vez: a anterior ainda em voo serve
     if (cadPedida) return;
-    cadPedida = Promise.all([
+    // a espera curta deixa o "ao vivo" da abertura entrar na frente: é o topo da tela
+    cadPedida = new Promise((ok) => setTimeout(ok, 400)).then(() => naFila(() => Promise.all([
       NG.sb.from('v_mari_cadencia').select('*'),
       NG.sb.from('config_regras').select('valor').eq('chave', 'mari_horario_toques').maybeSingle(),
-    ]).then(([rk, rh]) => {
+    ]))).then(([rk, rh]) => {
       if (!rh.error && rh.data) horaToques = rh.data.valor;
       // erro da cadência não derruba a tela, mas aparece (antes era engolido em silêncio); fica a última leitura boa
       if (rk.error) { NG.toast(`Cadência indisponível: ${NG.msgErro(rk.error)}`, 'bad'); return; }
@@ -864,7 +867,7 @@
   async function carregarVivo() {
     carregarRitmo();
     atualizarDesce();
-    const [rv, rf] = await Promise.all([NG.sb.rpc('mari_ao_vivo'), NG.sb.from('v_mari_feed').select('*')]);
+    const [rv, rf] = await Promise.all([naFila(() => NG.sb.rpc('mari_ao_vivo')), NG.sb.from('v_mari_feed').select('*')]);
     if (rv.error) {
       pulsoEl.className = 'mav-pulso bad';
       pulsoEl.innerHTML = `<span>Pulso indisponível: ${esc(NG.msgErro(rv.error))}</span>`;
