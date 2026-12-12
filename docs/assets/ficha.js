@@ -251,6 +251,7 @@
     if (fresco) NG.limparCache();
     const perfil = (NG.usuario || {}).perfil;
     const bo = ['admin', 'backoffice'].includes(perfil);
+    const pedP = bo ? pedidoNioAberto('venda_id', id) : null;   // 0527
     const opc = (q) => Promise.resolve(q).then((x) => (x.error ? null : x.data), () => null);
     // O que depende da conversa (cadência, nº de mensagens, bloqueio, última fala). Se a jornada em memória já diz qual é a
     // conversa da venda, isso sai junto com a 1ª rodada; a 2ª só confere (e refaz se a conversa for outra).
@@ -403,6 +404,7 @@
       nMsgs: rnm && rnm.count != null ? rnm.count : null,
       bloqueada: ((rbq && rbq.data) || [])[0] || null,
       avisos: rav && !rav.error ? rav.data : null,
+      pedNio: await pedP,
       pend: NG.pendencia(v), pendAberta, pendHist, motivos: motivosCache || [],
       cad,
       parc, semResposta,
@@ -2590,6 +2592,7 @@
     const agP = NG.origemAgenciaDe({ conversa: cid });   // 0528
     const credP = Promise.resolve(NG.sb.from('operador_consultas').select('origem, resultado, criado_em').eq('conversa_id', cid).eq('tipo', 'credito').order('criado_em', { ascending: false }).limit(1))
       .then((r) => (r && !r.error && r.data && r.data[0]) || null, () => null);
+    const pedP = pedidoNioAberto('conversa_id', cid);   // 0527: o pedido à Nio em aberto (não some quando o cliente escreve)
     const [rc, jo, rq, rk, rn, rt, rb, ultFala, fnome, lead, lcfg] = await Promise.all([
       NG.sb.from('mari_conversas').select('id, lead_numero, venda_id, telefone, cidade, cep, numero, complemento, endereco_cep, rua_conferir, rua_conferir_em, nio_viab_em, nio_viab_velocidade, cobertura_decisao, cobertura_em, cobertura_detalhe, forma_pagamento, instalacao_preferencia, cluster, segmento, uf, origem, nome_contato, dados, plano_escolhido, chatwoot_conversation_id, chatwoot_status, chatwoot_agente, chatwoot_time, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, nio_viab_resultado, credito_resultado, credito_em, credito_origem, credito_endereco, credito_formas, credito_consultas, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, status, handoff_motivo, handoff_briefing, handoff_em, quadro_encerrada_motivo, espera_ate, espera_motivo, espera_em, funil_etapa, funil_destino, funil_detalhe, funil_alerta, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim, retomada_ligacao_em, janela_acao, janela_acao_em').eq('id', cid).maybeSingle(),
       NG.jornadaLinha({ conversa: cid }),
@@ -2616,6 +2619,7 @@
       conversaId: c.id, convInfo: c, nMsgs: rn.count, bloqueada: ((rb && rb.data) || [])[0] || null,
       chatwoot: NG.linkChatwoot(c.chatwoot_conversation_id),
       nota: await notaP, leadNum: c.lead_numero || null,   // 0296
+      pedNio: await pedP,
       credQuem: credQuem(c, await credP),
     };
   }
@@ -3588,8 +3592,15 @@ Registrar?`)) return;
   // vai no motivo da espera (conversa) ou na descrição da pendência (venda) — os mesmos registros que a Live 2.0 já mostra (0464).
   const FORM_TIPOS = { lib200: 'Liberação da fachada (200 m)', mancha: 'Liberação (dentro da mancha)', unidade: 'Cadastro da unidade', endereco: 'Cadastro do endereço' };
   const tipoDoTexto = (t) => { const x = String(t || ''); return Object.values(FORM_TIPOS).find((n) => x.toLowerCase().includes(n.toLowerCase())) || ''; };
+  // 0527 (Ricardo, 11/12, L-1237: "depois que marco … ele se perde"): o pedido é um registro próprio (nio_pedidos); a espera da
+  // conversa termina quando o cliente escreve, o pedido continua até a Nio responder. Sem a tabela, vale só a espera, como antes.
+  function pedidoNioAberto(coluna, id) {
+    return Promise.resolve(NG.sb.from('nio_pedidos').select('id, tipo, enviado_em, conferir_em').eq(coluna, id).is('resposta', null).limit(1))
+      .then((r) => (r && !r.error && r.data && r.data[0]) || null, () => null);
+  }
   function liberacaoEspera() {
     if (!d) return null;
+    if (d.pedNio) return { ate: d.pedNio.conferir_em, desde: d.pedNio.enviado_em, ped: d.pedNio.id, semi: false, tipo: FORM_TIPOS[d.pedNio.tipo] || '' };
     if (d.soConversa) {
       const c = d.conv || {};
       return c.espera_ate && /liberação da Nio|retorno do form|semi bloqueada/i.test(c.espera_motivo || '') && new Date(c.espera_ate) > new Date() ? { ate: c.espera_ate, desde: c.espera_em, semi: /semi bloqueada/i.test(c.espera_motivo || ''), tipo: tipoDoTexto(c.espera_motivo) } : null;
@@ -3602,6 +3613,16 @@ Registrar?`)) return;
     const ate = NG.somaDias(NG.diaSP(), 2);
     const le = liberacaoEspera();
     const nomeT = FORM_TIPOS[tipo] || '';
+    if (le && le.ped && (acao === 'liberou' || acao === 'mais')) {   // 0527: a resposta fecha (ou adia) o pedido, a espera e a pendência
+      const { data, error } = await NG.sb.rpc('nio_pedido_acao', { p_id: le.ped, p_acao: acao });
+      if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+      NG.toast(acao === 'liberou' ? 'Pedido respondido · consultando o portal' : data.resumo, 'ok');
+      formAtivo = null;
+      await recarregar();
+      avisarOuvintes(data);
+      if (acao === 'liberou') rodarOp('viab');
+      return;
+    }
     if (acao === 'pedido' && nomeT) {   // 05/12: o registro com o tipo (bloco "Pedido à Nio" da Ficha)
       if (d.soConversa) { await rodarEsperaConversa(ate, `Aguardando retorno do form (${nomeT.toLowerCase()})`); return; }
       await rpcPendencia('pendencia_abrir', { p_venda: d.v.id, p_motivo: 'viabilidade_confirmar', p_descricao: `Formulário enviado à Nio: ${nomeT}`, p_revisar_em: ate },
@@ -3634,14 +3655,14 @@ Registrar?`)) return;
     if (!d || !ehBO()) return '';
     const le = liberacaoEspera();
     if (le) {
-      return `<div class="fc-sv-espera"><b>⏳ Aguardando a Nio${le.tipo ? `: ${esc(le.tipo.toLowerCase())}` : le.semi ? `: ${esc(SEMI_ROT.toLowerCase())}` : ''}</b> — enviado ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Enquanto isso o lead aparece na Live 2.0 para conferir a resposta.</div>
+      return `<div class="fc-sv-espera"><b>⏳ Aguardando a Nio${le.tipo ? `: ${esc(le.tipo.toLowerCase())}` : le.semi ? `: ${esc(SEMI_ROT.toLowerCase())}` : ''}</b> — enviado ${esc(NG.fmtData(le.desde))}; prazo ${esc(NG.fmtData(le.ate))}. Ele fica na tela <a href="pedidosnio.html">Pedidos à Nio</a> até a resposta.</div>
         <span class="nota-campo">A Nio recusou? Saída › Fachada não atendida.</span>
         <div class="fc-op-bts"><button type="button" class="btn btn-sm btn-acc" data-f="lib-acao" data-acao="liberou">A Nio respondeu → consultar o portal</button><button type="button" class="btn btn-sm" data-f="lib-acao" data-acao="mais">Ainda não respondeu: +2 dias</button></div>`;
     }
     const sug = FORM_TIPOS[sugestao] ? sugestao : 'lib200';
     return `<div class="fc-pnio"><span class="fc-vf-of">Pedido à Nio</span>
       <div class="fc-op-bts"><select class="sel" data-pnio-tipo aria-label="Formulário enviado à Nio">${Object.entries(FORM_TIPOS).map(([k, n]) => `<option value="${k}"${k === sug ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
-      <button type="button" class="btn btn-sm" data-f="lib-acao" data-acao="pedido" title="Grava que o formulário foi enviado à Nio: o lead espera 2 dias e aparece na Live 2.0 para conferir a resposta">Enviei à Nio</button></div></div>`;
+      <button type="button" class="btn btn-sm" data-f="lib-acao" data-acao="pedido" title="Grava que o formulário foi enviado à Nio: o pedido fica na tela Pedidos à Nio até a resposta">Enviei à Nio</button></div></div>`;
   }
   const SV_DFV = { viavel: ['Fachada viável', 'ok'], elegivel: ['Fachadas viáveis no CEP (200 m)', 'warn'], sem: ['Nenhuma viável a 200 m', 'bad'] };
   // 04/12 (P169, 0492 — artefato "Ficha › Viabilidade"): no formato da Cobertura — passos numerados à esquerda (1 Portal · 2 DFV ·
@@ -3740,7 +3761,7 @@ Registrar?`)) return;
     let botoes;
     let meio = '';
     if (le) {   // o estado: aguardando a Nio
-      cartao = `<div class="fc-vf2-res warn"><b>⏳ ${esc(le.semi ? SEMI_ROT : FORM_ROT)}</b>${NG.dicaTxt('Enquanto a Nio não responde, o lead fica na Live 2.0 para você conferir a resposta; a Mari não cobra o cliente. A Nio recusou? Saída › Fachada não atendida.')}
+      cartao = `<div class="fc-vf2-res warn"><b>⏳ ${esc(le.semi ? SEMI_ROT : FORM_ROT)}</b>${NG.dicaTxt('O pedido fica na tela Pedidos à Nio até a resposta, mesmo se o cliente escrever. A Nio recusou? Saída › Fachada não atendida.')}
         <div>${le.semi ? 'Pendência aberta' : 'Pedido enviado'} ${esc(NG.fmtData(le.desde))} · prazo ${esc(NG.fmtData(le.ate))}</div></div>`;
       botoes = `${aAcomp}${B('liberou', 'A Nio liberou → consultar o portal', true)}${B('mais', 'Ainda não respondeu: +2 dias')}`;
     } else {
@@ -3748,7 +3769,7 @@ Registrar?`)) return;
       cartao = `<div class="fc-vf2-res ${dz.cor === 'bad' ? 'bad' : 'warn'}"><b>${esc(dz.rot)}</b>${porque ? NG.dicaTxt(`Por quê: ${porque}`) : ''}<div>${rg.txt}</div></div>`;
       const coord = dz.motivoForms || rg.coord ? NG.coordBloco({ end: e, portal: s, dfv: r }) : '';
       meio = mapa || coord ? `<div class="fc-vf2-mc${mapa && coord ? '' : ' so1'}">${mapa}${coord}</div>` : '';
-      botoes = `${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', 'Enviei o pedido à Nio', false, 'Mandou o formulário? Toque aqui: o lead espera a resposta da Nio (2 dias) e aparece na Live 2.0 para conferir. Sem isso, o "Viável" à mão não grava depois.') : ''}${dz.chave === 'mancha_semi' ? B('semi', 'Abrir pendência', true) : ''}${aAcomp}`;
+      botoes = `${url ? `<a class="btn btn-sm btn-acc" data-forms-nio href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Abre o formulário da Nio já preenchido. Falta só a coordenada (mapa) e a foto da fachada">Pedir liberação (formulário) ↗</a>` : ''}${dz.motivoForms ? B('pedido', 'Enviei o pedido à Nio', false, 'Mandou o formulário? Toque aqui: o pedido fica na tela Pedidos à Nio até a resposta (conferir em 2 dias). Sem isso, o "Viável" à mão não grava depois.') : ''}${dz.chave === 'mancha_semi' ? B('semi', 'Abrir pendência', true) : ''}${aAcomp}`;
     }
     // detalhes (recolhido): DFV, a célula da mancha e outro endereço; o diagnóstico só no botão Copiar
     const L = dfvLeitura();

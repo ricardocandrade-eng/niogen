@@ -38,6 +38,7 @@
       // 06/12 (Ricardo: "Pode remover do menu lateral e desativar a Live 1.0"): saiu; fila.html só redireciona para a Live 2.0.
       { id: 'conversas', ico: '✉', nome: 'Conversas', href: 'conversas.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'conversas' },
       { id: 'cobertura', ico: '⌖', nome: 'Cobertura', href: 'cobertura.html' },   // 11/11: + crédito (antiga credito.html)
+      { id: 'pedidosnio', ico: '⇄', nome: 'Pedidos à Nio', href: 'pedidosnio.html', perfis: ['admin', 'backoffice'], esconder: true },   // 11/12 (0527): formulários enviados à Nio, até a resposta
     ]],
     ['Vendas', [
       // 03/12 (Ricardo: "As páginas Painel e Placar ... podem se fundir numa única e passar a se chamar Dashboard e pode ficar na

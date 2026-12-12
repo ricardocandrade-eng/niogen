@@ -1,0 +1,156 @@
+<!doctype html>
+<!-- NIOGEN | docs/pedidosnio.html | 11/12/2026 — Claude Code
+     Pedidos à Nio: todos os formulários de viabilidade/cadastro enviados à Nio e o que falta de resposta (Ricardo, 11/12: "preciso
+     criar uma forma de localizar todos os Forms que enviei para Nio … depois que marco na ficha ele se perde e não consigo saber
+     quais estão pendentes"). Dados numa chamada só: nio_pedidos_lista() (0527, regra 19). A resposta é gravada por
+     nio_pedido_acao(); "+ Registrar envio" (o que ficou sem marcar na ficha) por nio_pedido_registrar(). Admin e backoffice. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Pedidos à Nio · NIOGEN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css?v=101226-1308">
+<link rel="stylesheet" href="assets/listas.css?v=231126-1">
+<script src="config.js?v=111126-12"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="assets/app.js?v=111226-agencia"></script>
+<script src="assets/sidebar.js?v=111226-pedidosnio"></script>
+<script src="assets/conversa.js?v=071226-paginas"></script>
+<script src="assets/ficha.js?v=111226-pedidosnio2"></script>
+<style>
+  .pn-bts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .pn-bts .btn { white-space: nowrap; }
+  .lista-densa .tab td { vertical-align: middle; }
+  .lista-densa .tab td.pn-bad, .lista-densa .tab td.pn-bad small { color: var(--bad-fg); }
+  .pn-nome { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-align: left; }
+  .pn-nome:hover { text-decoration: underline; }
+  .pn-vazio { padding: 28px 18px; color: var(--muted); font-size: 13.5px; text-align: center; }
+  @media (max-width: 760px) {
+    .lista.padrao { display: block; } .lista.padrao table.pn-t { min-width: 0; }   /* o app.css esconde a tabela no celular; aqui ela vira cartão */
+    .pn-t thead { display: none; }
+    .pn-t tr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    .lista-densa .pn-t td { display: block; padding: 3px 0; border: 0; white-space: normal; }
+    .pn-bts { padding-top: 6px; } .pn-bts .btn { min-height: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="sidebar" data-pagina="pedidosnio"></nav>
+  <main class="main lista-densa">
+    <header class="cab">
+      <div>
+        <h1>Pedidos à Nio</h1>
+        <div class="sub">Formulários de viabilidade e cadastro enviados à Nio. O pedido fica aqui até a resposta, mesmo se o cliente escrever.</div>
+      </div>
+      <div class="cab-acoes"><button type="button" class="btn" id="btn-reg">+ Registrar envio</button></div>
+    </header>
+    <div class="abas pilulas" id="abas" role="tablist"></div>
+    <section class="lista padrao" aria-label="Pedidos à Nio"><div id="corpo"><div class="pn-vazio">Carregando…</div></div></section>
+  </main>
+</div>
+<script>
+(async function () {
+  const { esc } = NG;
+  const eu = await NG.exigirLogin();
+  NGSidebar.montar();
+  if (!['admin', 'backoffice'].includes(eu.perfil)) {
+    document.querySelector('main').innerHTML = '<header class="cab"><div><h1>Pedidos à Nio</h1></div></header><div class="vazio">Esta tela é do admin e do backoffice.</div>';
+    return;
+  }
+  const $ = (id) => document.getElementById(id);
+  const TIPOS = { lib200: 'Liberação da fachada (200 m)', mancha: 'Liberação (dentro da mancha)', unidade: 'Cadastro da unidade', endereco: 'Cadastro do endereço' };
+  const RESP = { liberou: ['Liberou', 'ok'], recusou: ['Recusou', 'bad'], saida: ['Lead saiu antes da resposta', 'mute'], cancelado: ['Cancelado', 'mute'] };
+  let lista = [];
+  let aba = 'abertos';
+
+  const haQuanto = (iso) => {
+    const h = Math.floor((Date.now() - new Date(iso)) / 3600000);
+    return h < 1 ? 'há menos de 1 h' : h < 48 ? `há ${h} h` : `há ${Math.floor(h / 24)} dias`;
+  };
+  const cep = (c) => String(c || '').replace(/\D/g, '').replace(/^(\d{5})(\d{3})$/, '$1-$2');
+  const quem = (p) => `<button type="button" class="pn-nome" data-ficha="${p.id}">${esc(p.nome)}</button><small>${p.lead_numero ? `L-${esc(p.lead_numero)}` : ''}${p.cidade ? ` · ${esc(p.cidade)}${p.uf ? `/${esc(p.uf)}` : ''}` : ''}</small>`;
+  const ende = (p) => `<b>${esc(cep(p.cep) || 'sem CEP')}</b>, nº ${esc(p.numero || '?')}${p.complemento ? `<small>${esc(p.complemento)}</small>` : ''}`;
+  const envio = (p) => `${esc(NG.fmtDataHora(p.enviado_em))}<small>${esc(haQuanto(p.enviado_em))}${p.enviado_por ? ` · ${esc(NG.primeiroNome(p.enviado_por))}` : ''}</small>`;
+  const link = (p) => (p.url ? `<a class="btn btn-sm btn-acc" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="Abre a página da Nio já no CEP e no número deste pedido (login do PDV)">Ver resposta da Nio ↗</a>` : '');
+
+  function pintar() {
+    const hoje = NG.diaSP();
+    const ab = lista.filter((p) => !p.resposta);
+    const re = lista.filter((p) => p.resposta);
+    $('abas').innerHTML = [['abertos', 'Aguardando a Nio', ab.length], ['respondidos', 'Encerrados (30 dias)', re.length]]
+      .map(([k, n, q]) => `<button type="button" role="tab" class="aba${aba === k ? ' ativa' : ''}" aria-selected="${aba === k}" data-aba="${k}">${n} <b>${q}</b></button>`).join('');
+    if (aba === 'abertos') {
+      $('corpo').innerHTML = !ab.length ? '<div class="pn-vazio">Nenhum pedido aguardando a Nio.</div>'
+        : `<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Endereço enviado</th><th>Pedido</th><th>Enviado</th><th>Conferir até</th><th>Resposta</th></tr></thead><tbody>${ab.map((p) => {
+          const venc = p.conferir_em < hoje;
+          return `<tr><td>${quem(p)}</td><td>${ende(p)}</td><td>${esc(TIPOS[p.tipo] || p.tipo)}</td><td class="quando">${envio(p)}</td>
+            <td class="quando${venc ? ' pn-bad' : ''}">${esc(NG.diaCurto(p.conferir_em))}${venc ? '<small>vencido</small>' : p.conferir_em === hoje ? '<small>hoje</small>' : ''}</td>
+            <td><div class="pn-bts">${link(p)}
+              <button type="button" class="btn btn-sm" data-acao="liberou" data-id="${p.id}" title="Fecha o pedido e abre a ficha para consultar o portal de novo">Liberou</button>
+              <button type="button" class="btn btn-sm" data-acao="recusou" data-id="${p.id}" title="Fecha o pedido e abre a ficha para registrar a Saída">Recusou</button>
+              <button type="button" class="btn btn-sm" data-acao="mais" data-id="${p.id}" title="A Nio ainda não respondeu: conferir de novo em 2 dias">+2 dias</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-acao="cancelar" data-id="${p.id}" title="Tira da lista um pedido enviado por engano">Cancelar</button></div></td></tr>`;
+        }).join('')}</tbody></table>`;
+    } else {
+      $('corpo').innerHTML = !re.length ? '<div class="pn-vazio">Nenhum pedido encerrado nos últimos 30 dias.</div>'
+        : `<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Endereço enviado</th><th>Pedido</th><th>Enviado</th><th>Resultado</th><th></th></tr></thead><tbody>${re.map((p) => {
+          const [rot, cls] = RESP[p.resposta] || [p.resposta, 'mute'];
+          return `<tr><td>${quem(p)}</td><td>${ende(p)}</td><td>${esc(TIPOS[p.tipo] || p.tipo)}</td><td class="quando">${envio(p)}</td>
+            <td><b style="color:var(--${cls === 'mute' ? 'muted' : `${cls}-fg`})">${esc(rot)}</b><small>${esc(NG.fmtDataHora(p.respondido_em))}${p.respondido_por ? ` · ${esc(NG.primeiroNome(p.respondido_por))}` : ''}</small></td>
+            <td>${link(p).replace(' btn-acc', '')}</td></tr>`;
+        }).join('')}</tbody></table>`;
+    }
+  }
+  async function carregar() {
+    const { data, error } = await NG.sb.rpc('nio_pedidos_lista');
+    if (error) { $('corpo').innerHTML = `<div class="pn-vazio">Não consegui ler os pedidos: ${esc(NG.msgErro(error))}</div>`; return; }
+    lista = data || [];
+    pintar();
+  }
+  function ficha(p) { NGFicha.etapaInicial = 'viab'; if (p.venda_id) NGFicha.abrir(p.venda_id); else NGFicha.abrirConversa(p.conversa_id); }
+
+  $('abas').addEventListener('click', (ev) => { const b = ev.target.closest('[data-aba]'); if (b) { aba = b.dataset.aba; pintar(); } });
+  $('corpo').addEventListener('click', async (ev) => {
+    const f = ev.target.closest('[data-ficha]');
+    if (f) { ficha(lista.find((p) => p.id === Number(f.dataset.ficha))); return; }
+    const b = ev.target.closest('[data-acao]');
+    if (!b) return;
+    const p = lista.find((x) => x.id === Number(b.dataset.id));
+    const acao = b.dataset.acao;
+    if (acao === 'cancelar' && !window.confirm(`Tirar da lista o pedido de ${p.nome}? Use só se o formulário não foi enviado.`)) return;
+    b.disabled = true;
+    const { data, error } = await NG.sb.rpc('nio_pedido_acao', { p_id: p.id, p_acao: acao });
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); b.disabled = false; return; }
+    NG.toast(data.resumo, 'ok');
+    await carregar();
+    if (acao === 'liberou' || acao === 'recusou') ficha(p);
+  });
+  $('btn-reg').addEventListener('click', async () => {
+    const fd = await NG.modal(`<h3>Registrar envio</h3><p>Para o formulário já enviado à Nio que não foi marcado na ficha.</p>
+      <label class="campo">Número do lead<input name="lead" required inputmode="numeric" pattern="\\s*[Ll]?-?\\d+\\s*" placeholder="L-1237"></label>
+      <label class="campo">Formulário<select name="tipo">${Object.entries(TIPOS).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></label>`);
+    if (!fd) return;
+    const { data, error } = await NG.sb.rpc('nio_pedido_registrar', { p_lead: Number(String(fd.get('lead')).replace(/\D/g, '')), p_tipo: fd.get('tipo') });
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
+    NG.toast(data.resumo, 'ok');
+    aba = 'abertos';
+    carregar();
+  });
+  NGFicha.aoMudar(() => carregar());
+  NG.botaoAtualizar(() => carregar());
+  await carregar();
+  NGFicha.iniciar();
+  NG.aoVoltarAba(() => carregar());
+})();
+</script>
+</body>
+</html>
