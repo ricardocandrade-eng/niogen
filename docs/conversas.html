@@ -35,10 +35,10 @@
 <link rel="stylesheet" href="assets/app.css?v=101226-1308">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=081226-relatorios"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-socio2"></script>
+<script src="assets/ficha.js?v=111226-agencia"></script>
 <style>
   /* 22/11 (novo layout, passo 3) — só desta tela. O celular (≤ 640 px) e a tela estreita (≤ 900 px) seguem as regras do app.css. */
   .cv-busca { display: flex; gap: 8px; align-items: center; }
@@ -483,7 +483,7 @@
       ['Etapa', ll.etapa_nome || fnome.etapa[c.funil_etapa] || NOME_ET[c.etapa]],
       ['Status', ll.status_nome],
       ['Entrou em', ll.criado_em || c.created_at ? NG.fmtDataHora(ll.criado_em || c.created_at) : ''],
-      ['Origem', origem ? ((canais || {})[origem] || origem) : ''],
+      ['Origem', origem ? NG.comAgencia({ origem, conversa_id: c.id }, (canais || {})[origem] || origem) : ''],
       ['Atende', comQuem(c).replace(/^com /, '')],
     ]);
     const valor = ll.valor_mensal != null ? ll.valor_mensal : c.valor_mes;
@@ -509,6 +509,7 @@
     const [rl, rk] = await Promise.all([
       NG.sb.from('v_leads').select(COLS_LEAD).eq('conversa_id', id).limit(1),
       canais ? Promise.resolve(null) : NG.sb.from('config_canais').select('canal, nome'),   // 0302: os nomes dos canais vêm do banco
+      NG.origemAgenciaDe({ conversa: id }),   // 0528: "Meta Ads · <agência>"
     ]);
     if (rk && !rk.error) canais = Object.fromEntries((rk.data || []).map((k) => [k.canal, k.nome]));
     if (atual !== id) return;

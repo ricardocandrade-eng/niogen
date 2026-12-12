@@ -291,15 +291,32 @@
     || (new Date(a.desde || 0) - new Date(b.desde || 0));
 
   const ORIGENS = {
-    meta_ads: 'Meta Ads · Mari', instagram: 'Instagram · Mari', facebook: 'Facebook · Mari', fila_vero: 'Fila Vero', rua: 'Rua / PAP',
+    meta_ads: 'Meta Ads', instagram: 'Instagram · Mari', facebook: 'Facebook · Mari', fila_vero: 'Fila Vero', rua: 'Rua / PAP',
     indicacao: 'Indicação Cliente', site: 'Site', outro: 'Evento / outro', parceiro_pap: 'Parceiro PAP',
   };
   // Origem para exibir: "Parceiro PAP · <nome>" (o nome vem de v_funil.parceiro_nome; o vendedor não lê a tabela parceiros e vê só "Parceiro PAP").
   const origemTxt = (v) => {
     if (!v) return '—';
     if (v.origem === 'parceiro_pap') return v.parceiro_nome ? `Parceiro PAP · ${v.parceiro_nome}` : 'Parceiro PAP';
-    return ORIGENS[v.origem] || v.origem || '—';
+    return comAgencia(v, ORIGENS[v.origem] || v.origem || '—');
   };
+  // 11/12 (0528, Ricardo: "coloque ao lado se é da agência … em todos os lugares que aparecem a origem"): "Meta Ads · <nome>", com o
+  // nome da agência dona da campanha ou Dharma. Vem de meta_origem_agencias() (id da conversa ou da venda → nome). Sem anúncio
+  // identificado, ou sem a leitura, fica só "Meta Ads".
+  let agOrigem = {};
+  const agGuardar = (data) => Object.entries(data || {}).forEach(([nome, ids]) => (ids || []).forEach((id) => { agOrigem[id] = nome; }));
+  // listas: todas de uma vez (dividida entre as abas, como a jornada) · ficha: só a conversa ou a venda, se ainda não se sabe
+  const origemAgencias = () => memo('origem_ag', () => compartilhado('origem_ag', () => sb.rpc('meta_origem_agencias'))
+    .then((r) => { if (r && !r.error) { agOrigem = {}; agGuardar(r.data); } return r; }), 60000).catch(() => null);
+  const origemAgenciaDe = ({ conversa, venda }) => (agOrigem[venda] || agOrigem[conversa] ? Promise.resolve()
+    : Promise.resolve(sb.rpc('meta_origem_agencias', venda ? { p_venda: venda } : { p_conversa: conversa })).then((r) => { if (r && !r.error) agGuardar(r.data); }, () => {}));
+  const agenciaDe = (v) => (v && v.origem === 'meta_ads' && (agOrigem[v.venda_id] || agOrigem[v.conversa_id] || agOrigem[v.id])) || '';
+  const comAgencia = (v, txt) => (agenciaDe(v) ? `${txt} · ${agenciaDe(v)}` : txt);
+  // filtro de origem: "meta_ads" = todos os anúncios · "meta_ads|<nome>" = só os dessa agência (ou Dharma)
+  const origemChave = (v) => (agenciaDe(v) ? `meta_ads|${agenciaDe(v)}` : (v && v.origem) || '');
+  const origemBate = (v, filtro) => v.origem === filtro || origemChave(v) === filtro;
+  const origemOpcoes = (itens, opcoesBase) => opcoesBase.flatMap(([k, n]) => (k !== 'meta_ads' ? [[k, n]]
+    : [[k, n], ...[...new Set(itens.map(agenciaDe).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((a) => [`meta_ads|${a}`, `${n} · ${a}`])]));
   // ---------- Programa Parceiro PAP (prompt 25): rótulos únicos das telas ----------
   const PARCEIRO_STATUS = { aguardando: 'Aguardando aprovação', ativo: 'Ativo', suspenso: 'Suspenso', desligado: 'Desligado' };
   const PARCEIRO_FORMA = { diario: 'Diário', quinzenal: 'Quinzenal' };
@@ -2594,7 +2611,7 @@
   }, true);
 
   window.NG = {
-    fechado, fecharBt, origemTxt, PARCEIRO_STATUS, PARCEIRO_FORMA, MOTIVOS_CONFERENCIA, CONFERENCIA_STATUS, PAGAMENTO_TIPO, PAGAMENTO_STATUS,
+    fechado, fecharBt, origemTxt, origemAgencias, origemAgenciaDe, comAgencia, origemChave, origemBate, origemOpcoes, PARCEIRO_STATUS, PARCEIRO_FORMA, MOTIVOS_CONFERENCIA, CONFERENCIA_STATUS, PAGAMENTO_TIPO, PAGAMENTO_STATUS,
     sb, TZ, STATUS, STATUS_MAP, ETAPAS, etapaDe, naBiometria, ORIGENS, FORMAS, SEGMENTOS, BIOMETRIA, CREDITO, VIAB_NIO, PORTAL_PAP_NOVO_PEDIDO, opcoes, PERFIS, MOTIVOS_SAIDA, SAIDA_SUBS, pedirSaida, osMorreDe, AVISO_OS_MORRE, SAIDA_SO_VENDA, saidaLista, saidaCampos, funilNomes, FUNIL_ALERTA,
     VIAB_PORTAL_REGISTRO, portalViavel, fmtCep, ajuda,
     esc, fmtData, fmtDataAno, fmtHora, fmtDataHora, fmtDiaSemana, fmtMoeda, fmtDiaISO, fmtNum, fmtHoras, diaSP, diasEntre, janela, primeiroNome, nomeLegivel, fmtFone,

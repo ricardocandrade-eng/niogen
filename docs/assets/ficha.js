@@ -112,7 +112,7 @@
     let titulo = '', texto = '', cor = '';
     if (e.tipo === 'criada') {
       titulo = `Entrou como ${STATUS_MAP[dt.status]?.curto || dt.status}`;
-      texto = `${NG.fmtDataHora(e.criado_em)}${quem} · origem ${esc(ORIGENS[dt.origem] || dt.origem || '')}`;
+      texto = `${NG.fmtDataHora(e.criado_em)}${quem} · origem ${esc(v && dt.origem === v.origem ? NG.origemTxt(v) : ORIGENS[dt.origem] || dt.origem || '')}`;
     } else if (e.tipo === 'status') {
       titulo = TITULOS[dt.para] || dt.para;
       cor = dt.para === 'saida' ? 'bad' : '';
@@ -288,6 +288,7 @@
     if (convPrev) adiantarInd(convPrev);
     // 18/11 (0283, regra 19: ≤ 25 chamadas): as 13 leituras que só dependem da venda vêm numa chamada (ficha_venda). Sem a RPC
     // (não aplicada ou erro), cada parte cai na leitura de antes. Mesmo formato de resposta ({ data, error }).
+    const agP = NG.origemAgenciaDe({ venda: id });   // 0528: "Meta Ads · <agência>"
     const fv = Promise.resolve(NG.sb.rpc('ficha_venda', { p_venda: id })).then((x) => (x.error || !x.data ? null : x.data), () => null);
     const daVenda = (k, velho) => fv.then((d) => (d ? { data: d[k] === undefined ? null : d[k], error: d[k + '_erro'] ? { message: String(d[k + '_erro']) } : null } : velho()));
     const daVendaLinha = (k, velho) => fv.then((d) => (d ? (d[k] === undefined ? null : d[k]) : velho()));
@@ -385,6 +386,7 @@
       const [rkc, rtc, tpl] = rcad;
       cad = { k: rkc.error ? null : rkc.data, enviados: NG.cadEnviados(rtc.data), lista: rtc.data || [], tpl: tpl || {} };
     }
+    await agP;
     const pendHist = (rph.data || []).filter((p) => p.encerrada_em).map((p) => ({ ...p, autor: nomeDe[p.encerrada_por] || nomeDe[p.aberta_por] }));
     const pendAberta = (rph.data || []).find((p) => !p.encerrada_em) || null;
     const res = {
@@ -2585,6 +2587,7 @@
       .then((r) => (r && !r.error && r.data ? { texto: r.data.texto, em: r.data.atualizado_em } : null), () => null);
     // 20/11 (Ricardo, L-207: "foi a ficha, não a Mari"): quem gravou o crédito do lead — a última consulta registrada (operador_consultas:
     // 'tela' = ficha/extensão do NIOGEN, 'mari' = a Mari). Vale só se bate com o resultado e a hora gravados na conversa.
+    const agP = NG.origemAgenciaDe({ conversa: cid });   // 0528
     const credP = Promise.resolve(NG.sb.from('operador_consultas').select('origem, resultado, criado_em').eq('conversa_id', cid).eq('tipo', 'credito').order('criado_em', { ascending: false }).limit(1))
       .then((r) => (r && !r.error && r.data && r.data[0]) || null, () => null);
     const [rc, jo, rq, rk, rn, rt, rb, ultFala, fnome, lead, lcfg] = await Promise.all([
@@ -2601,6 +2604,7 @@
       leadCfg(),
     ]);
     if (plP) await plP;
+    await agP;
     if (rc.error || !rc.data) return { erro: rc.error ? NG.msgErro(rc.error) : 'Conversa não encontrada (ou sem permissão).' };
     if (rc.data.venda_id) return { venda: rc.data.venda_id };
     const c = rc.data;
@@ -2738,7 +2742,7 @@
     raiz.innerHTML = `<div class="ficha f-${modo}${largo ? ' f-largo' : ''}${convAberta && !hostConversa ? ' conv-on' : ''}">
       ${painelConversa()}
       <header class="f-cab"><div class="f-linha1"><div class="f-nome"><h2>${esc(c.nome)}</h2>${linhaPlano(q.plano_nome || c.plano_escolhido, null, null)}</div><div class="f-ctl">${botaoVoltar()}${modo !== 'pagina' ? '<button type="button" class="g-fechar" data-f="fechar" aria-label="Fechar a ficha">×</button>' : ''}</div></div>
-        <div class="f-local">${linkConversa()}${chipsConversa(c)}<span class="f-local-txt">${esc([c.cidade, NG.ORIGENS[c.origem] || c.origem].filter(Boolean).join(' · ') || '—')}</span></div></header>
+        <div class="f-local">${linkConversa()}${chipsConversa(c)}<span class="f-local-txt">${esc([c.cidade, c.origem ? NG.origemTxt(c) : ''].filter(Boolean).join(' · ') || '—')}</span></div></header>
       <div class="f-corpo"><div class="f-col-a">
         ${regua(passosConv)}
         ${quadroPasso('conversa', silenciada ? 'dim' : (NIVEL_CLS[nivel] || 'dim'), silenciada ? 'SILENCIADA' : (NIVEL_ROT[nivel] || 'PRÓXIMO PASSO'),
@@ -5480,7 +5484,7 @@ Registrar?`)) return;
       const precoC = plC ? (['cartao', 'CREDITO'].includes(c.forma_pagamento) && plC.preco_cartao ? plC.preco_cartao : plC.preco) : null;
       const planoLinha = [plC ? plC.nome_curto || plC.nome : P.q.plano_nome || c.plano_escolhido, precoC != null ? NG.fmtMoeda(precoC) : null,
         c.forma_pagamento ? FORMA_TXT[c.forma_pagamento] || FORMAS[c.forma_pagamento] || c.forma_pagamento : null].filter(Boolean).join(' · ');
-      cab = cabCheia(c.nome, `${chipCopia('CPF', x.cpf ? fmtDoc(x.cpf) : '')}<span class="fc-orig">Origem: <b>${esc(c.origem && c.origem !== 'mari' ? (NG.ORIGENS[c.origem] || c.origem) : 'Mari (direto)')}</b></span>`,
+      cab = cabCheia(c.nome, `${chipCopia('CPF', x.cpf ? fmtDoc(x.cpf) : '')}<span class="fc-orig">Origem: <b>${esc(c.origem && c.origem !== 'mari' ? NG.origemTxt(c) : 'Mari (direto)')}</b></span>`,
         [planoLinha || 'plano: não escolheu', [c.cidade, c.uf].filter(Boolean).join('-')].filter(Boolean).map(esc).join(' · '), menu,
         ehBO() && !P.silenciada && !c.nao_contatar ? '<button type="button" class="btn" data-csaida="suporte_nio" title="Cliente só perturbando ou pedindo suporte da Nio: não é venda. A Mari cala e ele não volta para o Live (desfaz por Reativar).">📵 Silenciar</button>' : '');
       trilha = trilhasHtml();

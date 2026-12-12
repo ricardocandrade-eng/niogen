@@ -29,10 +29,10 @@
 <link rel="stylesheet" href="assets/app.css?v=101226-1308">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=081226-relatorios"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-socio2"></script>
+<script src="assets/ficha.js?v=111226-agencia"></script>
 <script src="assets/colar.js?v=111226-colar"></script>
 <script src="assets/novavenda.js?v=111226-socio"></script>
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
@@ -135,7 +135,7 @@
   const VEZ = { mari: 'Mari', time: 'Nosso time', cliente: 'Cliente', nio: 'Nio' };
   const VEZ_AJUDA = { mari: 'A Mari está cuidando. Nada a fazer, a não ser que ela peça uma pessoa.', time: 'A próxima ação é nossa. Abra o lead e faça o que o status pede.',
     cliente: 'Estamos esperando o cliente. A Mari lembra sozinha; se passou do prazo, vale uma mensagem ou ligação sua.', nio: 'Estamos esperando a Nio (instalação marcada ou pendência dela).' };
-  const ORIGEM = { meta_ads: 'Anúncio', instagram: 'Instagram', facebook: 'Facebook', site: 'Site', fila_vero: 'Fila Vero', indicacao: 'Indicação Cliente', direto: 'Direto', parceiro: 'Parceiro PAP', parceiro_pap: 'Parceiro PAP', rua: 'Rua' };
+  const ORIGEM = { meta_ads: 'Meta Ads', instagram: 'Instagram', facebook: 'Facebook', site: 'Site', fila_vero: 'Fila Vero', indicacao: 'Indicação Cliente', direto: 'Direto', parceiro: 'Parceiro PAP', parceiro_pap: 'Parceiro PAP', rua: 'Rua' };
   const ABAS = [
     ['andamento', 'Em andamento', (l) => l.destino === 'em_andamento', 'Leads que ainda podem virar venda.'],
     ['acao', 'Precisam de ação', (l) => l.destino === 'em_andamento' && !l.em_espera && (l.vez === 'time' || l.atrasado), 'A vez é nossa, ou o prazo de alguém estourou. Comece por aqui.'],
@@ -163,7 +163,7 @@
     history.replaceState(null, '', `${location.pathname}${p.toString() ? `?${p}` : ''}${location.hash}`);
   }
   // O recorte: período de entrada + origem + cidade. É a base do Funil e da lista.
-  const noRecorte = (l, p) => l.destino !== 'teste_duplicada' && NG.noPeriodo(l.criado_em, p) && (!f.origem || l.origem === f.origem) && (!f.cidade || l.cidade === f.cidade);
+  const noRecorte = (l, p) => l.destino !== 'teste_duplicada' && NG.noPeriodo(l.criado_em, p) && (!f.origem || NG.origemBate(l, f.origem)) && (!f.cidade || l.cidade === f.cidade);
   const semOS = (l) => Number(l.etapa_ordem || 0) < COM_OS;
   const chegou = (l, ordem) => Number(l.etapa_ordem || 0) >= ordem;
   // 04/12: a regra única de busca (NG.busca). Com busca, o lead aparece mesmo com OS, fora do período ou de outra aba
@@ -270,7 +270,7 @@
         <td>${l.vez && !saida ? `<span class="ld-vez ${esc(l.vez)}" title="${esc(VEZ_AJUDA[l.vez] || '')}">${esc(VEZ[l.vez] || l.vez)}</span>` : '<span class="apagado">—</span>'}${l.dono ? `<small>dono: ${esc(l.dono)}</small>` : ''}</td>
         <td>${prazoCel(l)}${l.ultima_em ? `<small title="Última movimentação">últ. ${esc(NG.fmtDataHora(l.ultima_em))}</small>` : ''}</td>
         <td>${esc(l.plano || '—')}${l.comissao_prevista ? `<small>comissão ${esc(NG.fmtMoeda(l.comissao_prevista))}</small>` : ''}</td>
-        <td>${esc(ORIGEM[l.origem] || l.origem || '—')}</td></tr>`;
+        <td>${esc(NG.comAgencia(l, ORIGEM[l.origem] || l.origem || '—'))}</td></tr>`;
     }).join('') : `<tr><td colspan="8" class="vazio">${!leads.length ? 'Nenhum lead ainda.' : temBusca() ? NG.buscaVazio(NG.busca(f.q), 'Nenhum lead com essa busca.') : 'Nenhum lead neste filtro.'}</td></tr>`;
     const semOsTotal = R.filter(semOS).length;
     document.getElementById('rodape').textContent = `${NG.fmtNum(L.length)} lead${L.length === 1 ? '' : 's'}${L.length > 500 ? ' (mostrando os 500 primeiros: refine a busca)' : ''} de ${NG.fmtNum(semOsTotal)} sem OS · de quem entrou por último para o mais antigo`;
@@ -295,7 +295,7 @@
     document.getElementById('f-saida').innerHTML = op(cfg.saida.filter((s) => s.codigo !== 'teste_duplicada').map((s) => [s.codigo, s.nome]), 'Saída: qualquer motivo');
     const origens = [...new Set(leads.map((l) => l.origem).filter(Boolean))].sort();
     const cidades = [...new Set(leads.map((l) => l.cidade).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    document.getElementById('f-origem').innerHTML = op(origens.map((o) => [o, ORIGEM[o] || o]), 'Todas as origens');
+    document.getElementById('f-origem').innerHTML = op(NG.origemOpcoes(leads, origens.map((o) => [o, ORIGEM[o] || o])), 'Todas as origens');
     document.getElementById('f-cidade').innerHTML = op(cidades.map((c) => [c, c]), 'Todas as cidades');
     if (f.etapa && etapaOrdem[f.etapa] >= COM_OS) f.etapa = '';   // link antigo para uma etapa com OS: essas estão em Vendas
   }
@@ -315,6 +315,7 @@
       lerLeads(),
       NG.sb.from('config_lead').select('tipo, codigo, nome, ordem, ajuda').order('ordem'),
       NG.sb.from('config_canais').select('canal, nome'),   // 0302: os nomes dos canais vêm do banco
+      NG.origemAgencias(),   // 0528: "Meta Ads · <agência>"
     ]);
     if (rk && !rk.error) (rk.data || []).forEach((k) => { if (!ORIGEM[k.canal]) ORIGEM[k.canal] = k.nome; });
     if (rl.error) { tbody.innerHTML = `<tr><td colspan="8" class="vazio">${esc(NG.msgErro(rl.error))}</td></tr>`; return; }
@@ -326,7 +327,7 @@
   function csv() {
     const cols = ['criado_em', 'nome', 'telefone', 'cidade', 'origem', 'etapa_nome', 'status_nome', 'destino', 'vez', 'prazo_em', 'saida_nome', 'saida_sub', 'volta_em', 'plano', 'comissao_prevista', 'dono', 'ultima_em'];
     const L = filtrados(leads.filter((l) => noRecorte(l, per.valor())));
-    const linhas = [cols.join(';')].concat(L.map((l) => cols.map((c) => `"${String(l[c] == null ? '' : l[c]).replace(/"/g, '""')}"`).join(';')));
+    const linhas = [cols.join(';')].concat(L.map((l) => cols.map((c) => `"${String(c === 'origem' ? NG.comAgencia(l, ORIGEM[l.origem] || l.origem || '') : l[c] == null ? '' : l[c]).replace(/"/g, '""')}"`).join(';')));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     a.download = `niogen_leads_${NG.diaSP().replace(/-/g, '')}.csv`;

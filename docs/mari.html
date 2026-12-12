@@ -35,10 +35,10 @@
 <link rel="stylesheet" href="assets/app.css?v=101226-1308">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=081226-relatorios"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-socio2"></script>
+<script src="assets/ficha.js?v=111226-agencia"></script>
 </head>
 <body>
 <div class="app">
@@ -243,11 +243,15 @@
       NG.sb.from('mari_erros').select('id, conversa_id, no_n8n, mensagem, created_at').gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(1000),
       NG.sb.from('v_mari_quadro').select('*').limit(2000),
       NG.sb.from('config_mari_colunas').select('codigo, nome, descricao, ordem, etapas, cor, recolhida, aceita_arrastar, motivos').eq('ativo', true).order('ordem'),
+      NG.origemAgencias(),   // 0528: "Meta Ads · <agência>"
     ]);
     if (rc.error) { NG.toast(NG.msgErro(rc.error), 'bad'); tbody.innerHTML = `<tr><td colspan="5" class="vazio">${esc(NG.msgErro(rc.error))}</td></tr>`; return; }
     // erro da cadência não derruba a tela, mas aparece (antes era engolido em silêncio)
     if (rk.error) NG.toast(`Cadência indisponível: ${NG.msgErro(rk.error)}`, 'bad');
     convs = rc.data || [];
+    const origemSel = fOrigem.value;
+    NG.preencherSelect(fOrigem, NG.origemOpcoes(convs, Object.entries(ORIGENS_MARI)), 'Todas as origens');   // 0528: uma opção por agência
+    fOrigem.value = origemSel;
     cad = Object.fromEntries(((rk.error ? [] : rk.data) || []).map((c) => [c.conversa_id, c]));
     planos = Object.fromEntries((rp.data || []).map((p) => [p.codigo, p]));
     erros = re.data || [];
@@ -455,7 +459,7 @@
       (!comPeriodo || b || colDe(c) !== 'encerrada' || NG.noPeriodo(ultimaDe(c), p) || NG.noPeriodo(c.created_at, p)) &&
       (!fCidade.value || c.cidade === fCidade.value) &&
       (!fVez.value || (qd[c.id] && qd[c.id].vez === fVez.value)) &&
-      (!fOrigem.value || c.origem === fOrigem.value) &&
+      (!fOrigem.value || NG.origemBate(c, fOrigem.value)) &&
       NG.buscaCasa(b, { conversa: c.id, venda: c.venda_id, textos: [nomeDe(c), c.nome_contato, bairroDe(c), c.cidade, nv && c.venda_id ? nv[c.venda_id] : null], digitos: [c.telefone, c.cep] }));
   }
   // ------------------------------------------------------------------ Quadro / termômetro (0072)
@@ -547,7 +551,7 @@
   }
   const ORIGEM_CURTA = { meta_ads: 'Meta', instagram: 'Instagram', facebook: 'Facebook', site: 'Site', fila_vero: 'Fila Vero', indicacao: 'Indicação', direto: 'Direto', teste: 'Teste' };
   function origemCard(c, q) {
-    const o = ORIGEM_CURTA[c.origem] || c.origem || '';
+    const o = NG.comAgencia(c, ORIGEM_CURTA[c.origem] || c.origem || '');
     const ad = q && (q.ad_nome || q.adset_nome);
     return { txt: [o, ad].filter(Boolean).join(' · '), title: q && q.ad_nome ? [q.campanha_nome, q.adset_nome, q.ad_nome].filter(Boolean).join(' › ') : '' };
   }
@@ -1128,7 +1132,7 @@
       ['Alertas', (c) => (q(c).alertas || []).map((a) => ALERTA[a] || a).join(', ')], ['Situação', (c) => situacao(c).txt],
       ['Chatwoot', (c) => (CW[c.chatwoot_status] || [''])[0]], ['Atribuída a', atribuidaDe], ['Etiquetas', (c) => (c.chatwoot_etiquetas || []).join(', ')],
       ['Etapa', (c) => ETAPAS_MARI[c.etapa] || c.etapa],
-      ['Origem', (c) => ORIGENS_MARI[c.origem] || c.origem], ['Bairro', bairroDe], ['Cidade', (c) => c.cidade], ['Plano', planoTxt], ['Forma', (c) => FORMA[c.forma_pagamento] || ''],
+      ['Origem', (c) => NG.comAgencia(c, ORIGENS_MARI[c.origem] || c.origem)], ['Bairro', bairroDe], ['Cidade', (c) => c.cidade], ['Plano', planoTxt], ['Forma', (c) => FORMA[c.forma_pagamento] || ''],
       ['Valor', valorDe], ['Próximo passo', (c) => proximo(c).txt], ['Abertura', (c) => NG.fmtDataHora(c.created_at)], ['Última mensagem', (c) => NG.fmtDataHora(ultimaDe(c))]];
     const aspas = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
     const csv = [cols.map((c) => aspas(c[0])).join(';')].concat(filtradas().map((c) => cols.map(([, f]) => aspas(f(c))).join(';'))).join('\r\n');
@@ -1199,7 +1203,7 @@
     const c = convs.find((x) => x.id === id);
     if (!c) return;
     document.getElementById('d-titulo').textContent = contatoDe(c);
-    document.getElementById('d-sub').innerHTML = `${pilula(c)} · ${esc(ORIGENS_MARI[c.origem] || c.origem)} · aberta ${esc(NG.fmtDataHora(c.created_at))}`;
+    document.getElementById('d-sub').innerHTML = `${pilula(c)} · ${esc(NG.comAgencia(c, ORIGENS_MARI[c.origem] || c.origem))} · aberta ${esc(NG.fmtDataHora(c.created_at))}`;
     corpo.innerHTML = '<div class="vazio">Carregando a conversa…</div>';
     document.getElementById('d-links').innerHTML = '';
     NG.gaveta.abrir(gav, { foco: false });

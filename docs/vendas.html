@@ -37,10 +37,10 @@
 </script>
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=081226-relatorios"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-socio2"></script>
+<script src="assets/ficha.js?v=111226-agencia"></script>
 <script src="assets/vendasos.js?v=041226-busca2"></script>
 </head>
 <body>
@@ -120,7 +120,7 @@
     return d.vendas.filter((v) => (q || NG.noPeriodo(V.dataOS(v), p))
       && V.casaBusca(v, q, render)
       && (!fVendedor.value || v.vendedor_id === fVendedor.value)
-      && (!fOrigem.value || v.origem === fOrigem.value)
+      && (!fOrigem.value || NG.origemBate(v, fOrigem.value))
       && (!fComissao.value || V.comissaoDe(v, st(v)).id === fComissao.value));
   }
   const filtradas = () => base().filter((v) => aba === 'todas' || !!fBusca.value.trim() || st(v) === aba);
@@ -188,7 +188,7 @@
   }
 
   async function carregar() {
-    const [dados, rr] = await Promise.all([V.carregar(), NG.sb.rpc('painel_meta_ritmo', { p_hoje: NG.diaSP() })]);
+    const [dados, rr] = await Promise.all([V.carregar(), NG.sb.rpc('painel_meta_ritmo', { p_hoje: NG.diaSP() }), NG.origemAgencias()]);   // 0528: "Meta Ads · <agência>"
     if (dados.erro) { NG.toast(NG.msgErro(dados.erro), 'bad'); tbody.innerHTML = `<tr><td colspan="8" class="vazio">${esc(NG.msgErro(dados.erro))}</td></tr>`; return; }
     d = dados;
     ritmo = rr && !rr.error ? rr.data : null;
@@ -196,7 +196,7 @@
     const guarda = [fVendedor.value, fOrigem.value];
     const vend = [...new Map(d.vendas.filter((v) => v.vendedor_id).map((v) => [v.vendedor_id, v.vendedor_nome || '—'])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
     NG.preencherSelect(fVendedor, vend, 'Todos os vendedores');
-    NG.preencherSelect(fOrigem, Object.entries(NG.ORIGENS).filter(([k]) => d.vendas.some((v) => v.origem === k)), 'Todas as origens');
+    NG.preencherSelect(fOrigem, NG.origemOpcoes(d.vendas, Object.entries(NG.ORIGENS).filter(([k]) => d.vendas.some((v) => v.origem === k))), 'Todas as origens');
     fVendedor.value = guarda[0]; fOrigem.value = guarda[1];
     // 22/11 (Placar): ?vendedor= ?origem= ?q= chegam do Placar e valem só na 1ª carga
     if (!window.NGvdUrl) {

@@ -35,11 +35,11 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=071226-paginas"></script>
+<script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=081226-relatorios"></script>
 <script src="assets/vendasos.js?v=041226-busca2"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-socio2"></script>
+<script src="assets/ficha.js?v=111226-agencia"></script>
 <style>
   :root { --db-inst: #32E000; --db-venda: #4C97EA; --db-rec: #22D3EE; --db-rosa: #FF4D6D; --db-laranja: #F2B84B; --db-roxo: #A78BFA; }
   .db-bloco { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -308,6 +308,7 @@
       NG.jornada(),
       NG.sb.from('config_lead').select('tipo, codigo, nome, ordem, ajuda').order('ordem'),
       veMari ? NG.sb.rpc('biometria_radar') : null,
+      NG.origemAgencias(),   // 0528: "Meta Ads · <agência>"
     ]);
     if (rv.error) { NG.toast(NG.msgErro(rv.error), 'bad'); document.getElementById('lista-acao').innerHTML = `<div class="placeholder">${esc(NG.msgErro(rv.error))}</div>`; return; }
     vendas = rv.data || [];
@@ -444,7 +445,7 @@
       </div></section>`);
     // 3 · Venda bruta (vendido_em, qualquer origem) e por canal
     const porCanal = new Map();
-    x.vb.forEach((v) => { const k = v.origem || ''; porCanal.set(k, (porCanal.get(k) || 0) + 1); });
+    x.vb.forEach((v) => { const k = NG.origemChave(v); porCanal.set(k, (porCanal.get(k) || 0) + 1); });
     const canais = [...porCanal.entries()].sort((a, b) => b[1] - a[1]);
     const CORES = ['#C6F432', 'var(--db-rec)', 'var(--db-rosa)', 'var(--db-laranja)', 'var(--db-roxo)', 'var(--db-venda)', 'var(--muted)'];
     const mxC = Math.max(1, ...canais.map((c) => c[1]));
@@ -452,9 +453,10 @@
       <div class="db-card-cab"><span class="db-rot">Venda bruta</span><span class="db-tag">${x.atual ? 'mês' : 'fechado'}</span></div>
       <div class="db-big" style="color:var(--db-rosa)">${N(x.vb.length)}</div>
       <div class="db-sub">${x.atual ? `Tendência <b>${N(x.projVendas)}</b> · ` : ''}${x.canc ? `${pl(x.canc, 'cancelada', 'canceladas')}` : 'nenhuma cancelada'}</div>
-      <div class="db-linhas">${canais.length ? canais.slice(0, 6).map(([k, n], i) => {
+      <div class="db-linhas">${canais.length ? canais.slice(0, 8).map(([k, n], i) => {
         const href = time && k ? `leads.html?aba=todos&origem=${encodeURIComponent(k)}` : null;
-        const nome = NG.ORIGENS[k] || k || 'Sem origem';
+        const [o, ag] = k.split('|');
+        const nome = [NG.ORIGENS[o] || o || 'Sem origem', ag].filter(Boolean).join(' · ');
         return `<div class="db-lin"><span>${href ? `<a href="${esc(href)}" style="color:inherit">${esc(nome)}</a>` : esc(nome)}</span><b>${N(n)}</b><div class="bar"><i style="width:${(n / mxC) * 100}%;--c:${CORES[i % CORES.length]}"></i></div></div>`;
       }).join('') : '<span class="db-sub">Nenhuma venda no mês.</span>'}</div></section>`);
     // 4 · Tendências
