@@ -483,7 +483,7 @@
       ['Etapa', ll.etapa_nome || fnome.etapa[c.funil_etapa] || NOME_ET[c.etapa]],
       ['Status', ll.status_nome],
       ['Entrou em', ll.criado_em || c.created_at ? NG.fmtDataHora(ll.criado_em || c.created_at) : ''],
-      ['Origem', origem ? NG.comAgencia({ origem, conversa_id: c.id }, (canais || {})[origem] || origem) : ''],
+      ['Origem', origem ? NG.comAgencia({ origem, conversa_id: atual }, (canais || {})[origem] || origem) : ''],
       ['Atende', comQuem(c).replace(/^com /, '')],
     ]);
     const valor = ll.valor_mensal != null ? ll.valor_mensal : c.valor_mes;
