@@ -233,31 +233,65 @@
     + 'chatwoot_conversation_id, humano_atribuido, nao_contatar, agendamento_retorno, ultima_msg_lead_at, ultima_msg_mari_at, created_at, updated_at, '
     + 'chatwoot_status, chatwoot_agente, chatwoot_time, chatwoot_etiquetas, chatwoot_sync_em, cadencia_passo';
 
+  // 11/12 (P022, Ricardo: "Sim, consertar"): o quadro vinha da v_mari_quadro, que calcula a cadência de TODAS as conversas (~8 s, estourava
+  // o limite do banco: "Quadro indisponível"). Agora vem da v_mari_quadro_jornada (as mesmas linhas, sem a cadência) e a tela desenha;
+  // a v_mari_cadencia chega depois e completa as 7 colunas dela. A hora do toque dentro do horário permitido (mari_proximo_horario) sai
+  // de config_regras.mari_horario_toques; sem "todos os dias" depende de feriado: a tela mostra o toque sem a hora.
+  let cadPedida = null, horaToques = null;
+  function toqueNoHorario(iso) {
+    const h = horaToques;
+    if (!iso || !h || !h.todos_os_dias) return null;
+    const min = (x, padrao) => { const [a, m] = String(x || padrao).split(':').map(Number); return a * 60 + (m || 0); };
+    const abre = min(h.abre, '06:00'), fecha = min(h.fecha, '24:00');
+    const l = new Date(new Date(iso).getTime() - 3 * 3600000);   // hora de Brasília (sem horário de verão)
+    const agora = l.getUTCHours() * 60 + l.getUTCMinutes();
+    if (agora >= abre && agora < fecha) return iso;
+    return new Date(Date.UTC(l.getUTCFullYear(), l.getUTCMonth(), l.getUTCDate() + (agora >= fecha ? 1 : 0), 3, abre)).toISOString();
+  }
+  function juntarCadencia() {
+    Object.values(qd).forEach((q) => {
+      const k = cad[q.id] || {};
+      q.proximo_passo = k.proximo_passo || null; q.proximo_em = k.proximo_em || null; q.pode_enviar = k.pode_enviar; q.bloqueio = k.bloqueio;
+      q.contatos_hoje = k.toques_hoje; q.contatos_mes = k.toques_mes; q.proximo_toque_em = toqueNoHorario(k.proximo_em);
+    });
+  }
+  function carregarCadencia() {   // uma por vez: a anterior ainda em voo serve
+    if (cadPedida) return;
+    cadPedida = Promise.all([
+      NG.sb.from('v_mari_cadencia').select('*'),
+      NG.sb.from('config_regras').select('valor').eq('chave', 'mari_horario_toques').maybeSingle(),
+    ]).then(([rk, rh]) => {
+      if (!rh.error && rh.data) horaToques = rh.data.valor;
+      // erro da cadência não derruba a tela, mas aparece (antes era engolido em silêncio); fica a última leitura boa
+      if (rk.error) { NG.toast(`Cadência indisponível: ${NG.msgErro(rk.error)}`, 'bad'); return; }
+      cad = Object.fromEntries((rk.data || []).map((c) => [c.conversa_id, c]));
+      juntarCadencia();
+    }, () => {}).finally(() => { cadPedida = null; if (pronta) render(); });
+  }
+  let pronta = false;   // a 1ª carga já desenhou
+
   async function carregar() {
     const pOp = NG.rpcOportunidades();   // 0108: em paralelo com o resto · 14/11: a mesma resposta dividida entre abas
     teto = await NG.tetoContato();
-    const [rc, rk, rp, re, rq, rcol] = await Promise.all([
+    const [rc, rp, re, rq, rcol] = await Promise.all([
       NG.todas(() => NG.sb.from('mari_conversas').select(COLS).order('updated_at', { ascending: false }).order('id')),   // 07/12: páginas de 1.000 (a API corta em 1.000)
-      NG.sb.from('v_mari_cadencia').select('*'),
       NG.sb.from('config_planos').select('codigo, nome, nome_curto, preco, preco_cartao'),
       NG.sb.from('mari_erros').select('id, conversa_id, no_n8n, mensagem, created_at').gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(1000),
-      NG.sb.from('v_mari_quadro').select('*').limit(2000),
+      NG.sb.from('v_mari_quadro_jornada').select('*').limit(2000),   // 11/12 (P022): sem a cadência
       NG.sb.from('config_mari_colunas').select('codigo, nome, descricao, ordem, etapas, cor, recolhida, aceita_arrastar, motivos').eq('ativo', true).order('ordem'),
       NG.origemAgencias(),   // 0528: "Meta Ads · <agência>"
     ]);
     if (rc.error) { NG.toast(NG.msgErro(rc.error), 'bad'); tbody.innerHTML = `<tr><td colspan="5" class="vazio">${esc(NG.msgErro(rc.error))}</td></tr>`; return; }
-    // erro da cadência não derruba a tela, mas aparece (antes era engolido em silêncio)
-    if (rk.error) NG.toast(`Cadência indisponível: ${NG.msgErro(rk.error)}`, 'bad');
     convs = rc.data || [];
     const origemSel = fOrigem.value;
     NG.preencherSelect(fOrigem, NG.origemOpcoes(convs, Object.entries(ORIGENS_MARI)), 'Todas as origens');   // 0528: uma opção por agência
     fOrigem.value = origemSel;
-    cad = Object.fromEntries(((rk.error ? [] : rk.data) || []).map((c) => [c.conversa_id, c]));
     planos = Object.fromEntries((rp.data || []).map((p) => [p.codigo, p]));
     erros = re.data || [];
     // 0072: sem a view (erro) a tela segue funcionando, só sem termômetro e com tudo em Qualificando.
     if (rq.error) NG.toast(`Quadro indisponível: ${NG.msgErro(rq.error)}`, 'bad');
     qd = Object.fromEntries(((rq.error ? [] : rq.data) || []).map((q) => [q.id, q]));
+    juntarCadencia();   // com a última cadência lida, até a nova chegar
     colunas = (rcol.data || []);
     const semMapa = [...new Set(Object.values(qd).filter((q) => !q.coluna).map((q) => q.etapa_chave))];
     if (semMapa.length) console.warn('[mari] etapa(s) sem coluna em config_mari_colunas — caem em Qualificando:', semMapa);
@@ -306,8 +340,10 @@
       if (!primeira && sigCard[c.id] !== sig) acesos.add(c.id);
       sigCard[c.id] = sig;
     });
+    carregarCadencia();
     contexto();
     render();
+    pronta = true;
     if (NG.carregarCaixas) NG.carregarCaixas(convs.map((c) => c.chatwoot_conversation_id)).then((novo) => { if (novo) render(); }, () => {});   // 0467
     if (acesos.size) setTimeout(() => { acesos.clear(); document.querySelectorAll('.mav.acende').forEach((x) => x.classList.remove('acende')); }, 2600);
   }
@@ -411,7 +447,7 @@
     const k = cad[c.id];
     if (!k || !k.proximo_passo) {
       if (k && k.bloqueio) return { txt: k.bloqueio === 'aguardando a Mari responder' || k.bloqueio === 'Mari respondendo agora' ? 'Mari respondendo' : `Cadência parada · ${k.bloqueio}`, nivel: 'dim' };
-      return { txt: 'Aguardando o cliente', nivel: 'dim' };
+      return { txt: !k && !Object.keys(cad).length && cadPedida ? 'Aguardando o cliente · lendo a cadência…' : 'Aguardando o cliente', nivel: 'dim' };
     }
     const nome = PASSO[k.proximo_passo] || k.proximo_passo;
     if (k.pode_enviar) return { txt: `${nome} agora`, nivel: 'warn' };
@@ -528,7 +564,7 @@
     if (!q.proximo_passo) return null;
     const nome = PASSO[q.proximo_passo] || q.proximo_passo;
     if (q.pode_enviar) return { txt: `toque ${nome} agora`, cls: 'warn' };
-    const em = q.proximo_toque_em || q.proximo_em;   // 0073: já no horário do contrato (domingo/feriado → próximo dia útil)
+    const em = q.proximo_toque_em;   // 0073: já no horário do contrato (domingo/feriado → próximo dia útil)
     return { txt: `toque ${nome}${em ? ` ${quandoCurto(em)}` : ''}`, cls: '' };
   }
   const contadorHtml = (q) => (q ? `<span class="${noTeto(q) ? 'mq-teto' : ''}" title="Contatos ativos com este cliente (sem teto por dia ou mês desde 10/11).">contatos ${NG.contatosTxt(q.contatos_hoje, q.contatos_mes, teto)}</span>` : '');
