@@ -5,7 +5,7 @@
      quais estão pendentes"). Dados numa chamada só: nio_pedidos_lista() (0527, regra 19). A resposta é gravada por
      nio_pedido_acao(); "+ Registrar envio" (o que ficou sem marcar na ficha) por nio_pedido_registrar(). Admin e backoffice.
      14/12 (0539, Ricardo: "quando der algum problema na biometria da Nio, eu vou nessa tela e ativo a venda sem a biometria"): aba
-     Biometrias pendentes = vendas com o link enviado e o cliente sem fazer, de nio_biometrias_pendentes(). "Ativar sem biometria" é o
+     Biometrias pendentes = vendas com o link enviado e o cliente sem fazer, ou crédito aprovado e link não enviado (0540), de nio_biometrias_pendentes(). "Ativar sem biometria" é o
      momento biometria/dispensada da ficha (NG.momento, pela porta; só admin). -->
 <html lang="pt-BR">
 <head>
@@ -53,7 +53,7 @@
     <header class="cab">
       <div>
         <h1>Pedidos à Nio</h1>
-        <div class="sub">Formulários enviados à Nio, até a resposta, e vendas esperando o cliente fazer a biometria.</div>
+        <div class="sub">Formulários enviados à Nio, até a resposta, e vendas com a biometria pendente.</div>
       </div>
       <div class="cab-acoes"><button type="button" class="btn" id="btn-reg">+ Registrar envio</button></div>
     </header>
@@ -92,18 +92,18 @@
   // Última leitura do GED360: link expirado é o que o cliente não consegue mais abrir.
   const ged = (x) => {
     const t = String(x.ged_resultado || '');
-    if (!t) return '<span class="muted">ainda não lido</span>';
+    if (!t) return `<span class="muted">${x.sem_link ? '—' : 'ainda não lido'}</span>`;
     return `<b style="color:var(--${t === 'LINK EXPIRADO' ? 'bad-fg' : 'text'})">${esc(t.charAt(0) + t.slice(1).toLowerCase())}</b><small>lido ${esc(NG.fmtDataHora(x.ged_lido_em))}</small>`;
   };
   function pintarBio() {
     if (erroBio) return `<div class="pn-vazio">Não consegui ler as biometrias: ${esc(erroBio)}</div>`;
     const q = bio.queda;
     const faixa = q ? `<div class="pn-queda"><b>Biometria da Nio ${q.confirmada ? 'fora do ar' : 'parece fora do ar'}</b> desde ${esc(NG.fmtDataHora(q.inicio))}. Com a liberação da Nio, ative as vendas abaixo sem a biometria.</div>` : '';
-    if (!bio.itens.length) return `${faixa}<div class="pn-vazio">Nenhuma venda esperando a biometria do cliente.</div>`;
+    if (!bio.itens.length) return `${faixa}<div class="pn-vazio">Nenhuma venda com a biometria pendente.</div>`;
     return `${faixa}<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Plano</th><th>Link enviado</th><th>GED360</th><th>OS</th><th>Ação</th></tr></thead><tbody>${bio.itens.map((x) => `<tr>
       <td>${quem(x)}</td>
       <td>${esc(x.plano || 'sem plano')}${x.forma_pagamento ? `<small>${esc(NG.FORMAS[x.forma_pagamento] || x.forma_pagamento)}</small>` : ''}</td>
-      <td class="quando">${x.enviado_em ? `${esc(NG.fmtDataHora(x.enviado_em))}<small>${esc(haQuanto(x.enviado_em))}</small>` : '—'}</td>
+      <td class="quando">${x.sem_link ? `<b>Não enviado</b><small>crédito aprovado${x.credito_em ? ` ${esc(haQuanto(x.credito_em))}` : ''}</small>` : x.enviado_em ? `${esc(NG.fmtDataHora(x.enviado_em))}<small>${esc(haQuanto(x.enviado_em))}</small>` : '—'}</td>
       <td class="quando">${ged(x)}</td>
       <td>${x.nio_os ? `OS ${esc(x.nio_os)}` : 'sem OS'}</td>
       <td><div class="pn-bts"><button type="button" class="btn btn-sm" data-bio="ler" data-venda="${esc(x.venda_id)}" title="Lê o GED360 agora (uns 10 s): o cliente pode já ter feito">Consultar agora</button>

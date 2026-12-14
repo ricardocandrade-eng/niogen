@@ -1,5 +1,5 @@
 -- id: X259
--- titulo: 0539 (Ricardo, 14/12): Pedidos à Nio › Biometrias pendentes traz toda venda que espera o cliente fazer a biometria, com a leitura do GED360; "Ativar sem biometria" é só do admin, tira da lista e devolve a venda às prontas para o portal
+-- titulo: 0539/0540 (Ricardo, 14/12): Pedidos à Nio › Biometrias pendentes traz toda venda que espera o cliente fazer a biometria (ou com crédito aprovado e link não enviado), com a leitura do GED360; "Ativar sem biometria" é só do admin, tira da lista e devolve a venda às prontas para o portal
 -- tipo: atual
 create or replace function pg_temp.na_lista(p_venda uuid) returns jsonb language sql as $f$
   select x from jsonb_array_elements(public.nio_biometrias_pendentes() -> 'itens') x where x ->> 'venda_id' = p_venda::text $f$;
@@ -7,7 +7,12 @@ create or replace function pg_temp.na_lista(p_venda uuid) returns jsonb language
 select sim.lead_com_venda('Rui X259') as c \gset
 select sim.como('backoffice');
 select public.backoffice_momento(sim.venda(:'c'), 'credito', '{"resultado":"aprovado"}')::text as r \gset
-select sim.confere('crédito aprovado, link ainda não enviado: não espera o cliente, fica fora', pg_temp.na_lista(sim.venda(:'c')) is null);
+select sim.confere('0540: crédito aprovado e link não enviado: aparece, marcado como sem link',
+  (pg_temp.na_lista(sim.venda(:'c')) ->> 'sem_link')::boolean and pg_temp.na_lista(sim.venda(:'c')) ->> 'credito_em' is not null,
+  coalesce(pg_temp.na_lista(sim.venda(:'c'))::text, 'fora da lista'));
+select sim.lead_com_venda('Eva X259') as s \gset
+select sim.como('backoffice');
+select sim.confere('sem crédito gravado: fica fora', pg_temp.na_lista(sim.venda(:'s')) is null);
 
 -- 1) a Nio mandou dois links; vale a leitura do mais novo
 select sim._servico();
@@ -19,7 +24,7 @@ select sim.como('backoffice');
 select coalesce(pg_temp.na_lista(sim.venda(:'c')), '{}')::text as i \gset
 select sim.confere('link enviado: aparece uma vez, com o lead e a leitura mais nova do GED360',
   (select count(*) = 1 from jsonb_array_elements(public.nio_biometrias_pendentes() -> 'itens') x where x ->> 'venda_id' = sim.venda(:'c')::text)
-  and :'i'::jsonb ->> 'ged_resultado' = 'LINK ENVIADO' and :'i'::jsonb ->> 'lead_numero' is not null
+  and not (:'i'::jsonb ->> 'sem_link')::boolean and :'i'::jsonb ->> 'ged_resultado' = 'LINK ENVIADO' and :'i'::jsonb ->> 'lead_numero' is not null
   and (:'i'::jsonb ->> 'enviado_em')::timestamptz > now() - interval '2 hours', :'i');
 
 -- 2) quem não espera o cliente fica fora
