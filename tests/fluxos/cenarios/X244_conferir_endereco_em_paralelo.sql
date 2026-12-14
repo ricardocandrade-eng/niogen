@@ -61,7 +61,9 @@ select sim.confere('formulário enviado à Nio: a linha sai (fica a do retorno d
 select sim._servico();
 update public.mari_conversas set espera_ate = null, espera_em = null, espera_motivo = null where id = :'c';
 select sim.como('backoffice');
-select sim.confere('a espera acabou sem o viável: a linha volta',
+-- o formulário também abre um pedido à Nio (0527): sem encerrá-lo, a linha não volta (0531, X253)
+select public.nio_pedido_acao((select id from public.nio_pedidos where conversa_id = :'c' and resposta is null), 'cancelar')::text as r \gset
+select sim.confere('a espera e o pedido acabaram sem o viável: a linha volta',
   exists (select 1 from jsonb_array_elements(public.live_conferir()) x where x ->> 'conversa_id' = :'c' and x ->> 'tipo' = 'conferir_endereco'), '');
 select sim._servico();
 update public.mari_conversas set nio_viab_resultado = 'viavel', nio_viab_em = now() where id = :'c';
