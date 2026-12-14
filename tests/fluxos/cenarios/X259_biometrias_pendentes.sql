@@ -1,6 +1,6 @@
 -- id: X259
 -- titulo: 0539 (Ricardo, 14/12): Pedidos à Nio › Biometrias pendentes traz toda venda que espera o cliente fazer a biometria, com a leitura do GED360; "Ativar sem biometria" é só do admin, tira da lista e devolve a venda às prontas para o portal
--- tipo: regra_nova
+-- tipo: atual
 create or replace function pg_temp.na_lista(p_venda uuid) returns jsonb language sql as $f$
   select x from jsonb_array_elements(public.nio_biometrias_pendentes() -> 'itens') x where x ->> 'venda_id' = p_venda::text $f$;
 
@@ -30,11 +30,13 @@ select sim.confere('com risco: o cliente já fez, fica fora', pg_temp.na_lista(s
 select sim._servico();
 update public.vendas set biometria_status = 'pendente' where id = sim.venda(:'c');
 
--- 3) a queda do sistema da Nio vem junto
+-- 3) a queda do sistema da Nio vem junto (o radar está desligado desde 18/11: a queda entra direto na tabela)
 select sim.como('backoffice');
 select sim.confere('sem queda aberta: nulo', (public.nio_biometrias_pendentes() -> 'queda') = 'null'::jsonb
   or exists (select 1 from public.biometria_quedas where fim is null));
-select public.biometria_queda_marcar('fora')::text as r \gset
+select sim._servico();
+insert into public.biometria_quedas (inicio, origem, confirmada_em) values (now() - interval '1 hour', 'manual', now());
+select sim.como('backoffice');
 select sim.confere('queda marcada: vem com o início', public.nio_biometrias_pendentes() #>> '{queda,inicio}' is not null,
   (public.nio_biometrias_pendentes() -> 'queda')::text);
 
@@ -42,7 +44,9 @@ select sim.confere('queda marcada: vem com o início', public.nio_biometrias_pen
 select sim.confere('backoffice não ativa sem biometria',
   coalesce(sim.recusa(format($q$select public.backoffice_momento(%L, 'biometria', '{"resultado":"dispensada"}')$q$, sim.venda(:'c'))), '') like '%admin%');
 select sim.como('admin');
-select public.backoffice_momento(sim.venda(:'c'), 'biometria', '{"resultado":"dispensada"}')::text as r \gset
+select sim.confere('admin sem motivo: a porta pede o motivo',
+  coalesce(sim.recusa(format($q$select public.backoffice_momento(%L, 'biometria', '{"resultado":"dispensada"}')$q$, sim.venda(:'c'))), '') like 'MOTIVO_ADMIN%');
+select public.backoffice_momento(sim.venda(:'c'), 'biometria', '{"resultado":"dispensada","motivo":"Sistema de biometria da Nio fora do ar"}')::text as r \gset
 select sim.confere('admin ativa: sai da lista e fica o registro com autor e queda',
   pg_temp.na_lista(sim.venda(:'c')) is null
   and (select biometria_status = 'validada' and biometria_dispensada_por is not null from public.vendas where id = sim.venda(:'c'))

@@ -152,9 +152,12 @@
   async function acaoBio(bt) {
     const x = bio.itens.find((i) => i.venda_id === bt.dataset.venda);
     if (bt.dataset.bio === 'ler') { await NG.bioModal(x.venda_id, x.nome); await carregar(); return; }
-    if (!window.confirm(`Ativar a venda de ${x.nome} sem a biometria?\n\nUse só se a Nio liberou esta venda (sistema de biometria fora do ar). Vale como biometria aprovada: ${x.nio_os ? 'a venda segue para a instalação' : 'a venda volta para "Prontas para o portal" e falta abrir a OS'}${x.forma_pagamento === 'cartao' ? ', e a Mari avisa o cliente do cadastro do cartão' : ''}. Fica registrado quem marcou e não tem desfazer.`)) return;
+    const fd = await NG.modal(`<h3>Ativar sem biometria · ${esc(x.nome)}</h3>
+      <p>Use só se a Nio liberou esta venda. Vale como biometria aprovada: ${x.nio_os ? 'a venda segue para a instalação' : 'a venda volta para "Prontas para o portal" e falta abrir a OS'}${x.forma_pagamento === 'cartao' ? ', e a Mari avisa o cliente do cadastro do cartão' : ''}. Não tem desfazer.</p>
+      <label class="campo">Motivo (fica registrado)<input name="motivo" required minlength="5" value="Sistema de biometria da Nio fora do ar"></label>`);
+    if (!fd) return;
     bt.disabled = true;
-    const r = await NG.momento(x.venda_id, 'biometria', { resultado: 'dispensada' });
+    const r = await NG.momento(x.venda_id, 'biometria', { resultado: 'dispensada', motivo: String(fd.get('motivo')).trim() });   // a porta exige o motivo do admin (0298)
     if (!r) { bt.disabled = false; return; }
     await carregar();
     NGFicha.etapaInicial = null;
