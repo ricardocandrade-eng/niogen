@@ -216,14 +216,34 @@
     const txt = quando ? `${esc(NG.fmtData(quando))} <small style="display:inline">${esc(hm(quando))}</small>` : '<span class="apagado">nunca</span>';
     const a = aviso[v.id];
     const ocupado = lendo[v.id] || (a && a.tipo === 'fila');
-    const bt = podeLer(v) ? `<br><button type="button" class="btn-linha" data-os-ler="${esc(v.id)}" ${ocupado ? 'disabled' : ''} title="${esc(A.ops_os_agora)}">⟳ Atualizar</button>` : '';
+    const bt = podeLer(v) ? `<button type="button" class="btn-linha" data-os-ler="${esc(v.id)}" ${ocupado ? 'disabled' : ''} title="${esc(A.ops_os_agora)}">⟳ Atualizar</button> ` : '';
+    const cp = `<button type="button" class="btn-linha" data-os-copiar="${esc(v.id)}" title="Copia data do agendamento, cliente, OS, status e pendência, para colar no WhatsApp">⧉ Copiar</button>`;
     // O aviso da consulta ao Portal, na própria linha: consultando · na fila · sem mudança · mudou · não deu
     const av = !a ? '' : a.tipo === 'lendo' ? '<span class="op-aviso lendo" role="status"><span class="op-gira" aria-hidden="true">⟳</span> Consultando o Portal da Nio… leva uns 15 segundos</span>'
       : a.tipo === 'fila' ? '<span class="op-aviso fila" role="status"><span class="op-gira" aria-hidden="true">⟳</span> Na fila: o Portal está sendo consultado, OS por OS</span>'
         : a.tipo === 'igual' ? `<span class="op-aviso igual" role="status">✓ Conferida às ${esc(a.em)}: nada mudou</span>`
           : a.tipo === 'mudou' ? `<span class="op-aviso mudou" role="status">● Mudou às ${esc(a.em)}: veja o status</span>`
             : `<span class="op-aviso erro" role="status">⚠ ${esc(a.txt)}</span>`;
-    return `<span title="${quando ? esc(`Última mudança vista por ${o.origem_ultima === 'osab' ? 'OSAB' : 'Operador de OS'} em ${NG.fmtDataHora(o.mudou_em)}. Conferência sem mudança não troca esta data.`) : ''}">${txt}</span>${bt}${av}`;
+    return `<span title="${quando ? esc(`Última mudança vista por ${o.origem_ultima === 'osab' ? 'OSAB' : 'Operador de OS'} em ${NG.fmtDataHora(o.mudou_em)}. Conferência sem mudança não troca esta data.`) : ''}">${txt}</span><br>${bt}${cp}${av}`;
+  }
+  // 14/12 (Ricardo: botão de copiar em cada linha, para colocar no WhatsApp). Status e pendência com o texto exato da Nio;
+  // OS em pendência sem código na leitura diz isso, não inventa.
+  function textoCopiar(v) {
+    const o = os(v) || {}, s = st(v), dd = dia(v);
+    const pd = o.pendencia || [v.nio_pendencia_cod, v.nio_pendencia_desc].filter(Boolean).join(' - ');
+    return [
+      `Data agendamento: ${dd ? [NG.fmtDiaISO(dd), V.turno(v, o)].filter(Boolean).join(' · ') : 'sem data'}`,
+      `Cliente: ${v.cliente_nome || '—'}`,
+      `OS: ${v.nio_os || '—'}`,
+      `Status: ${V.textoNio(o) || V.STATUS_POR[s].nome}`,
+      `Pendência: ${pd || (s === 'pendencia' ? 'a Nio não informou o código' : 'nenhuma')}`,
+    ].join('\n');
+  }
+  async function copiar(id) {
+    const v = d.vendas.find((x) => x.id === id);
+    if (!v) return;
+    try { await navigator.clipboard.writeText(textoCopiar(v)); NG.toast('Copiado. É só colar no WhatsApp.', 'ok'); }
+    catch (_) { NG.toast('O navegador não deixou copiar. Clique na página e tente de novo.', 'bad'); }
   }
 
   function renderFaixa(b) {
@@ -458,9 +478,11 @@
   tbody.addEventListener('click', (ev) => {
     const o = ev.target.closest('[data-os-ler]');
     if (o) { ev.stopPropagation(); lerOs(o.dataset.osLer); return; }
+    const c = ev.target.closest('[data-os-copiar]');
+    if (c) { ev.stopPropagation(); copiar(c.dataset.osCopiar); return; }
     const tr = ev.target.closest('tr[data-id]'); if (tr) abrir(tr, ev.ctrlKey || ev.metaKey);
   });
-  tbody.addEventListener('auxclick', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.button === 1 && !ev.target.closest('[data-os-ler]')) abrir(tr, true); });
+  tbody.addEventListener('auxclick', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.button === 1 && !ev.target.closest('[data-os-ler], [data-os-copiar]')) abrir(tr, true); });
   tbody.addEventListener('keydown', (ev) => { const tr = ev.target.closest('tr[data-id]'); if (tr && ev.key === 'Enter' && ev.target === tr) abrir(tr, false); });
   [fBusca, fReag, fConf].forEach((el) => el.addEventListener('input', render));
   NG.ligarBusca(fBusca);   // 04/12: "641" + Enter abre a ficha do lead
