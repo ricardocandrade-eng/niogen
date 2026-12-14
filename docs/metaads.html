@@ -55,7 +55,7 @@
      14/12 (0534, Ricardo: "No topo, coloque os quantitativos" · "coloque o nome do lead. E ao passar o nome sobre o mouse, coloque
        o endereço completo" · "coloque uma paginação"): blocos de total acima das abas (cliques, conversas, sem viabilidade, crédito
        negado, com cobertura, crédito aprovado, venda, instalado), contados das MESMAS linhas da lista (meta_ads_conversas) — clicar
-       num bloco filtra a lista; nome do lead com o endereço completo no mouse (também para a agência, decisão do Ricardo: "Agência
+       num bloco filtra a lista; nome do lead e, no CEP, o endereço completo com botão de copiar (também para a agência, decisão do Ricardo: "Agência
        vê tudo"); lista em páginas. O link "Para onde foram…" abre para a agência (TELAS_AGENCIA, app.js).
      Dados, numa rodada só (regra 19): meta_ads_diario, meta_ads_anuncios, meta_ads_dia(), config_meta_ads_regras,
      meta_ads_conta_saldo (menos a agência), v_meta_ads_posicionamento_7d, meta_ads_posicionamento_diario, meta_ads_conjuntos
@@ -170,8 +170,10 @@
   .cv-pag .cv-pag-n { color: var(--muted); margin-right: auto; }
   .cv-pag select { font: inherit; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); color: inherit; }
   .cv-tab .cv-nome { display: block; max-width: 180px; overflow-wrap: anywhere; font-weight: 600; }
-  .cv-tab .cv-nome[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
-  .ma-g-tab.cv-tab td:first-child > small.cv-end { display: none; }   /* no celular não há mouse: o endereço completo aparece escrito */
+  /* 14/12 (Ricardo: "O endereço completo pode ficar sobre o CEP… ter uma forma dele conseguir copiar"): quadro com o endereço e Copiar */
+  .cv-tab .cv-cep { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); white-space: nowrap; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .cv-pop { position: absolute; z-index: 1000; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); font-size: 13px; line-height: 1.5; }
+  .cv-pop p { margin: 0 0 8px; user-select: text; overflow-wrap: anywhere; }
   /* 14/12 (0534): os totais do período, no topo */
   .tt { margin: 10px 0 0; }
   .tt h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
@@ -195,7 +197,7 @@
     .cv-tab td::before { content: attr(data-rot); display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
     .cv-tab td[data-rot="Anúncio"], .cv-tab td[data-rot="Situação agora"], .cv-tab td[data-rot="Atendimento"] { grid-column: 1 / -1; }
     .cv-tab .cv-ad { max-width: none; }
-    .cv-tab td[data-rot="Lead"] { grid-column: 1 / -1; } .cv-tab .cv-nome { max-width: none; } .ma-g-tab.cv-tab td:first-child > small.cv-end { display: block; }
+    .cv-tab td[data-rot="Lead"] { grid-column: 1 / -1; } .cv-tab .cv-nome { max-width: none; }
   }
   /* nome comprido de campanha não empurra as tabelas de Atendimento e Por que saíram para fora da tela */
   .ma-g-tab th { white-space: normal; vertical-align: bottom; line-height: 1.25; }   /* 10/12: título comprido quebra em vez de alargar a tabela */
@@ -1540,8 +1542,41 @@
       gConv.open = true; gConv.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
   }
+  // Endereço completo no CEP: o mouse abre (e some ao sair), o clique ou toque fixa; clicar fora, Esc ou redesenhar a lista fecha.
+  let popEnd = null, popDe = null, popFixo = false, popT = null;
+  function fecharEnd() { clearTimeout(popT); if (popEnd) popEnd.remove(); popEnd = null; popDe = null; popFixo = false; }
+  function abrirEnd(b) {
+    clearTimeout(popT);
+    if (popDe === b) return;
+    fecharEnd();
+    popDe = b;
+    popEnd = document.createElement('div');
+    popEnd.className = 'cv-pop';
+    popEnd.innerHTML = `<p>${esc(b.dataset.end)}</p><button type="button" class="btn btn-ghost">Copiar endereço</button>`;
+    const txt = b.dataset.end, p = popEnd.querySelector('p');
+    popEnd.querySelector('button').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(txt); fecharEnd(); NG.toast('Endereço copiado', 'ok'); }
+      catch (e) { popFixo = true; getSelection().selectAllChildren(p); NG.toast('Não deu para copiar sozinho: o endereço está selecionado, copie com Ctrl+C.', 'bad'); }
+    });
+    popEnd.addEventListener('pointerenter', () => clearTimeout(popT));
+    popEnd.addEventListener('pointerleave', sairEnd);
+    document.body.appendChild(popEnd);
+    const r = b.getBoundingClientRect(), h = popEnd.offsetHeight;
+    popEnd.style.left = `${Math.max(12, Math.min(r.left, document.documentElement.clientWidth - popEnd.offsetWidth - 12)) + scrollX}px`;
+    popEnd.style.top = `${(r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6) + scrollY}px`;
+  }
+  function sairEnd() { clearTimeout(popT); if (!popFixo) popT = setTimeout(fecharEnd, 300); }
+  const cepDe = (ev) => (ev.target.closest ? ev.target.closest('.cv-cep') : null);
+  document.getElementById('c-conv').addEventListener('pointerover', (ev) => { const b = cepDe(ev); if (b && ev.pointerType === 'mouse' && !popFixo) abrirEnd(b); });
+  document.getElementById('c-conv').addEventListener('pointerout', (ev) => { if (cepDe(ev) && ev.pointerType === 'mouse') sairEnd(); });
+  document.addEventListener('click', (ev) => {
+    const b = cepDe(ev);
+    if (b) { if (popDe === b && popFixo) fecharEnd(); else { abrirEnd(b); popFixo = true; } } else if (popEnd && !popEnd.contains(ev.target)) fecharEnd();
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && popEnd) { const b = popDe; fecharEnd(); b.focus(); } });
   function pintarConversas() {
     const alvo = document.getElementById('c-conv');
+    fecharEnd();
     if (!convDados) return;
     const todas = convDados.linhas || [];
     const f = document.getElementById('cv-filtro').value;
@@ -1560,19 +1595,19 @@
     // 1 … 4 [5] 6 … 12
     const nums = [...new Set([1, convPag - 1, convPag, convPag + 1, nPag])].filter((n) => n >= 1 && n <= nPag);
     const pags = nums.map((n, i) => `${i && n - nums[i - 1] > 1 ? '<span class="apagado">…</span>' : ''}<button type="button" data-pag="${n}"${n === convPag ? ' class="on" aria-current="page"' : ''} aria-label="Página ${n}">${n}</button>`).join('');
-    alvo.innerHTML = `<table class="ma-g-tab cv-tab"><thead><tr><th>Lead</th><th>Anúncio</th><th title="O CEP e o número que o cliente informou à Mari.">Endereço</th>
+    alvo.innerHTML = `<table class="ma-g-tab cv-tab"><thead><tr><th>Lead</th><th>Anúncio</th><th title="O CEP e o número que o cliente informou. Passe o mouse ou clique no CEP para ver e copiar o endereço completo.">Endereço</th>
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
         <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. ${esc(JORNADA_CV[6])}.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
-      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}" title="${esc(x.endereco || 'O lead ainda não informou o endereço.')}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small>${x.endereco ? `<small class="apagado cv-end">${esc(x.endereco)}</small>` : ''}</td>
+      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small></td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
-        <td data-rot="Endereço">${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
+        <td data-rot="Endereço">${x.endereco ? `<button type="button" class="cv-cep" data-end="${esc(x.endereco.replace(/ · /g, ', '))}" aria-label="Ver e copiar o endereço completo">${x.cep ? cep(x.cep) : 'ver endereço'}</button>` : x.cep ? `<span class="cv-mono">${cep(x.cep)}</span>` : ''}${x.cep ? `<small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : x.endereco ? '' : '<span class="apagado">—</span>'}</td>
         <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${jornadaCv(x)}</td>
         <td data-rot="Situação agora">${sitCv(x)}</td><td data-rot="Atendimento">${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
       <nav class="cv-pag" aria-label="Páginas da lista"><span class="cv-pag-n">${N(ini + 1)}–${N(ini + vis.length)} de ${N(lista.length)}</span>
         ${nPag > 1 ? `<button type="button" data-pag="${convPag - 1}"${convPag === 1 ? ' disabled' : ''}>‹ Anterior</button>${pags}<button type="button" data-pag="${convPag + 1}"${convPag === nPag ? ' disabled' : ''}>Próxima ›</button>` : ''}
         <select id="cv-porpag" aria-label="Conversas por página">${[25, 50, 100].map((n) => `<option value="${n}"${n === convPorPag ? ' selected' : ''}>${n} por página</option>`).join('')}</select></nav>
-      <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Passe o mouse no nome para ver o endereço completo. Sem telefone ou CPF do cliente.</p>`;
+      <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Passe o mouse ou clique no CEP para ver e copiar o endereço completo. Sem telefone ou CPF do cliente.</p>`;
     alvo.querySelectorAll('[data-pag]').forEach((b) => b.addEventListener('click', () => { convPag = Number(b.dataset.pag); pintarConversas(); gConv.scrollIntoView({ block: 'start' }); }));
     document.getElementById('cv-porpag').addEventListener('change', (ev) => { convPorPag = Number(ev.target.value); convPag = 1; pintarConversas(); });
   }
