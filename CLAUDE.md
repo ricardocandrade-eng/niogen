@@ -4,13 +4,13 @@
 
 As regras de trabalho do NIOGEN ficam em **um arquivo só**, fora deste repositório, e são carregadas pela linha abaixo:
 
-@C:/Users/ricar/Meu\ Drive/Projetos\ Claude/dharmapro-nio/CLAUDE.md
+@G:/Meu\ Drive/Projetos\ Claude/dharmapro-nio/CLAUDE.md
 
 ## Conferência obrigatória, antes de qualquer tarefa
 
 As regras carregadas têm um título **"### 20. Sistema fechado"**. Se você **não** vê esse título no seu contexto, o import acima
 não carregou. Nesse caso, leia agora, com a ferramenta de leitura, o arquivo inteiro
-`C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio\CLAUDE.md` e siga-o como se estivesse escrito aqui. Sem isso, não comece.
+`G:\Meu Drive\Projetos Claude\dharmapro-nio\CLAUDE.md` e siga-o como se estivesse escrito aqui. Sem isso, não comece.
 
 ## Por que é assim (13/11/2026)
 

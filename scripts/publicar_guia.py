@@ -23,7 +23,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NPX = shutil.which('npx.cmd') or shutil.which('npx') or 'npx'
 CHAVE = 'guia_backoffice'
-PADRAO = os.environ.get('NIOGEN_GUIA') or r'C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio\docs\BACKOFFICE_chatwoot_com_a_mari_051126_1045.md'
+PADRAO = os.environ.get('NIOGEN_GUIA') or r'G:\Meu Drive\Projetos Claude\dharmapro-nio\docs\BACKOFFICE_chatwoot_com_a_mari_051126_1045.md'
 # Nada que pareça segredo vai para o banco (o guia é lido por todo usuário logado).
 PROIBIDO = [r'sk-ant-[A-Za-z0-9]', r'sb_secret_', r'eyJhbGciOi', r'service_role"\s*:\s*"ey', r'EAA[A-Za-z0-9]{40,}']
 

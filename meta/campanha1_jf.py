@@ -33,7 +33,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAIDA = os.path.join(REPO, 'meta', 'campanha1_jf_ids.json')
-IMAGENS_DIR = r'C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio\criativos_nov26'
+IMAGENS_DIR = r'G:\Meu Drive\Projetos Claude\dharmapro-nio\criativos_nov26'
 
 CONTA = 'act_764071346694892'          # CA | Nio Internet 01 – Ricardo (BRL)
 WHATSAPP_MARI = '+553128881265'        # número da Mari na WABA Nio 1419511943295487

@@ -37,7 +37,7 @@ import recriar_criativos_v4 as r4   # noqa: E402  (provar_previa)
 
 REPO = c1.REPO
 SAIDA = os.path.join(REPO, 'meta', 'campanha2_mg_ids.json')
-IMAGENS_DIR = r'C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio\criativos_nov26\campanha2'
+IMAGENS_DIR = r'G:\Meu Drive\Projetos Claude\dharmapro-nio\criativos_nov26\campanha2'
 VERSAO_ARTE = '071126_1725'        # criativos v2 (preço do cartão no Regular); os v1 estão em _v1_preco_boleto/
 CONTA = c1.CONTA
 PAGINA = '1421228191072269'        # Mari Nio Internet

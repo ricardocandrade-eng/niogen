@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PASTA = r'C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio'
+PASTA = r'G:\Meu Drive\Projetos Claude\dharmapro-nio'
 DIARIO = os.path.join(PASTA, 'ESTADO ATUAL — Diário de Bordo.md')
 PENDENCIAS = os.path.join(PASTA, 'PENDENCIAS.md')
 BACKUP = r'C:\Users\ricar\backups\niogen\ULTIMO_BACKUP.txt'

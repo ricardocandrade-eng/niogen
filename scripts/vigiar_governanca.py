@@ -11,7 +11,7 @@ import os
 import re
 import sys
 
-PASTA_PADRAO = r'C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio'
+PASTA_PADRAO = r'G:\Meu Drive\Projetos Claude\dharmapro-nio'
 DIARIO = 'ESTADO ATUAL — Diário de Bordo.md'
 CAIXA = 'Diário — caixa de entrada do Cowork.md'
 INFRA = 'INFRA.md'

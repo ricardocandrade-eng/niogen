@@ -20,7 +20,7 @@ import re
 import shutil
 import sys
 
-PASTA_PADRAO = r'C:\Users\ricar\Meu Drive\Projetos Claude\dharmapro-nio'
+PASTA_PADRAO = r'G:\Meu Drive\Projetos Claude\dharmapro-nio'
 BACKUP_PADRAO = r'C:\Users\ricar\backups\niogen\diario'
 DIARIO = 'ESTADO ATUAL — Diário de Bordo.md'
 CAIXA = 'Diário — caixa de entrada do Cowork.md'
