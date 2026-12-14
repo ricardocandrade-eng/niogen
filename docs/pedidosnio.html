@@ -3,7 +3,10 @@
      Pedidos à Nio: todos os formulários de viabilidade/cadastro enviados à Nio e o que falta de resposta (Ricardo, 11/12: "preciso
      criar uma forma de localizar todos os Forms que enviei para Nio … depois que marco na ficha ele se perde e não consigo saber
      quais estão pendentes"). Dados numa chamada só: nio_pedidos_lista() (0527, regra 19). A resposta é gravada por
-     nio_pedido_acao(); "+ Registrar envio" (o que ficou sem marcar na ficha) por nio_pedido_registrar(). Admin e backoffice. -->
+     nio_pedido_acao(); "+ Registrar envio" (o que ficou sem marcar na ficha) por nio_pedido_registrar(). Admin e backoffice.
+     14/12 (0539, Ricardo: "quando der algum problema na biometria da Nio, eu vou nessa tela e ativo a venda sem a biometria"): aba
+     Biometrias pendentes = vendas com o link enviado e o cliente sem fazer, de nio_biometrias_pendentes(). "Ativar sem biometria" é o
+     momento biometria/dispensada da ficha (NG.momento, pela porta; só admin). -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -32,6 +35,7 @@
   .lista-densa .tab td.pn-bad, .lista-densa .tab td.pn-bad small { color: var(--bad-fg); }
   .pn-nome { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-align: left; }
   .pn-nome:hover { text-decoration: underline; }
+  .pn-queda { margin: 12px 14px 0; padding: 9px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-fg); font-size: 13px; }
   .pn-vazio { padding: 28px 18px; color: var(--muted); font-size: 13.5px; text-align: center; }
   @media (max-width: 760px) {
     .lista.padrao { display: block; } .lista.padrao table.pn-t { min-width: 0; }   /* o app.css esconde a tabela no celular; aqui ela vira cartão */
@@ -49,7 +53,7 @@
     <header class="cab">
       <div>
         <h1>Pedidos à Nio</h1>
-        <div class="sub">Formulários de viabilidade e cadastro enviados à Nio. O pedido fica aqui até a resposta, mesmo se o cliente escrever.</div>
+        <div class="sub">Formulários enviados à Nio, até a resposta, e vendas esperando o cliente fazer a biometria.</div>
       </div>
       <div class="cab-acoes"><button type="button" class="btn" id="btn-reg">+ Registrar envio</button></div>
     </header>
@@ -69,7 +73,10 @@
   const $ = (id) => document.getElementById(id);
   const TIPOS = { lib200: 'Liberação da fachada (200 m)', mancha: 'Liberação (dentro da mancha)', unidade: 'Cadastro da unidade', endereco: 'Cadastro do endereço' };
   const RESP = { liberou: ['Liberou', 'ok'], recusou: ['Recusou', 'bad'], saida: ['Lead saiu antes da resposta', 'mute'], cancelado: ['Cancelado', 'mute'] };
+  const admin = eu.perfil === 'admin';   // a porta só aceita a dispensa da biometria do admin (0275)
   let lista = [];
+  let bio = { queda: null, itens: [] };
+  let erroBio = '';
   let aba = 'abertos';
 
   const haQuanto = (iso) => {
@@ -77,18 +84,40 @@
     return h < 1 ? 'há menos de 1 h' : h < 48 ? `há ${h} h` : `há ${Math.floor(h / 24)} dias`;
   };
   const cep = (c) => String(c || '').replace(/\D/g, '').replace(/^(\d{5})(\d{3})$/, '$1-$2');
-  const quem = (p) => `<button type="button" class="pn-nome" data-ficha="${p.id}">${esc(p.nome)}</button><small>${p.lead_numero ? `L-${esc(p.lead_numero)}` : ''}${p.cidade ? ` · ${esc(p.cidade)}${p.uf ? `/${esc(p.uf)}` : ''}` : ''}</small>`;
+  const quem = (p) => `<button type="button" class="pn-nome" ${p.id ? `data-ficha="${p.id}"` : `data-ficha-venda="${esc(p.venda_id)}"`}>${esc(p.nome)}</button><small>${p.lead_numero ? `L-${esc(p.lead_numero)}` : ''}${p.cidade ? ` · ${esc(p.cidade)}${p.uf ? `/${esc(p.uf)}` : ''}` : ''}</small>`;
   const ende = (p) => `<b>${esc(cep(p.cep) || 'sem CEP')}</b>, nº ${esc(p.numero || '?')}${p.complemento ? `<small>${esc(p.complemento)}</small>` : ''}`;
   const envio = (p) => `${esc(NG.fmtDataHora(p.enviado_em))}<small>${esc(haQuanto(p.enviado_em))}${p.enviado_por ? ` · ${esc(NG.primeiroNome(p.enviado_por))}` : ''}</small>`;
   const link = (p) => (p.url ? `<a class="btn btn-sm btn-acc" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer" title="Abre a página da Nio já no CEP e no número deste pedido (login do PDV)">Ver resposta da Nio ↗</a>` : '');
+
+  // Última leitura do GED360: link expirado é o que o cliente não consegue mais abrir.
+  const ged = (x) => {
+    const t = String(x.ged_resultado || '');
+    if (!t) return '<span class="muted">ainda não lido</span>';
+    return `<b style="color:var(--${t === 'LINK EXPIRADO' ? 'bad-fg' : 'text'})">${esc(t.charAt(0) + t.slice(1).toLowerCase())}</b><small>lido ${esc(NG.fmtDataHora(x.ged_lido_em))}</small>`;
+  };
+  function pintarBio() {
+    if (erroBio) return `<div class="pn-vazio">Não consegui ler as biometrias: ${esc(erroBio)}</div>`;
+    const q = bio.queda;
+    const faixa = q ? `<div class="pn-queda"><b>Biometria da Nio ${q.confirmada ? 'fora do ar' : 'parece fora do ar'}</b> desde ${esc(NG.fmtDataHora(q.inicio))}. Com a liberação da Nio, ative as vendas abaixo sem a biometria.</div>` : '';
+    if (!bio.itens.length) return `${faixa}<div class="pn-vazio">Nenhuma venda esperando a biometria do cliente.</div>`;
+    return `${faixa}<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Plano</th><th>Link enviado</th><th>GED360</th><th>OS</th><th>Ação</th></tr></thead><tbody>${bio.itens.map((x) => `<tr>
+      <td>${quem(x)}</td>
+      <td>${esc(x.plano || 'sem plano')}${x.forma_pagamento ? `<small>${esc(NG.FORMAS[x.forma_pagamento] || x.forma_pagamento)}</small>` : ''}</td>
+      <td class="quando">${x.enviado_em ? `${esc(NG.fmtDataHora(x.enviado_em))}<small>${esc(haQuanto(x.enviado_em))}</small>` : '—'}</td>
+      <td class="quando">${ged(x)}</td>
+      <td>${x.nio_os ? `OS ${esc(x.nio_os)}` : 'sem OS'}</td>
+      <td><div class="pn-bts"><button type="button" class="btn btn-sm" data-bio="ler" data-venda="${esc(x.venda_id)}" title="Lê o GED360 agora (uns 10 s): o cliente pode já ter feito">Consultar agora</button>
+        ${admin ? `<button type="button" class="btn btn-sm${q ? ' btn-acc' : ''}" data-bio="ativar" data-venda="${esc(x.venda_id)}" title="A Nio liberou sem a biometria: vale como aprovada e a venda segue para a OS">Ativar sem biometria</button>` : ''}</div></td></tr>`).join('')}</tbody></table>`;
+  }
 
   function pintar() {
     const hoje = NG.diaSP();
     const ab = lista.filter((p) => !p.resposta);
     const re = lista.filter((p) => p.resposta);
-    $('abas').innerHTML = [['abertos', 'Aguardando a Nio', ab.length], ['respondidos', 'Encerrados (30 dias)', re.length]]
+    $('abas').innerHTML = [['abertos', 'Aguardando a Nio', ab.length], ['biometria', 'Biometrias pendentes', erroBio ? '!' : bio.itens.length], ['respondidos', 'Encerrados (30 dias)', re.length]]
       .map(([k, n, q]) => `<button type="button" role="tab" class="aba${aba === k ? ' ativa' : ''}" aria-selected="${aba === k}" data-aba="${k}">${n} <b>${q}</b></button>`).join('');
-    if (aba === 'abertos') {
+    if (aba === 'biometria') $('corpo').innerHTML = pintarBio();
+    else if (aba === 'abertos') {
       $('corpo').innerHTML = !ab.length ? '<div class="pn-vazio">Nenhum pedido aguardando a Nio.</div>'
         : `<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Endereço enviado</th><th>Pedido</th><th>Enviado</th><th>Conferir até</th><th>Resposta</th></tr></thead><tbody>${ab.map((p) => {
           const venc = p.conferir_em < hoje;
@@ -111,15 +140,33 @@
     }
   }
   async function carregar() {
-    const { data, error } = await NG.sb.rpc('nio_pedidos_lista');
+    const [{ data, error }, b] = await Promise.all([NG.sb.rpc('nio_pedidos_lista'), NG.sb.rpc('nio_biometrias_pendentes')]);
+    erroBio = b.error ? NG.msgErro(b.error) : '';
+    if (!b.error) bio = b.data;
     if (error) { $('corpo').innerHTML = `<div class="pn-vazio">Não consegui ler os pedidos: ${esc(NG.msgErro(error))}</div>`; return; }
     lista = data || [];
     pintar();
   }
   function ficha(p) { NGFicha.etapaInicial = 'viab'; if (p.venda_id) NGFicha.abrir(p.venda_id); else NGFicha.abrirConversa(p.conversa_id); }
 
+  async function acaoBio(bt) {
+    const x = bio.itens.find((i) => i.venda_id === bt.dataset.venda);
+    if (bt.dataset.bio === 'ler') { await NG.bioModal(x.venda_id, x.nome); await carregar(); return; }
+    if (!window.confirm(`Ativar a venda de ${x.nome} sem a biometria?\n\nUse só se a Nio liberou esta venda (sistema de biometria fora do ar). Vale como biometria aprovada: ${x.nio_os ? 'a venda segue para a instalação' : 'a venda volta para "Prontas para o portal" e falta abrir a OS'}${x.forma_pagamento === 'cartao' ? ', e a Mari avisa o cliente do cadastro do cartão' : ''}. Fica registrado quem marcou e não tem desfazer.`)) return;
+    bt.disabled = true;
+    const r = await NG.momento(x.venda_id, 'biometria', { resultado: 'dispensada' });
+    if (!r) { bt.disabled = false; return; }
+    await carregar();
+    NGFicha.etapaInicial = null;
+    NGFicha.abrir(x.venda_id);   // o próximo passo (gravar a OS) já está na ficha
+  }
+
   $('abas').addEventListener('click', (ev) => { const b = ev.target.closest('[data-aba]'); if (b) { aba = b.dataset.aba; pintar(); } });
   $('corpo').addEventListener('click', async (ev) => {
+    const fv = ev.target.closest('[data-ficha-venda]');
+    if (fv) { NGFicha.etapaInicial = null; NGFicha.abrir(fv.dataset.fichaVenda); return; }
+    const bb = ev.target.closest('[data-bio]');
+    if (bb) { await acaoBio(bb); return; }
     const f = ev.target.closest('[data-ficha]');
     if (f) { ficha(lista.find((p) => p.id === Number(f.dataset.ficha))); return; }
     const b = ev.target.closest('[data-acao]');
