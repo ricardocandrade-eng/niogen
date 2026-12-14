@@ -1,6 +1,8 @@
 -- id: X203
 -- titulo: 0486 (04/12, pós-venda 2/4 — matriz aprovada pelo Ricardo): cliente nosso (venda na OS ou instalada) escreve na vez do time → com a chave mari_pos_venda_recepcao ligada a Mari atende (sem a fala fixa da 0383), a conversa ganha a janela pos_venda_ate, o time recebe a etiqueta e uma nota a cada resposta dela; textos da matriz em config_mari_textos; item na conferência sem sobreposição; "obrigada" sozinho, fala humana no episódio e agente atribuído seguem como hoje; chave desligada = como hoje; o handoff da Mari no pós-venda abre a conversa para o time (nota, sem fala fixa) e conta como espera no alarme da vez do time
 -- tipo: atual
+-- premissa (13/12): começa com a chave desligada (na produção está ligada desde 04/12) e liga no meio, para conferir os dois lados
+update public.config_regras set valor = 'false' where chave = 'mari_pos_venda_recepcao';
 
 -- venda na OS (igual ao X202)
 select sim.venda_pronta('Lara X203') as c \gset
@@ -18,7 +20,7 @@ select sim._servico();
 select sim.confere('lead sem venda não é cliente nosso',
   (select public._cliente_nosso(c) from public.mari_conversas c where c.id = :'l') is null, '');
 
--- chave desligada (como nasce): igual a hoje — fala fixa e o time (0383)
+-- chave desligada: igual a antes da 0486 — fala fixa e o time (0383)
 select sim.cliente_escreve(:'c', 'Oi, como faço pra tirar a segunda via?', true, '1 hour') as r0 \gset
 select sim.confere('chave desligada: a Mari não atende (0383, como hoje)', :'r0' like 'calada%', :'r0');
 select sim.confere('chave desligada: sem janela de pós-venda',

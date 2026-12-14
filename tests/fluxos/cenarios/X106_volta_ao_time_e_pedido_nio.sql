@@ -1,6 +1,9 @@
 -- id: X106
 -- titulo: 0383 (L-82, Michele, #76): quem volta a escrever em Saída definitiva, em Saída "Já tem pedido Nio" ou com a venda na instalação não fala com a Mari — recebe uma fala fixa e a conversa abre para o time; Saída nova "Já tem pedido Nio no CPF" e "no endereço"; o portal "pedido no endereço" não vira "sem viabilidade"
--- tipo: regra_nova
+-- tipo: atual
+-- premissa (13/12): este cenário confere o caminho sem a recepção da Mari no pós-venda (0383). Na produção a chave está ligada desde
+-- 04/12; o caminho ligado é conferido no X203.
+update public.config_regras set valor = 'false' where chave = 'mari_pos_venda_recepcao';
 -- 1) Michele: Saída "Nio não instalou" e, 4 dias depois, "Oiii" → a Mari não responde; sai a fala fixa e a conversa abre para o time
 select sim.lead_com_venda('Michele X106') as c \gset
 select sim.como('backoffice');

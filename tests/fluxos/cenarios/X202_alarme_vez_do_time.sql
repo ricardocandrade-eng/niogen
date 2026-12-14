@@ -1,6 +1,9 @@
 -- id: X202
 -- titulo: 0485 (04/12, pós-venda 1/4 — Ricardo: "Pode ser sua sugestão"): cliente na vez do time sem resposta → alarme ao Ricardo depois do prazo (15 min das 9h às 21h; o que chega à noite vence às 9h15); a fala fixa "já chamei o time" não conta como resposta; "obrigado" sozinho não cobra; a resposta do time fecha o episódio; item na conferência
 -- tipo: atual
+-- premissa (13/12): este cenário confere o caminho sem a recepção da Mari no pós-venda (0383). Na produção a chave está ligada desde
+-- 04/12; o caminho ligado é conferido no X203.
+update public.config_regras set valor = 'false' where chave = 'mari_pos_venda_recepcao';
 
 -- o prazo, com hora fixa (independe da hora em que o portão roda)
 select sim.confere('14h00 → vence 14h15',

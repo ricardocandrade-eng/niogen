@@ -11,8 +11,9 @@ select sim.como('servico');
 update public.config_templates_waba set status = 'APPROVED' where nome in ('nio_retomar_atendimento', 'nio_tecnico_a_caminho', 'nio_retomada_lead_d7');
 select sim.confere('o novo e o da oportunidade estão marcados com var2_atendente',
   (select count(*) from public.config_templates_waba where var2_atendente and nome in ('nio_retomar_atendimento', 'nio_oportunidade_retomada')) = 2, null);
+-- 13/12: a categoria não é conferida — quem decide é a Meta (a 0502 mandou UTILITY; no ar está MARKETING)
 select sim.confere('o novo tem os dois botões',
-  (select botoes = '["Pode falar", "Me chama depois"]'::jsonb and categoria = 'UTILITY' from public.config_templates_waba where nome = 'nio_retomar_atendimento'), null);
+  (select botoes = '["Pode falar", "Me chama depois"]'::jsonb from public.config_templates_waba where nome = 'nio_retomar_atendimento'), null);
 
 -- 1) o template novo sai, com {{2}} = quem envia
 select sim.como('backoffice');

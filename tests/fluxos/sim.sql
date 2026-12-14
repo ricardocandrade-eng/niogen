@@ -332,10 +332,22 @@ end $$;
 -- Uma rodada da cadência no instante p_agora, só para as conversas do simulador. Devolve "passo=resultado" por linha.
 create or replace function sim.cadencia(p_agora timestamptz default now()) returns setof text language plpgsql as $$
 declare e jsonb; w sim.cw; passo text; da_venda boolean; humano boolean; tem_time boolean; resolvida boolean; nc boolean; cid uuid;
+        lote jsonb[]; total int;
 begin
   perform sim._servico();
-  for e in select x from public.mari_cadencia_candidatos(p_agora, 'whatsapp', 30) x
-            where exists (select 1 from sim.cw s where s.conv = x ->> 'chatwoot_conversation_id') loop
+  select count(*), array_agg(x) filter (where exists (select 1 from sim.cw s where s.conv = x ->> 'chatwoot_conversation_id'))
+    into total, lote from public.mari_cadencia_candidatos(p_agora, 'whatsapp', 30) x;
+  -- 13/12/2026 (X21, X206): a função devolve no máximo 30 por rodada. Na produção quem sobra sai na rodada seguinte; aqui as
+  -- conversas REAIS da cópia nunca são enviadas, ficam com as 30 vagas e a do cenário nunca chegava. Lote cheio: entram também
+  -- as do cenário que podem sair agora e ficaram de fora do corte (é o que a rodada seguinte faria).
+  if total >= 30 then
+    select coalesce(lote, '{}') || coalesce(array_agg(to_jsonb(a)), '{}') into lote
+      from sim.cw s join public.mari_conversas c on c.chatwoot_conversation_id = s.conv
+      cross join lateral public.mari_cadencia_avaliar(p_agora, c.id) a
+     where a.pode_enviar and a.canal = 'whatsapp'
+       and not exists (select 1 from unnest(coalesce(lote, '{}')) l where l ->> 'conversa_id' = a.conversa_id::text);
+  end if;
+  foreach e in array coalesce(lote, '{}') loop
     passo := e ->> 'proximo_passo'; cid := (e ->> 'conversa_id')::uuid;
     select * into w from sim.cw where conv = e ->> 'chatwoot_conversation_id';
     if passo = 'ENCERRAR' then   -- sem envio: vai direto ao registro, sem passar pelo guard (c05)
@@ -436,8 +448,17 @@ create or replace function sim.porta_manda(p_evento text, p_antes text) returns 
 -- As regras que valem em QUALQUER cenário, conferidas no estado final. Cada uma tem um código fixo (R1…): o relatório
 -- soma por código, para mostrar qual regra mais quebra.
 create or replace function sim.invariantes(p_conversa uuid) returns void language plpgsql as $$
-declare f jsonb := sim.foto(p_conversa); cw jsonb; esp jsonb; l jsonb; saida boolean; n_lead int; n_sit int; v_sit text;
+declare f jsonb := sim.foto(p_conversa); cw jsonb; esp jsonb; l jsonb; saida boolean; n_lead int; n_sit int; v_sit text; n_janela int := 0;
 begin
+  -- 06/12/2026 (E3, X152, X194, X195, X197, X198, X204 vermelhos só à noite): o relógio do simulador é o de verdade. Rodada começada
+  -- fora do horário dos toques (9h–21h): a mensagem automática ao cliente nasce agendada para a abertura da janela (regra de ouro 6:
+  -- "nunca de madrugada") e fica pendente no fim do cenário — de dia ela sai na hora. Essa espera é o comportamento certo, não ordem
+  -- presa: a R3 não conta a ordem pendente que vence até a próxima abertura da janela. Dentro do horário nada muda (R3 inteira).
+  if not public.mari_no_horario(now(), null) then
+    select count(*)::int into n_janela from public.chatwoot_acoes a
+     where a.conversa_id = p_conversa and a.status = 'pendente' and a.executar_apos > now()
+       and a.executar_apos <= public.mari_proximo_horario(now(), null);
+  end if;
   cw := f -> 'cw'; esp := f -> 'espelho'; l := f -> 'lead' -> 0; n_lead := coalesce(jsonb_array_length(f -> 'lead'), 0);
   saida := coalesce(l ->> 'destino', f ->> 'destino') not in ('em_andamento', 'instalada') or coalesce(f -> 'venda' ->> 'status', '') = 'saida';
 
@@ -450,8 +471,9 @@ begin
      (f ->> 'humano')::boolean = (cw ->> 'agente' is not null) and (f ->> 'time')::boolean = (cw ->> 'time' is not null),
      'NIOGEN: pessoa=' || (f ->> 'humano') || ' time=' || (f ->> 'time') || ' · Chatwoot: dono=' || coalesce(cw ->> 'agente', '—') || ' time=' || coalesce(cw ->> 'time', '—')),
   ('R3', 'Não sobra ordem ao Chatwoot pendente nem em erro',
-     (f ->> 'fila_pendente')::int = 0 and (f ->> 'fila_erro')::int = 0,
-     'pendentes=' || (f ->> 'fila_pendente') || ' em erro=' || (f ->> 'fila_erro')),
+     (f ->> 'fila_pendente')::int - n_janela = 0 and (f ->> 'fila_erro')::int = 0,
+     'pendentes=' || (f ->> 'fila_pendente') || ' em erro=' || (f ->> 'fila_erro')
+       || case when n_janela > 0 then ' (esperando a janela das 9h, não contam: ' || n_janela || ')' else '' end),
   ('R4', 'Cada lead aparece uma vez só na escada', n_lead = 1, 'linhas na escada: ' || n_lead),
   ('R5', 'Lead em andamento tem de quem é a vez',
      saida or coalesce(l ->> 'destino', '') = 'instalada' or l ->> 'vez' is not null,

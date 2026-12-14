@@ -1,6 +1,9 @@
 -- id: X177
 -- titulo: Fila Vero (0458): "Não tenho interesse" não pausa nem segura a rampa — só os sinais da Meta (YELLOW/RED, 131050, template); quem toca o botão vira "Cliente pediu para parar" e não recebe mais
 -- tipo: atual
+-- premissa (13/12): a lista do que pausa é configuração (fila_vero_pausa_qualidade); na produção, desde 04/12, só RED. Aqui entra YELLOW
+-- para conferir o mecanismo; no fim, a lista só com RED: YELLOW não pausa e RED pausa.
+update public.config_regras set valor = '["YELLOW", "RED"]' where chave = 'fila_vero_pausa_qualidade';
 -- Ricardo, 01/12: "O que precisamos administrar é a qualidade Green de acordo com as regras da Meta. Ajuste as nossas regras pra isso."
 select sim.como('servico');
 insert into public.fila_vero (nome, telefone, segmento, status, template, wamid, codigo, lugar, entregue_em, ultimo_toque_em, toques)
@@ -39,5 +42,15 @@ select sim.confere('opt_out continua final: não volta a apto',
   and (select status from public.fila_vero where telefone = '5531999770001') = 'opt_out',
   (select status from public.fila_vero where telefone = '5531999770001'));
 select public.fila_vero_guarda(jsonb_build_object('quality_rating', 'YELLOW', 'status', 'CONNECTED', 'messaging_limit_tier', 'TIER_2K'));
-select sim.confere('número YELLOW continua pausando na hora',
+select sim.confere('YELLOW na lista de pausa: o disparo para na hora',
+  not (public._fv_cfg('fila_vero_ativo') #>> '{}')::boolean, public._fv_cfg('fila_vero_ativo')::text);
+
+-- a configuração da produção: só RED na lista
+update public.config_regras set valor = '["RED"]' where chave = 'fila_vero_pausa_qualidade';
+select public._fv_cfg_set('fila_vero_ativo', 'true'::jsonb);
+select public.fila_vero_guarda(jsonb_build_object('quality_rating', 'YELLOW', 'status', 'CONNECTED', 'messaging_limit_tier', 'TIER_2K'));
+select sim.confere('só RED na lista: YELLOW não pausa',
+  (public._fv_cfg('fila_vero_ativo') #>> '{}')::boolean, public._fv_cfg('fila_vero_ativo')::text);
+select public.fila_vero_guarda(jsonb_build_object('quality_rating', 'RED', 'status', 'CONNECTED', 'messaging_limit_tier', 'TIER_2K'));
+select sim.confere('só RED na lista: RED pausa na hora',
   not (public._fv_cfg('fila_vero_ativo') #>> '{}')::boolean, public._fv_cfg('fila_vero_ativo')::text);

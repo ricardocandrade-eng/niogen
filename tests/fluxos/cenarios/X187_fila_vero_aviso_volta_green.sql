@@ -1,6 +1,9 @@
 -- id: X187
 -- titulo: Fila Vero (0471): a guarda avisa quando a qualidade do número volta a GREEN depois de YELLOW/RED — uma vez só, sem religar o disparo
 -- tipo: atual
+-- premissa (13/12): a lista do que pausa é configuração (fila_vero_pausa_qualidade); na produção, desde 04/12, só RED. Aqui entra YELLOW
+-- para conferir o mecanismo.
+update public.config_regras set valor = '["YELLOW", "RED"]' where chave = 'fila_vero_pausa_qualidade';
 -- Ricardo, 02/12: "Sim, mantém pausado e me avisa quando voltar a verde".
 select sim.como('servico');
 select public._fv_cfg_set('fila_vero_ativo', 'true'::jsonb);

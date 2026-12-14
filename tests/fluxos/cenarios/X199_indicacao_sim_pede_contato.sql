@@ -1,6 +1,9 @@
 -- id: X199
 -- titulo: 0484 (03/12, caso L-641): depois da insistência da indicação, o "Sim" sem telefone recebe o pedido do nome e do WhatsApp (uma vez) em vez de encerrar calado; "não"/"obrigada" encerra em silêncio e não acende "cliente esperando"; outra fala vai ao time
 -- tipo: atual
+-- premissa (13/12): este cenário confere o caminho sem a recepção da Mari no pós-venda (0383). Na produção a chave está ligada desde
+-- 04/12; o caminho ligado é conferido no X203.
+update public.config_regras set valor = 'false' where chave = 'mari_pos_venda_recepcao';
 select sim.venda_pronta('Maria X199') as c \gset
 select sim.como('backoffice');
 select public.backoffice_momento(sim.venda(:'c'), 'os_agendar', jsonb_build_object('os', '92' || sim._conv(:'c'), 'dia', (current_date + 2)::text, 'periodo', '08:00', 'forma', 'boleto'));

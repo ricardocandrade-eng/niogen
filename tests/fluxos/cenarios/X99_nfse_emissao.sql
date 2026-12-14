@@ -3,7 +3,8 @@
 -- tipo: atual
 -- premissa (24/11, portão da 0378/0379): a cópia do banco vem do backup do dia e já traz emissões de teste reais (nº 2, 3…) — o
 -- cenário começa sem elas, para o nº da DPS partir do "proximo" (o banco do cenário é descartável)
-delete from public.nfse_emissoes where ambiente = 'restrita';
+-- 13/12: idem para as de produção (a nº 1 já foi emitida de verdade)
+delete from public.nfse_emissoes;
 
 -- A) um pedido de compra importado (extrato sem venda ligada basta)
 select sim.como('admin');
