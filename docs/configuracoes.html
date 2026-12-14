@@ -24,8 +24,8 @@
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="assets/app.js?v=141226-destino"></script>
-<script src="assets/sidebar.js?v=111226-pedidosnio"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/sidebar.js?v=141226-convag"></script>
 <script src="assets/osab.js?v=131126-20"></script>
 <script src="assets/dfv.js?v=111126-12"></script>
 </head>
@@ -84,7 +84,7 @@
 
     <!-- Equipe (08/11, Onda 1.3 — só admin) -->
     <section id="equipe" class="secao" hidden>
-      <div class="faixa cinza fc-chave"><label class="check"><input type="checkbox" id="chave-ficha"> <b>Voltar para a gaveta antiga</b> neste navegador</label><span id="chave-ficha-i"></span><span class="nota-campo">A ficha única (tela cheia com as três trilhas) é o padrão para todos desde 13/11. Marque só se algo faltar nela — e avise o Ricardo. Vale só para este navegador.</span></div>
+      <div class="faixa cinza fc-chave"><label class="check"><input type="checkbox" id="chave-ficha"> <b>Voltar para a gaveta antiga</b> neste navegador</label><span id="chave-ficha-i"></span><span class="nota-campo">A ficha única (tela cheia com as três trilhas) é o padrão para todos desde 13/11. Marque só se algo faltar nela — e avise o responsável. Vale só para este navegador.</span></div>
       <div class="faixa cinza">Para incluir alguém: <a href="https://supabase.com/dashboard/project/zlrfwbkblytnokuexjti/auth/users" target="_blank" rel="noopener">Supabase › Authentication › Users</a> › <b>Add user › Send invitation</b> com o e-mail da pessoa. Ela recebe o link, cria a própria senha no NIOGEN e aparece aqui <b>sem acesso</b>: escolha o perfil e clique em <b>Liberar</b>. Para uma agência de anúncios, o perfil é <b>Agência</b> e você escolhe <b>de qual agência</b> é o login: ela só vê Meta Ads (só as campanhas marcadas para ela na aba <b>Agência</b>) e Tabela, em números.</div>
       <section class="lista padrao" aria-label="Equipe">
         <div class="rolagem"><table class="tab">
@@ -190,7 +190,7 @@
         <label class="check-mini"><input type="checkbox" id="t-inativos"> Mostrar inativos</label>
       </div>
       <div id="t-secoes"><span class="carregando">Carregando…</span></div>
-      <div class="rodape-info"><span><strong>Só leitura.</strong> Portfólio out/26 + Política Comercial PAP de 22/10/2026 (fonte: <span class="mono">docs/TABELA_VIGENTE_NIO_031126_1030.md</span>). Mudou a tabela da Nio: nova migration, nunca edição à mão. Se o portal PAP mostrar outro preço na hora da venda, vale o portal e o Ricardo é avisado.</span></div>
+      <div class="rodape-info"><span><strong>Só leitura.</strong> Portfólio out/26 + Política Comercial PAP de 22/10/2026 (fonte: <span class="mono">docs/TABELA_VIGENTE_NIO_031126_1030.md</span>). Mudou a tabela da Nio: nova migration, nunca edição à mão. Se o portal PAP mostrar outro preço na hora da venda, vale o portal e o responsável é avisado.</span></div>
     </section>
   </main>
 </div>
@@ -401,7 +401,7 @@ Guardar?`)) return;
       const { error } = await NG.sb.from('nio_relatorio_linhas').insert(linhas.slice(i, i + 500).map((l) => ({ ...l, importacao_id: imp.id })));
       if (error) { NG.toast(`Falhou ao guardar (linha ${i + 1}): ${NG.msgErro(error)}. Envie o arquivo de novo.`, 'bad'); carregarHistorico(); return; }
     }
-    NG.toast(`${NOME_REL[tipo]} guardado: ${NG.fmtNum(linhas.length)} linhas. Avise o Ricardo para conferir as chaves.`, 'ok');
+    NG.toast(`${NOME_REL[tipo]} guardado: ${NG.fmtNum(linhas.length)} linhas. Avise o responsável para conferir as chaves.`, 'ok');
     carregarHistorico();
   }
 

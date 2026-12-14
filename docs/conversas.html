@@ -35,10 +35,10 @@
 <link rel="stylesheet" href="assets/app.css?v=101226-1308">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=141226-destino"></script>
-<script src="assets/sidebar.js?v=111226-pedidosnio"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/sidebar.js?v=141226-convag"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=141226-comissaoparceiro"></script>
+<script src="assets/ficha.js?v=141226-time"></script>
 <style>
   /* 22/11 (novo layout, passo 3) — só desta tela. O celular (≤ 640 px) e a tela estreita (≤ 900 px) seguem as regras do app.css. */
   .cv-busca { display: flex; gap: 8px; align-items: center; }
@@ -279,7 +279,7 @@
   function selo(c) {
     if (silenciada(c)) return ['dim', '📵 silenciada', 'Silenciada: cliente Nio com suporte ou reclamação. A Mari não responde e a conversa não volta para a Live. Para desfazer: abrir a ficha › Reativar.'];
     if (c.cliente_esperando && !c.encerrada && c.esperando_min != null) {
-      return furos.has(c.id) ? ['bad', `esperando há ${durTxt(c.esperando_min)} · fora da Live`, 'Cliente esperando e fora da Live: é defeito da regra (já ficou registrado). Responda daqui e avise o Ricardo.']
+      return furos.has(c.id) ? ['bad', `esperando há ${durTxt(c.esperando_min)} · fora da Live`, 'Cliente esperando e fora da Live: é defeito da regra (já ficou registrado). Responda daqui e avise o responsável.']
         : ['bad', `esperando há ${durTxt(c.esperando_min)}`, 'O cliente escreveu por último e ainda não teve resposta.'];
     }
     // 28/11 (L-132): ouviu "já chamei o nosso time" (0383) e a conversa segue aberta → é uma pessoa que deve responder
@@ -446,7 +446,7 @@
     if (silenciada(c)) selos.push('<span class="cv-tag apagada">📵 silenciada</span>');
     else if (c.funil_destino && !['em_andamento', 'teste_duplicada'].includes(c.funil_destino)) selos.push(`<span class="cv-tag apagada">${c.funil_destino === 'instalada' ? '✅' : '⛔'} ${esc(fnome.destino[c.funil_destino] || c.funil_destino)}</span>`);
     if (c.funil_alerta) selos.push(`<span class="cv-tag ruim" title="${esc(NG.FUNIL_ALERTA[c.funil_alerta] || '')}">mexida no Chatwoot</span>`);
-    if (furos.has(c.id)) selos.push('<span class="cv-tag ruim" title="Cliente esperando e fora do Live: é defeito da regra (já ficou registrado). Responda daqui e avise o Ricardo.">deveria estar no Live</span>');
+    if (furos.has(c.id)) selos.push('<span class="cv-tag ruim" title="Cliente esperando e fora do Live: é defeito da regra (já ficou registrado). Responda daqui e avise o responsável.">deveria estar no Live</span>');
     return `<button type="button" class="cv-item cv-mv${c.cliente_esperando && !c.encerrada ? ' esperando' : ''}${nl ? ' naolida' : ''}${c.encerrada && !esperaTime(c) ? ' enc' : ''}${quieta(c) ? ' quieta' : ''}${au ? ' auto' : ''}${vv ? ' viva' : ''}" data-id="${esc(c.id)}">
       <span class="cv-av" style="--av:${corAv(c.id)}" aria-hidden="true">${esc(iniciais(c.nome))}</span>
       <span class="cv-mv-meio">

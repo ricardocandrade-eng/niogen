@@ -54,6 +54,7 @@
       { id: 'pulso', ico: '∿', nome: 'Pulso', href: 'pulso.html', perfis: ['admin', 'backoffice'], esconder: true },   // 15/11: o Pulso como aba
       { id: 'mari', ico: '◎', nome: 'Mari · IA', href: 'mari.html', perfis: ['admin', 'backoffice'], esconder: true, badge: 'mari' },
       { id: 'meta', ico: '▲', nome: 'Canais', href: 'metaads.html' },   // 23/11 (0369): Meta Ads virou Canais, com uma aba por canal pago
+      { id: 'conversas_ag', ico: '✉', nome: 'Conversas', href: 'conversas_agencia.html', perfis: ['agencia'], esconder: true },   // 14/12 (0536): só leitura, só as da agência
       { id: 'relatorios', ico: '▤', nome: 'Relatórios', href: 'relatorios.html', perfis: ['admin', 'backoffice'], esconder: true },   // 08/12 (0510): tela única de relatórios, com filtros e montagem livre
     ]],
     ['Financeiro', [
@@ -81,7 +82,7 @@
     return `${f({ weekday: 'short' }).replace('.', '')} ${f({ day: '2-digit', month: '2-digit' })} · ${f({ hour: '2-digit', minute: '2-digit' })} · ${VERSAO}`;
   }
 
-  const MENU_AGENCIA = ['meta', 'tabela'];   // 0361 · 25/11: sem o Placar (Ricardo: "ela não precisa ter acesso ao Placar")
+  const MENU_AGENCIA = ['meta', 'conversas_ag', 'tabela'];   // 0361 · 25/11: sem o Placar (Ricardo: "ela não precisa ter acesso ao Placar")
   const souAgencia = () => (NG.usuario || {}).perfil === 'agencia';
   function item(it, ativo) {
     if (souAgencia() && !MENU_AGENCIA.includes(it.id)) return '';

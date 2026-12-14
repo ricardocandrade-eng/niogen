@@ -33,8 +33,8 @@
 <link rel="stylesheet" href="assets/app.css?v=101226-1308">
 <script src="config.js?v=111126-20"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=141226-destino"></script>
-<script src="assets/sidebar.js?v=111226-pedidosnio"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/sidebar.js?v=141226-convag"></script>
 <script src="assets/colar.js?v=111226-colar"></script>
 <script src="assets/novavenda.js?v=111226-socio"></script>
 <style>
@@ -1367,7 +1367,7 @@
   if (qs.get('painel') === '1') abrirMapa(true);
   async function montarPainel() {
     const { url } = await NG.dadosDfv();
-    if (!url) { moldura.innerHTML = ''; falha.hidden = false; falha.firstChild.textContent = 'Link do DFV ainda não cadastrado no NIOGEN — peça ao Ricardo. '; return; }
+    if (!url) { moldura.innerHTML = ''; falha.hidden = false; falha.firstChild.textContent = 'Link do DFV ainda não cadastrado no NIOGEN — peça ao responsável. '; return; }
     const fr = document.createElement('iframe');
     fr.title = 'DFV Sudeste — Power BI da Nio';
     fr.src = url;

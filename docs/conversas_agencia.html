@@ -1,0 +1,179 @@
+<!doctype html>
+<!-- NIOGEN | docs/conversas_agencia.html | 14/12/2026 — Claude Code / Opus 5.5
+     Conversas, na visão da agência (Ricardo, 14/12/2026: "liberar a tela Conversas pra eles, apenas com as conversas deles e sem
+     opção de interagir. Apenas leitura. O número do telefone pode ficar oculto ou mascarado").
+     Tela própria, e não a conversas.html: aquela tem responder, ficha, etiqueta e leitura direta das tabelas. Aqui não há nada que grave.
+     Dados: agencia_conversas_lista() (lista) e agencia_conversa(id) (mensagens) — migration 0536. Telefone, CPF, e-mail, RG e data de
+     nascimento já chegam mascarados do banco. Áudio vem só como transcrição; foto e documento do cliente, só o aviso de que foram enviados.
+     Endereço: #L-1297 abre a conversa do lead (link "Ler a conversa" do Canais). Perfis: agência; admin pela prévia "Ver como". -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Conversas · NIOGEN</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css?v=101226-1308">
+<link rel="stylesheet" href="assets/listas.css?v=231126-1">
+<script src="config.js?v=111126-12"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/sidebar.js?v=141226-convag"></script>
+<style>
+  .ca { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); height: calc(100dvh - 150px); min-height: 420px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+  .ca-esq { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+  .ca-filtros { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); }
+  .ca-filtros input, .ca-filtros select { width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; }
+  .ca-lista { flex: 1; overflow-y: auto; }
+  .ca-it { display: block; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .ca-it:hover { background: var(--surface-2); } .ca-it.sel { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+  .ca-it:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ca-l1 { display: flex; gap: 8px; justify-content: space-between; font-size: 14px; } .ca-l1 b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ca-l1 span, .ca-l3 { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .ca-l2 { margin: 2px 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ca-l3 { overflow: hidden; text-overflow: ellipsis; }
+  .ca-dir { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .ca-cab { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .ca-cab h2 { margin: 0; font-size: 16px; } .ca-cab p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .ca-msgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .ca-dia { align-self: center; margin: 8px 0; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); font-size: 12px; color: var(--muted); }
+  .ca-b { max-width: min(76%, 620px); padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .ca-b.cliente { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); }
+  .ca-b.mari { align-self: flex-end; background: rgba(34, 139, 84, .24); } .ca-b.time { align-self: flex-end; background: rgba(60, 120, 200, .28); }
+  .ca-b small { display: block; font-size: 11.5px; color: var(--muted); white-space: normal; } .ca-b small.h { text-align: right; margin-top: 2px; }
+  .ca-b img { display: block; max-width: 220px; border-radius: 8px; margin: 4px 0; }
+  .ca-vazio { margin: auto; padding: 24px; color: var(--muted); text-align: center; }
+  .ca-pe { padding: 10px 16px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+  .ca-voltar { display: none; white-space: nowrap; flex: none; }
+  @media (max-width: 900px) {
+    .ca { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 190px); } .ca-esq { border-right: 0; }
+    .ca .ca-dir { display: none; } .ca.aberta .ca-esq { display: none; } .ca.aberta .ca-dir { display: flex; }
+    .ca-voltar { display: inline-flex; } .ca-b { max-width: 88%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="sidebar" data-pagina="conversas_ag"></nav>
+  <main class="main lista-densa">
+    <header class="cab"><div><h1>Conversas</h1><p class="sub" id="sub">As conversas dos seus anúncios, só para leitura.</p></div><div class="acoes"></div></header>
+    <div class="ca" id="ca">
+      <section class="ca-esq" aria-label="Lista de conversas">
+        <div class="ca-filtros">
+          <input type="search" id="q" placeholder="Nome, cidade ou nº do lead" aria-label="Buscar conversa">
+          <select id="f" aria-label="Filtrar conversas"><option value="">Todas</option><option value="nossa">Cliente não respondeu à última mensagem</option><option value="cliente">Última mensagem é do cliente</option></select>
+        </div>
+        <div class="ca-lista" id="lista"><div class="ca-vazio">Carregando…</div></div>
+      </section>
+      <section class="ca-dir" id="dir" aria-label="Mensagens"><div class="ca-vazio">Escolha uma conversa na lista.</div></section>
+    </div>
+  </main>
+</div>
+<script>
+(async function () {
+  const { esc } = NG;
+  const eu = await NG.exigirLogin();
+  NGSidebar.montar();
+  if (eu.perfil !== 'agencia') {   // admin e backoffice têm a tela completa
+    location.replace('conversas.html');
+    return;
+  }
+  const $ = (id) => document.getElementById(id);
+  const ag = eu.previa && eu.previaAgencia ? { p_agencia_id: eu.previaAgencia } : {};
+  const fmt = (d, o) => new Intl.DateTimeFormat('pt-BR', { timeZone: NG.TZ, ...o }).format(new Date(d));
+  const dia = (d) => fmt(d, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const hora = (d) => fmt(d, { hour: '2-digit', minute: '2-digit' });
+  const quando = (d) => (dia(d) === dia(new Date()) ? hora(d) : fmt(d, { day: '2-digit', month: '2-digit' }));
+  const limpo = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const negrito = (s) => esc(s).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\[botões: ([^\]]+)\]/g, '<small>Botões: $1</small>');
+  const QUEM = { cliente: 'Cliente', mari: 'Mari (assistente virtual)', time: 'Atendente' };
+  const dur = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`);
+  const MIDIA = { audio: '🎤 áudio', imagem: '📷 foto', arquivo: '📄 documento', figurinha: '🙂 figurinha', local: '📍 localização', video: '🎬 vídeo' };
+  let lista = [], atual = null, pedido = 0;
+
+  function desenharLista() {
+    const q = limpo($('q').value.trim()), f = $('f').value;
+    const l = lista.filter((c) => (!q || limpo(`${c.nome || ''} ${c.cidade || ''} ${c.lead}`).includes(q))
+      && (!f || (f === 'cliente' ? c.ultima_quem === 'cliente' : ['mari', 'time'].includes(c.ultima_quem))));
+    $('sub').textContent = `${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'conversa dos seus anúncios' : 'conversas dos seus anúncios'}${l.length !== lista.length ? ` · ${NG.fmtNum(l.length)} com este filtro` : ''} · só para leitura`;
+    $('lista').innerHTML = l.map((c) => `<button type="button" class="ca-it${c.id === atual ? ' sel' : ''}" data-id="${esc(c.id)}"${c.id === atual ? ' aria-current="true"' : ''}>
+      <div class="ca-l1"><b>${esc(c.nome || 'sem nome')}</b><span>${esc(quando(c.ultima_em))}</span></div>
+      <div class="ca-l2">${c.ultima_quem && c.ultima_quem !== 'cliente' ? `${c.ultima_quem === 'mari' ? 'Mari' : 'Atendente'}: ` : ''}${esc(c.ultima_txt || '—')}</div>
+      <div class="ca-l3">${esc([c.lead, c.situacao_nome, c.cidade].filter(Boolean).join(' · '))}</div></button>`).join('')
+      || `<div class="ca-vazio">${lista.length ? 'Nenhuma conversa com este filtro.' : 'Ainda não há conversas dos seus anúncios.'}</div>`;
+  }
+
+  async function abrir(id, deNovo) {
+    const c = lista.find((x) => x.id === id);
+    if (!c) return;
+    const n = ++pedido;
+    if (!deNovo) {
+      atual = id;
+      history.replaceState(null, '', `${location.pathname}#${c.lead}`);
+      $('ca').classList.add('aberta');
+      desenharLista();
+      $('dir').innerHTML = '<div class="ca-vazio">Carregando a conversa…</div>';
+    }
+    const { data, error } = await NG.sb.rpc('agencia_conversa', { p_conversa: id, ...ag });
+    if (n !== pedido) return;
+    if (error || !data) { if (!deNovo) $('dir').innerHTML = `<div class="ca-vazio">${error ? esc(NG.msgErro(error)) : 'Esta conversa não é dos seus anúncios.'}</div>`; return; }
+    const ms = data.mensagens;
+    const antes = $('dir').querySelector('.ca-msgs');
+    const noFim = !antes || antes.scrollHeight - antes.scrollTop - antes.clientHeight < 60, topo = antes ? antes.scrollTop : 0;
+    const l1 = ms.find((m) => m.quem === 'cliente'), r1 = l1 && ms.find((m) => m.quem !== 'cliente' && m.em >= l1.em);
+    const nCli = ms.filter((m) => m.quem === 'cliente').length;
+    let ult = '';
+    const corpo = ms.map((m) => {
+      const d = dia(m.em), sep = d !== ult ? `<div class="ca-dia">${esc(d)}</div>` : '';
+      ult = d;
+      const mid = (m.midia || []).map((t) => MIDIA[t] || '📎 arquivo').join(' ');
+      const img = /^https:\/\//.test(m.imagem || '') ? `<img src="${esc(m.imagem)}" alt="Imagem enviada pela Mari" loading="lazy">` : '';
+      // o áudio já vem escrito como "🎤 (áudio) …" no texto do cliente: não repete o aviso
+      const aviso = mid && !img && !/^(🎤|📷|📎|📍|🎬)/u.test(m.txt || '') ? `<small>${mid}</small>` : '';
+      return `${sep}<div class="ca-b ${esc(m.quem)}"><small>${QUEM[m.quem] || ''}</small>${aviso}${img}${negrito(m.txt || '')}<small class="h">${esc(hora(m.em))}</small></div>`;
+    }).join('');
+    $('dir').innerHTML = `<div class="ca-cab"><button type="button" class="btn btn-sm ca-voltar" id="voltar">← Conversas</button><div><h2>${esc(c.nome || 'sem nome')}</h2>
+        <p>${esc([c.lead, c.telefone, c.cidade, c.situacao_nome].filter(Boolean).join(' · '))}<br>${esc([c.ad_nome ? `Anúncio: ${c.ad_nome}` : '', r1 ? `1ª resposta em ${dur((new Date(r1.em) - new Date(l1.em)) / 1000)}` : '',
+          `${nCli} ${nCli === 1 ? 'mensagem' : 'mensagens'} do cliente e ${ms.length - nCli} do atendimento`].filter(Boolean).join(' · '))}</p></div></div>
+      <div class="ca-msgs" tabindex="0">${data.truncado ? '<div class="ca-dia">Conversa longa: só as mensagens mais recentes</div>' : ''}${corpo || '<div class="ca-vazio">Sem mensagens ainda.</div>'}</div>
+      <div class="ca-pe">Só para leitura. Telefone, CPF, e-mail e documentos do cliente ficam ocultos; áudio aparece transcrito.</div>`;
+    const box = $('dir').querySelector('.ca-msgs');
+    box.scrollTop = deNovo && !noFim ? topo : box.scrollHeight;
+  }
+  function fechar() {
+    pedido++; atual = null;
+    $('ca').classList.remove('aberta');
+    history.replaceState(null, '', location.pathname);
+    $('dir').innerHTML = '<div class="ca-vazio">Escolha uma conversa na lista.</div>';
+    desenharLista();
+  }
+  async function carregar() {
+    const { data, error } = await NG.sb.rpc('agencia_conversas_lista', ag);
+    if (error) { if (lista.length) NG.toast(NG.msgErro(error), 'bad'); else $('lista').innerHTML = `<div class="ca-vazio">${esc(NG.msgErro(error))}</div>`; return; }
+    const mudou = (id) => (lista.find((x) => x.id === id) || {}).ultima_em;
+    const antes = atual && mudou(atual);
+    lista = data || [];
+    desenharLista();
+    if (atual && mudou(atual) !== antes) abrir(atual, true);
+  }
+  const doEndereco = () => { const h = decodeURIComponent(location.hash.slice(1)); const c = h && lista.find((x) => x.lead === h); if (c && c.id !== atual) abrir(c.id); else if (h && !c) NG.toast('Conversa não encontrada na sua lista.', 'bad'); };
+
+  $('lista').addEventListener('click', (ev) => { const b = ev.target.closest('[data-id]'); if (b) abrir(b.dataset.id); });
+  $('dir').addEventListener('click', (ev) => { if (ev.target.closest('#voltar')) fechar(); });
+  $('q').addEventListener('input', desenharLista);
+  $('f').addEventListener('change', desenharLista);
+  window.addEventListener('hashchange', doEndereco);
+  NG.botaoAtualizar(() => carregar());
+  await carregar();
+  doEndereco();
+  setInterval(() => { if (document.visibilityState === 'visible') carregar(); }, 60000);
+})();
+</script>
+</body>
+</html>

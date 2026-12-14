@@ -77,8 +77,8 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=141226-destino"></script>
-<script src="assets/sidebar.js?v=111226-pedidosnio"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/sidebar.js?v=141226-convag"></script>
 <style>
   .ma-lido { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .ma-lido.velho { color: var(--warn-fg); }
@@ -172,6 +172,7 @@
   .cv-tab .cv-nome { display: block; max-width: 180px; overflow-wrap: anywhere; font-weight: 600; }
   /* 14/12 (Ricardo: "O endereço completo pode ficar sobre o CEP… ter uma forma dele conseguir copiar"): quadro com o endereço e Copiar */
   .cv-tab .cv-cep { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-family: var(--mono); white-space: nowrap; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .cv-tab .cv-ler { display: inline-block; margin-top: 2px; font-size: 12px; color: var(--accent); }
   .cv-pop { position: absolute; z-index: 1000; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); font-size: 13px; line-height: 1.5; }
   .cv-pop p { margin: 0 0 8px; user-select: text; overflow-wrap: anywhere; }
   /* 14/12 (0534): os totais do período, no topo */
@@ -1599,7 +1600,7 @@
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
         <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. ${esc(JORNADA_CV[6])}.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
-      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small></td>
+      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small>${agencia ? `<a class="cv-ler" href="conversas_agencia.html#${esc(x.lead)}">Ler a conversa</a>` : ''}</td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
         <td data-rot="Endereço">${x.endereco ? `<button type="button" class="cv-cep" data-end="${esc(x.endereco.replace(/ · /g, ', '))}" aria-label="Ver e copiar o endereço completo">${x.cep ? cep(x.cep) : 'ver endereço'}</button>` : x.cep ? `<span class="cv-mono">${cep(x.cep)}</span>` : ''}${x.cep ? `<small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : x.endereco ? '' : '<span class="apagado">—</span>'}</td>
         <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${jornadaCv(x)}</td>

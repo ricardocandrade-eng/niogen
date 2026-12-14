@@ -4772,7 +4772,7 @@ Registrar?`)) return;
     else if (/resolvida/.test(b) || (!k && !fluxoVenda && (c.chatwoot_resolvida || c.chatwoot_status === 'resolved'))) set('warn', 'parada', 'Parada: a conversa foi resolvida no Chatwoot. Volta sozinha se o cliente escrever.');
     else if (/pendência/.test(b) || (!k && d.pend && !vInst)) set('pausa', 'pausada', `Pausada pela pendência${d.pend ? ` até ${esc(d.pend.diaTxt)}` : ''}. Os lembretes voltam quando ela for encerrada.`, d.pend ? '<button type="button" class="btn btn-sm" data-f="fc-pend">Ver a pendência</button>' : '');
     else if (/telefone de teste/.test(b)) set('mute', 'teste', 'Número de teste: os lembretes não saem.');
-    else if (/template não aprovado|texto reprovado|limite do/.test(b)) set('bad', 'travada', `Travada: ${esc(b)}. ${prox ? `O ${esc(prox.rot)} não sai até resolver. ` : ''}Avise o Ricardo.`);
+    else if (/template não aprovado|texto reprovado|limite do/.test(b)) set('bad', 'travada', `Travada: ${esc(b)}. ${prox ? `O ${esc(prox.rot)} não sai até resolver. ` : ''}Avise o responsável.`);
     else if (/D\+3 sem biometria/.test(b)) set('warn', 'ligar', 'D+3 sem biometria: ligue para o cliente — a Mari não liga.', v && d.conversaId ? '<button type="button" class="btn btn-sm" data-f="fc-reg">Registrar a ligação</button>' : '');
     else if (/venda criada/.test(b)) set('mute', 'com o time', 'A venda segue pelo time: D3, D7 e D15 não saem depois que a venda nasce.');
     else if (/time falou com o cliente hoje/.test(b)) set('ok', 'adiada', `Adiada: o time falou com o cliente hoje (🔥). ${proxTxt || 'O próximo sai no dia útil seguinte.'}`, verTexto);

@@ -18,6 +18,7 @@
 
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
     auth: { persistSession: true, autoRefreshToken: true },
+    ...(window.NGSemNome ? { global: { fetch: window.NGSemNome.buscar } } : {}),   // 14/12: as telas mostram "time" no lugar do nome do dono da conta
   });
 
   // 18/11 (0298, fase 2 passo 6 — "só admin, com motivo"): ação só do admin sem motivo → a porta responde "MOTIVO_ADMIN: …".
@@ -460,7 +461,7 @@
     ficha_fora: 'Alguém agiu direto no Chatwoot e o NIOGEN ficou diferente. O que fazer: acerte por aqui (Saída ou Reabrir) — o atendimento é só pelo NIOGEN.',
     hist_briefing: 'Briefing do handoff: o resumo que a Mari escreveu quando passou a conversa para o time — o que o cliente quer e o que falta.',
     hist_erros: 'Erros da Mari: falhas técnicas do robô nesta conversa (uma mensagem que não saiu, um nó que quebrou). Se o cliente ficou sem resposta por causa disso, responda à mão.',
-    ficha_chave: 'A ficha única (tela cheia, igual em todas as telas, com as três trilhas) é o padrão para todos. Esta chave traz a gaveta antiga de volta só neste navegador. Use só se algo faltar na ficha única — e avise o Ricardo, para a ação voltar.',
+    ficha_chave: 'A ficha única (tela cheia, igual em todas as telas, com as três trilhas) é o padrão para todos. Esta chave traz a gaveta antiga de volta só neste navegador. Use só se algo faltar na ficha única — e avise o responsável, para a ação voltar.',
     // 13/11 — tela Operações (etapa 4c): o que é cada bloco e número, e o que fazer
     ops_tela: 'Operações: tudo que já passou pelo crédito e ainda não fechou 30 dias de instalado. O que fazer: comece pelos cartões vermelhos, depois os amarelos. Cada cartão diz quem é, onde está, quanto vale de comissão e o que fazer. Clique para abrir a ficha.',
     ops_hoje_num: 'Instalam hoje: visitas marcadas para hoje e a comissão prevista delas. O que fazer: confira no bloco Hoje se todos confirmaram; quem não confirmou, ligue antes do turno.',
@@ -711,7 +712,7 @@
     regra: 'O portal PAP dá a palavra final (viabilidade oficial no pedido). Nunca dizer ao cliente "cobertura confirmada" com base no DFV.',
     // 06/11 (prompt 27, 0048): quem decide é o PORTAL. O DFV é pista — não libera nem nega a venda.
     trava: 'Para registrar a venda (0 → 1) vale só a viabilidade do portal PAP: Viável (não vence). O DFV é só uma pista — não libera nem nega a venda.',
-    como: 'Usuário PARCEIRO · senhas com o Ricardo · filtre UF, município e CEP',
+    como: 'Usuário PARCEIRO · senhas com o responsável · filtre UF, município e CEP',
     opcoes: {
       nao_consultado: 'Ninguém consultou o DFV para este endereço ainda. Consulte antes de abrir o pedido no portal.',
       viavel: 'Casa com viabilidade "Viável" e HP livre ≥ 1: endereço atendido e com porta livre. Segue para o pedido no portal.',
@@ -1665,7 +1666,7 @@
   let usuarioAtual = null;
   // 23/11 (0361): o perfil `agencia` (a agência da Meta Ads) só abre estas telas; qualquer outra, pedida pelo endereço, volta
   // para o Meta Ads. É conforto de tela: quem segura o dado é o banco (para tudo o que já existia, a agência não tem perfil).
-  const TELAS_AGENCIA = ['metaads.html', 'tabela.html', 'funil_anuncio.html'];   // 25/11: o Placar (resultado da empresa) saiu — Ricardo
+  const TELAS_AGENCIA = ['metaads.html', 'tabela.html', 'funil_anuncio.html', 'conversas_agencia.html'];   // 25/11: o Placar (resultado da empresa) saiu — Ricardo
   // 14/12: o Destino das conversas (link do Canais) faltava na lista e a agência era devolvida para o Canais
   function foraDaAgencia(u) {
     if (!u || u.perfil !== 'agencia') return false;
