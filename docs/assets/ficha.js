@@ -1290,7 +1290,7 @@
     const max = (d.parc || {}).max || 3;
     const quem = v.conferencia_por ? (d.usuarios.find((u) => u.id === v.conferencia_por) || {}).nome : null;
     const instaladaConfirmada = ['3_instalado', '4_ativo_provisorio', '5_comissao_firme'].includes(v.status)
-      && v.nio_situacao === 'Concluído' && v.nio_venda_valida === true && !!v.instalado_em;
+      && v.nio_situacao === 'Concluído' && v.nio_venda_valida !== false && !!v.instalado_em;   // 0533: o OSAB do painel não traz o campo
     const semLancar = pode && d.parc && instaladaConfirmada && !d.parc.temPagamentoComissao;
     const form = formAtivo && formAtivo.startsWith('conf_') && FORMS[formAtivo] ? FORMS[formAtivo](v) : '';
     const botoes = pode && st === 'pendente' && !form ? `<div class="conf-botoes">

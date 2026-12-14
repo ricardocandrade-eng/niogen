@@ -11,6 +11,8 @@
 <meta name="theme-color" content="#0b0f14">
 <!-- 10/11 (Pocket do Parceiro, 0115): aba "Por sexta" (padrão) agrupa por sexta do calendário × parceiro, com o líquido (comissão + ajuda
      − abatimento da largada) e "Marcar a sexta como paga" com um comprovante só; vencimento vazio = "data a confirmar". -->
+<!-- 13/12 (0533): a sexta do calendário é a DATA LIMITE; o admin paga antes se quiser, escolhendo as vendas (caixas). Marcar pago só pela
+     função parceiro_pagar (um parceiro, um comprovante); vale também para lançamento sem data. -->
 <title>Pagamentos a parceiros · NIOGEN</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
@@ -25,7 +27,7 @@
 <script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=111226-pedidosnio"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-pedidosnio2"></script>
+<script src="assets/ficha.js?v=141226-comissaoparceiro"></script>
 </head>
 <body>
 <div class="app">
@@ -35,7 +37,7 @@
     <header class="cab" id="cab">
       <div>
         <h1>Pagamentos a parceiros</h1>
-        <div class="sub" id="sub">Pagos na sexta seguinte à quinta em que a Nio paga o ciclo · comissão, ajuda de custo, boas-vindas e abatimento da largada · só instalação confirmada pela Nio</div>
+        <div class="sub" id="sub">Data limite: a sexta seguinte à quinta em que a Nio paga o ciclo · dá para pagar antes · comissão, ajuda de custo, boas-vindas e abatimento da largada · só instalação confirmada pela Nio</div>
       </div>
       <div class="cab-acoes">
         <button type="button" class="btn acao-principal" id="btn-apurar" hidden>Apurar ajuda de custo do mês</button>
@@ -58,7 +60,7 @@
           <thead><tr>
             <th data-ord="parceiro">Parceiro</th>
             <th data-ord="tipo">Tipo</th>
-            <th data-ord="vence">Vence</th>
+            <th data-ord="vence">Pagar até</th>
             <th data-ord="valor" data-dir="desc" class="num">Valor</th>
             <th data-ord="situacao">Situação</th>
             <th>Próximo passo</th>
@@ -121,7 +123,7 @@
   const hojeSP = () => NG.diaSP();
   const seteDias = () => NG.somaDias(hojeSP(), 7);
 
-  let G = [], P = {}, APAGAR = {}, NIO_PAGOU = {};   // 0117: sexta do parceiro → a Nio já pagou o ciclo?
+  let G = [], P = {}, APAGAR = {}, NIO_PAGOU = {}, V = {};   // 0117: sexta do parceiro → a Nio já pagou o ciclo?
   async function carregar() {
     const [rg, rp, rap, rcal] = await Promise.all([
       NG.sb.from('parceiro_pagamentos').select('*').order('vence_em', { ascending: true }).limit(5000),
@@ -135,6 +137,9 @@
     P = Object.fromEntries((rp.data || []).map((x) => [x.id, x]));
     APAGAR = Object.fromEntries((rap.data || []).map((x) => [x.pagamento_id, x]));
     NIO_PAGOU = Object.fromEntries(((rcal && rcal.data) || []).map((c) => [c.parceiro_recebe_em, c]));
+    const idsV = [...new Set(G.filter((g) => g.venda_id).map((g) => g.venda_id))].slice(-300);   // quem é a venda de cada lançamento
+    const rv = idsV.length ? await NG.sb.from('vendas').select('id, cliente_nome, instalado_em').in('id', idsV) : { data: [] };
+    V = Object.fromEntries((rv.data || []).map((x) => [x.id, x]));
     const manter = (sel, valores, todos) => { const a = sel.value; NG.preencherSelect(sel, valores, todos); sel.value = valores.some(([v]) => v === a) ? a : ''; };
     manter(fParceiro, Object.values(P).sort((a, b) => a.nome.localeCompare(b.nome)).map((x) => [x.id, x.nome]), 'Todos os parceiros');
     render();
@@ -163,13 +168,15 @@
     const s = situacao(g);
     if (s === 'pago') return { txt: `Pago ${NG.fmtData(g.pago_em)}${g.comprovante_path ? ' · com comprovante' : ''}`, nivel: 'dim' };
     if (s === 'cancelado') return { txt: 'Cancelado', nivel: 'dim' };
-    if (s === 'confirmar') return { txt: 'Ciclo sem data: cadastre no calendário', nivel: 'warn', acao: true };
     const pp = podePagar(g);
     if (!pp.ok) return { txt: `Barrado: ${pp.motivo}`.slice(0, 80), nivel: 'bad', acao: true };
     if (s === 'atrasado') return { txt: `Pagar · atrasado ${Math.max(1, NG.diasEntre(g.vence_em + 'T12:00:00-03:00', hojeSP() + 'T12:00:00-03:00'))} d`, nivel: 'bad', acao: true };
     if (s === 'hoje') return { txt: 'Pagar hoje', nivel: 'warn', acao: true };
-    return { txt: `Sexta ${NG.fmtDiaISO(g.vence_em).slice(0, 5)}`, nivel: 'ok' };
+    if (s === 'confirmar') return { txt: 'Ciclo sem data: cadastre no calendário', nivel: 'warn', acao: true };
+    return { txt: `Pagar até ${NG.fmtDiaISO(g.vence_em).slice(0, 5)}`, nivel: 'ok' };
   }
+  // quem é a venda: primeiro nome e dia em que instalou
+  const vendaTxt = (g) => { const v = V[g.venda_id]; return v ? `${NG.primeiroNome(v.cliente_nome)}${v.instalado_em ? ` · instalada ${NG.fmtDiaISO(NG.diaSP(v.instalado_em)).slice(0, 5)}` : ''}` : ''; };
 
   // ---------- lista ----------
   const tbody = document.getElementById('tbody');
@@ -226,7 +233,7 @@
     tbody.innerHTML = lista.length ? lista.map((g) => {
       const s = situacao(g);
       return `<tr class="clicavel" data-id="${g.id}" tabindex="0" title="Abrir o pagamento">
-        <td class="cli"><b>${esc((P[g.parceiro_id] || {}).nome || '—')}</b>${g.venda_id ? '<small>venda</small>' : ''}</td>
+        <td class="cli"><b>${esc((P[g.parceiro_id] || {}).nome || '—')}</b>${g.venda_id ? `<small>${esc(vendaTxt(g) || 'venda')}</small>` : ''}</td>
         <td>${esc(NG.PAGAMENTO_TIPO[g.tipo])}</td>
         <td class="apagado">${esc(diaTxt(g.vence_em))}</td>
         <td class="num">${esc(moeda(g.valor))}</td>
@@ -234,7 +241,7 @@
         <td>${NG.proxPasso(proximo(g))}</td></tr>`;
     }).join('') : `<tr><td colspan="6" class="vazio">Nenhum pagamento neste filtro</td></tr>`;
     cartoesEl.innerHTML = lista.length ? lista.map((g) => `<a class="cartao" href="#pagamento=${g.id}" data-id="${g.id}">
-        <div class="cli"><b>${esc((P[g.parceiro_id] || {}).nome || '—')}</b><small>${esc(NG.PAGAMENTO_TIPO[g.tipo])} · ${g.vence_em ? 'sexta ' + esc(NG.fmtDiaISO(g.vence_em).slice(0, 5)) : 'data a confirmar'}</small></div>
+        <div class="cli"><b>${esc((P[g.parceiro_id] || {}).nome || '—')}</b><small>${esc(NG.PAGAMENTO_TIPO[g.tipo])} · ${g.vence_em ? 'até ' + esc(NG.fmtDiaISO(g.vence_em).slice(0, 5)) : 'data a confirmar'}</small></div>
         <div class="valor">${esc(moeda(g.valor))}</div>
         <div class="l2"><span class="pill pg-${situacao(g) === 'atrasado' ? 'atrasado' : g.status}">${esc(SIT_TXT[situacao(g)])}</span></div>
         <div class="l2">${NG.proxPasso(proximo(g))}</div></a>`).join('') : '<div class="vazio">Nenhum pagamento neste filtro</div>';
@@ -261,16 +268,16 @@
       const pp = podePagar(gr.itens[0]);
       const tipos = [...new Set(gr.itens.map((g) => NG.PAGAMENTO_TIPO[g.tipo]))].join(' · ');
       const cic = NIO_PAGOU[gr.vence];
-      const prox = s === 'confirmar' ? { txt: 'Cadastre o ciclo no calendário', nivel: 'warn', acao: true }
-        : cic && !cic.confirmado ? { txt: `Aguardando a Nio pagar (${NG.fmtDiaISO(cic.nio_paga_em).slice(0, 5)})`, nivel: 'dim' } : !pp.ok ? { txt: `Barrado: ${pp.motivo}`.slice(0, 80), nivel: 'bad', acao: true }
-        : s === 'atrasado' ? { txt: 'Pagar · atrasado', nivel: 'bad', acao: true } : s === 'hoje' ? { txt: 'Pagar hoje', nivel: 'warn', acao: true } : { txt: `Sexta ${NG.fmtDiaISO(gr.vence).slice(0, 5)}`, nivel: 'ok' };
-      return `<tr class="clicavel" data-grupo="${i}" tabindex="0" title="Abrir a sexta do parceiro">
+      const prox = !pp.ok ? { txt: `Barrado: ${pp.motivo}`.slice(0, 80), nivel: 'bad', acao: true }
+        : s === 'confirmar' ? { txt: 'Cadastre o ciclo no calendário', nivel: 'warn', acao: true }
+        : s === 'atrasado' ? { txt: 'Pagar · atrasado', nivel: 'bad', acao: true } : s === 'hoje' ? { txt: 'Pagar hoje', nivel: 'warn', acao: true } : { txt: `Pagar até ${NG.fmtDiaISO(gr.vence).slice(0, 5)}${cic && !cic.confirmado ? ` · a Nio paga ${NG.fmtDiaISO(cic.nio_paga_em).slice(0, 5)}` : ''}`, nivel: 'ok' };
+      return `<tr class="clicavel" data-grupo="${i}" tabindex="0" title="Abrir e pagar">
         <td class="cli"><b>${esc((P[gr.parceiro_id] || {}).nome || '—')}</b><small>${NG.fmtNum(gr.itens.length)} ${gr.itens.length === 1 ? 'lançamento' : 'lançamentos'}</small></td>
         <td>${esc(tipos)}</td><td class="apagado">${esc(diaTxt(gr.vence))}</td><td class="num">${esc(moeda(liq))}</td>
-        <td><span class="pill pg-${s === 'atrasado' ? 'atrasado' : 'previsto'}">${esc(cic && !cic.confirmado ? 'Aguardando a Nio pagar' : SIT_TXT[s])}</span></td><td>${NG.proxPasso(prox)}</td></tr>`;
-    }).join('') : '<tr><td colspan="6" class="vazio">Nada a pagar: as próximas sextas aparecem quando houver instalação confirmada.</td></tr>';
+        <td><span class="pill pg-${s === 'atrasado' ? 'atrasado' : 'previsto'}">${esc(SIT_TXT[s])}</span></td><td>${NG.proxPasso(prox)}</td></tr>`;
+    }).join('') : '<tr><td colspan="6" class="vazio">Nada a pagar: a comissão aparece aqui quando a Nio confirma a instalação.</td></tr>';
     cartoesEl.innerHTML = GRUPOS.length ? GRUPOS.map((gr, i) => `<a class="cartao" href="#sexta" data-grupo="${i}">
-        <div class="cli"><b>${esc((P[gr.parceiro_id] || {}).nome || '—')}</b><small>${gr.vence ? 'sexta ' + esc(NG.fmtDiaISO(gr.vence).slice(0, 5)) : 'data a confirmar'}</small></div>
+        <div class="cli"><b>${esc((P[gr.parceiro_id] || {}).nome || '—')}</b><small>${gr.vence ? 'até ' + esc(NG.fmtDiaISO(gr.vence).slice(0, 5)) : 'data a confirmar'}</small></div>
         <div class="valor">${esc(moeda(gr.itens.reduce((t, g) => t + Number(g.valor), 0)))}</div></a>`).join('') : '<div class="vazio">Nada a pagar</div>';
     document.getElementById('contagem').textContent = `${NG.fmtNum(GRUPOS.length)} ${GRUPOS.length === 1 ? 'sexta de parceiro' : 'sextas de parceiro'} a pagar`;
   }
@@ -281,45 +288,57 @@
     const pp = podePagar(gr.itens[0]);
     const liq = gr.itens.reduce((t, g) => t + Number(g.valor), 0);
     document.getElementById('d-titulo').textContent = `${p.nome || '—'} · ${moeda(liq)}`;
-    document.getElementById('d-sub').textContent = gr.vence ? `Sexta ${NG.fmtDiaISO(gr.vence)}` : 'Data a confirmar';
-    dCorpo.innerHTML = `${gr.itens.map((g) => linha(`${NG.PAGAMENTO_TIPO[g.tipo]}${g.obs ? ' · ' + g.obs : ''}`, `<span class="mono">${esc(moeda(g.valor))}</span>${g.venda_id ? ` <a href="#venda=${esc(g.venda_id)}">venda</a>` : ''}`)).join('')}
-      ${linha('Líquido a pagar', `<span class="mono">${esc(moeda(liq))}</span>`)}
+    document.getElementById('d-sub').textContent = gr.vence ? `Pagar até ${NG.fmtDiaISO(gr.vence)}` : 'Sem data limite';
+    const cic = NIO_PAGOU[gr.vence];
+    // cada caixa é uma venda inteira (comissão + abatimento da largada andam juntos); ajuda de custo é caixa própria
+    const blocos = [...gr.itens.reduce((m, g) => { const k = g.venda_id || `p${g.id}`; m.set(k, [...(m.get(k) || []), g]); return m; }, new Map()).values()];
+    dCorpo.innerHTML = `${blocos.map((b, i) => linha(`${[...new Set(b.map((g) => NG.PAGAMENTO_TIPO[g.tipo]))].join(' + ')}${vendaTxt(b[0]) ? ' · ' + vendaTxt(b[0]) : ''}`,
+        `<span class="mono">${esc(moeda(b.reduce((t, g) => t + Number(g.valor), 0)))}</span>${b[0].venda_id ? ` <a href="#venda=${esc(b[0].venda_id)}">venda</a>` : ''}${ehAdmin ? ` <input type="checkbox" data-bloco="${i}" checked aria-label="Pagar este lançamento agora">` : ''}`)).join('')}
+      ${linha('Total a pagar agora', `<span class="mono" id="liq-escolhido">${esc(moeda(liq))}</span>`)}
       ${linha('Chave Pix', `<span class="mono">${esc(p.pix_chave || '—')}</span>`)}
       ${linha('Titular do Pix', p.pix_titular_conferido_em ? '<span class="ok-txt">conferido ✓</span>' : '<span class="bad-txt">não conferido</span>')}
-      ${gr.vence && NIO_PAGOU[gr.vence] && !NIO_PAGOU[gr.vence].confirmado ? `<div class="faixa amarelo">Aguardando a Nio pagar o ciclo ${esc(NIO_PAGOU[gr.vence].ciclo)} (quinta ${esc(NG.fmtDiaISO(NIO_PAGOU[gr.vence].nio_paga_em))}). Não adiantamos caixa: quando o dinheiro cair, marque "a Nio pagou" em Configurações › Programa Parceiro › Calendário.</div>` : ''}
-      ${!gr.vence ? '<div class="faixa amarelo">O ciclo destas instalações ainda não está no calendário (Configurações › Programa Parceiro). Cadastre o ciclo para a sexta aparecer.</div>' : ''}
-      ${ehAdmin && gr.vence ? `<form class="f-formulario" id="form-pagar" novalidate><h3>Marcar a sexta como paga</h3>
-          <p>Pague o líquido pelo Pix e anexe o comprovante. Todos os lançamentos acima ficam pagos com o mesmo comprovante.</p>
+      ${gr.vence && NIO_PAGOU[gr.vence] && !NIO_PAGOU[gr.vence].confirmado ? `<div class="faixa cinza">A Nio ainda não pagou o ciclo ${esc(cic.ciclo)} (previsto ${esc(NG.fmtDiaISO(cic.nio_paga_em))}). A data limite é ${esc(NG.fmtDiaISO(gr.vence))}; pagar antes sai do caixa da Dharma.</div>` : ''}
+      ${!gr.vence ? '<div class="faixa amarelo">O ciclo destas instalações ainda não está no calendário (Configurações › Programa Parceiro). Cadastre o ciclo para a data limite aparecer; dá para pagar mesmo assim.</div>' : ''}
+      ${ehAdmin ? `<form class="f-formulario" id="form-pagar" novalidate><h3>Marcar como pago</h3>
+          <p>Faça um Pix só, no total acima, e anexe o comprovante. Para deixar alguma venda para depois, desmarque a caixa dela.</p>
           ${pp.ok ? '' : `<div class="faixa amarelo">Barrado: ${esc(pp.motivo)}.</div>`}
           ${liq <= 0 ? '<div class="faixa amarelo">O líquido não é positivo (o abatimento da largada cobre a comissão). Marcar pago registra o abatimento sem Pix.</div>' : ''}
           <label class="campo">Comprovante${liq <= 0 ? ' (opcional)' : ''}<input type="file" name="arquivo" accept="image/*,application/pdf" ${pp.ok ? '' : 'disabled'}></label></form>` : ''}`;
-    dBotoes.innerHTML = `<button type="button" class="btn btn-ghost" data-fechar>Fechar</button>${ehAdmin && gr.vence ? `<button type="button" class="btn btn-acc" id="btn-pagar-grupo" ${pp.ok ? '' : 'disabled'}>Marcar a sexta paga</button>` : ''}`;
+    dBotoes.innerHTML = `<button type="button" class="btn btn-ghost" data-fechar>Fechar</button>${ehAdmin ? `<button type="button" class="btn btn-acc" id="btn-pagar-grupo" ${pp.ok ? '' : 'disabled'}>Marcar pago</button>` : ''}`;
     NG.gaveta.abrir(gav, { foco: false });
     const bp = document.getElementById('btn-pagar-grupo');
-    if (bp) bp.addEventListener('click', () => pagarGrupo(gr, liq, bp));
+    const escolhidos = () => blocos.filter((b, i) => { const c = dCorpo.querySelector(`[data-bloco="${i}"]`); return c && c.checked; }).flat();
+    const soma = () => escolhidos().reduce((t, g) => t + Number(g.valor), 0);
+    dCorpo.querySelectorAll('[data-bloco]').forEach((c) => c.addEventListener('change', () => {
+      document.getElementById('liq-escolhido').textContent = moeda(soma());
+      if (bp && pp.ok) bp.disabled = !escolhidos().length;
+    }));
+    if (bp) bp.addEventListener('click', () => pagarGrupo(gr, escolhidos(), soma(), bp));
   }
-  async function pagarGrupo(gr, liq, botao) {
+  // 0533: marcar pago só pela função do banco (confere comprovante, parceiro único, Pix e abatimento)
+  const pagarNoBanco = (itens, caminho) => NG.sb.rpc('parceiro_pagar', { p_ids: itens.map((g) => g.id), p_comprovante: caminho });
+  async function pagarGrupo(gr, itens, liq, botao) {
     const pp = podePagar(gr.itens[0]);
     if (!pp.ok) { NG.toast(`Pagamento barrado: ${pp.motivo}.`, 'bad'); return; }
+    if (!itens.length) { NG.toast('Marque ao menos um lançamento.', 'bad'); return; }
     const arq = document.querySelector('#form-pagar input[type=file]').files[0];
     if (!arq && liq > 0) { NG.toast('Anexe o comprovante do Pix antes de marcar como pago.', 'bad'); return; }
     if (arq && arq.size > 10 * 1024 * 1024) { NG.toast('O comprovante passa de 10 MB.', 'bad'); return; }
     botao.disabled = true;
     let caminho = null;
     if (arq) {
-      caminho = `${gr.parceiro_id}/sexta_${gr.vence}_${Date.now()}_${nomeArquivo(arq.name)}`;
+      caminho = `${gr.parceiro_id}/sexta_${gr.vence || 'sem_data'}_${Date.now()}_${nomeArquivo(arq.name)}`;
       const up = await NG.sb.storage.from('comprovantes_parceiros').upload(caminho, arq, { upsert: false, contentType: arq.type || undefined });
       if (up.error) { NG.toast(`Não subiu o comprovante: ${NG.msgErro(up.error)}`, 'bad'); botao.disabled = false; return; }
     }
-    const ids = gr.itens.map((g) => g.id);
-    const { error } = await NG.sb.from('parceiro_pagamentos').update({ status: 'pago', comprovante_path: caminho }).in('id', ids).eq('status', 'previsto');
+    const { error } = await pagarNoBanco(itens, caminho);
     if (error) {
       if (caminho) await NG.sb.storage.from('comprovantes_parceiros').remove([caminho]);
       NG.toast(NG.msgErro(error), 'bad');
       botao.disabled = false;
       return;
     }
-    NG.toast(`Sexta paga: ${ids.length} lançamento(s) · ${moeda(liq)}`, 'ok');
+    NG.toast(`Pago: ${itens.length} lançamento(s) · ${moeda(liq)}`, 'ok');
     NG.gaveta.fechar();
     await carregar();
   }
@@ -347,10 +366,10 @@
     const s = situacao(g);
     const pp = podePagar(g);
     document.getElementById('d-titulo').textContent = `${NG.PAGAMENTO_TIPO[g.tipo]} · ${moeda(g.valor)}`;
-    document.getElementById('d-sub').textContent = `${p.nome || '—'} · ${g.vence_em ? 'sexta ' + NG.fmtDiaISO(g.vence_em) : 'data a confirmar'}`;
+    document.getElementById('d-sub').textContent = `${p.nome || '—'} · ${g.vence_em ? 'pagar até ' + NG.fmtDiaISO(g.vence_em) : 'sem data limite'}`;
     dCorpo.innerHTML = `${linha('Parceiro', esc(p.nome || '—'))}
       ${linha('Tipo', esc(NG.PAGAMENTO_TIPO[g.tipo]))}${linha('Valor', `<span class="mono">${esc(moeda(g.valor))}</span>`)}
-      ${linha('Competência', esc(NG.fmtDiaISO(g.competencia).slice(3)))}${linha('Sexta', esc(diaTxt(g.vence_em)))}
+      ${linha('Competência', esc(NG.fmtDiaISO(g.competencia).slice(3)))}${linha('Data limite', esc(diaTxt(g.vence_em)))}
       ${linha('Situação', `<span class="pill pg-${g.status}">${esc(SIT_TXT[s])}</span>`)}
       ${linha('Chave Pix', `<span class="mono">${esc(g.pix_chave_snapshot || p.pix_chave || '—')}</span>`)}
       ${linha('Titular do Pix', p.pix_titular_conferido_em ? '<span class="ok-txt">conferido ✓</span>' : '<span class="bad-txt">não conferido</span>')}
@@ -388,7 +407,7 @@
     const caminho = `${g.parceiro_id}/${g.id}_${nomeArquivo(arq.name)}`;
     const up = await NG.sb.storage.from('comprovantes_parceiros').upload(caminho, arq, { upsert: false, contentType: arq.type || undefined });
     if (up.error) { NG.toast(`Não subiu o comprovante: ${NG.msgErro(up.error)}`, 'bad'); botao.disabled = false; return; }
-    const { error } = await NG.sb.from('parceiro_pagamentos').update({ status: 'pago', comprovante_path: caminho }).eq('id', g.id);
+    const { error } = await pagarNoBanco([g], caminho);
     if (error) {
       await NG.sb.storage.from('comprovantes_parceiros').remove([caminho]);   // não deixa comprovante órfão
       NG.toast(NG.msgErro(error), 'bad');

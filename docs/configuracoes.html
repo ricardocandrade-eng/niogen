@@ -831,7 +831,7 @@ Guardar?`)) return;
       </form>
 
       <div class="cfg-bloco" id="bloco-calendario"><h3>Calendário de pagamento</h3>
-        <p>O parceiro recebe na <b>sexta seguinte à quinta em que a Nio nos paga</b> o ciclo da instalação — nunca adiantamos caixa. Marque "a Nio pagou" quando o dinheiro do ciclo cair: até lá, Pagamentos mostra "aguardando a Nio pagar". Ciclo sem cadastro = "data a confirmar" no Pocket. Mudou o calendário, os vencimentos ainda não pagos se ajustam sozinhos. Fonte: calendário Posto Fiscal da Nio.</p>
+        <p>O parceiro recebe na <b>sexta seguinte à quinta em que a Nio nos paga</b> o ciclo da instalação. Essa sexta é a <b>data limite</b>: em Pagamentos a parceiros dá para pagar antes. Marque "a Nio pagou" quando o dinheiro do ciclo cair. Ciclo sem cadastro = "data a confirmar" no Pocket. Mudou o calendário, os vencimentos ainda não pagos se ajustam sozinhos. Fonte: calendário Posto Fiscal da Nio.</p>
         <div class="rolagem-s"><table class="tab"><thead><tr><th>Ciclo</th><th>Instalações</th><th>Nio paga</th><th>Parceiro recebe</th><th>A Nio pagou?</th>${ehAdmin ? '<th></th>' : ''}</tr></thead><tbody>
         ${PC.cal.map((c) => `<tr><td><b>${esc(c.ciclo)}</b></td><td>${esc(NG.fmtDiaISO(c.instalacoes_de).slice(0, 5))} a ${esc(NG.fmtDiaISO(c.instalacoes_ate).slice(0, 5))}</td>
             <td>${esc(NG.fmtDiaISO(c.nio_paga_em))}</td><td><b>${esc(NG.fmtDiaISO(c.parceiro_recebe_em))}</b></td><td>${c.confirmado ? '<span class="chip ok">pagou ✓</span>' : '<span class="chip">aguardando</span>'}${ehAdmin ? ` <button type="button" class="btn btn-sm" data-pc="nio-pagou" data-id="${c.id}">${c.confirmado ? 'Desfazer' : 'Marcar: a Nio pagou'}</button>` : ''}</td>
@@ -966,7 +966,7 @@ Guardar?`)) return;
       b.disabled = true;
       const { error } = await NG.sb.from('parceiro_calendario').update({ confirmado: !c.confirmado }).eq('id', c.id);
       if (error) { NG.toast(NG.msgErro(error), 'bad'); b.disabled = false; return; }
-      NG.toast(c.confirmado ? `Ciclo ${c.ciclo}: voltou para aguardando` : `Ciclo ${c.ciclo}: a Nio pagou · liberado para pagar na sexta`, 'ok');
+      NG.toast(c.confirmado ? `Ciclo ${c.ciclo}: voltou para aguardando` : `Ciclo ${c.ciclo}: a Nio pagou`, 'ok');
       await carregarParceiro();
     }
     else if (a === 'del-ciclo') {

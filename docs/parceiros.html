@@ -29,7 +29,7 @@
 <script src="assets/app.js?v=111226-agencia"></script>
 <script src="assets/sidebar.js?v=111226-pedidosnio"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=111226-pedidosnio2"></script>
+<script src="assets/ficha.js?v=141226-comissaoparceiro"></script>
 </head>
 <body>
 <div class="app">
@@ -129,7 +129,7 @@
   const fmtMes = (iso) => { const [a, m] = String(iso).slice(0, 7).split('-'); return `${m}/${a}`; };
   const numOuNull = (v) => { const t = String(v ?? '').trim().replace(',', '.'); if (t === '') return null; const n = Number(t); return Number.isFinite(n) ? n : NaN; };
   const moeda = (v) => (v == null ? '—' : NG.fmtMoeda(v));
-  const CONFIRMADA = (v) => ['3_instalado', '4_ativo_provisorio', '5_comissao_firme'].includes(v.status) && v.nio_situacao === 'Concluído' && v.nio_venda_valida === true && !!v.instalado_em;
+  const CONFIRMADA = (v) => ['3_instalado', '4_ativo_provisorio', '5_comissao_firme'].includes(v.status) && v.nio_situacao === 'Concluído' && v.nio_venda_valida !== false && !!v.instalado_em;   // 0533: o OSAB do painel não traz o campo
 
   // ---------- dados ----------
   let PTS_TODOS = [], RES = {}, LST = {}, OPC = [];
@@ -254,7 +254,7 @@
       NG.kpi({ rot: 'Margem do canal no mês', val: esc(moeda(margem)), cls: margem < 0 ? 'bad' : margem > 0 ? 'ok' : '',
         nota: `Nio ${moeda(r.comissao_nio_mes || 0)} − parceiros ${moeda(r.custo_parceiros_mes || 0)} − ajuda prevista ${moeda(r.ajuda_prevista_mes || 0)}`,
         dica: 'Comissão Nio prevista das vendas de parceiro instaladas no mês, menos o que o canal paga por elas (comissão, abatimento da largada) e a ajuda de custo que o mês já rende (degrau ou garantia).' }),
-      NG.kpi({ rot: sexta ? `A pagar sexta ${NG.fmtDiaISO(sexta).slice(0, 5)}` : 'A pagar na próxima sexta', val: esc(moeda(r.a_pagar_sexta || 0)),
+      NG.kpi({ rot: sexta ? `A pagar até ${NG.fmtDiaISO(sexta).slice(0, 5)}` : 'A pagar na próxima sexta', val: esc(moeda(r.a_pagar_sexta || 0)),
         cls: sexta && r.nio_pagou_sexta === false ? 'warn' : '',
         nota: sexta ? `${NG.fmtNum(r.parceiros_sexta || 0)} parceiro(s) · ${r.nio_pagou_sexta ? 'a Nio já pagou o ciclo' : 'aguardando a Nio pagar'}${Number(r.a_confirmar) ? ` · ${moeda(r.a_confirmar)} sem data` : ''}`
           : Number(r.a_confirmar) ? `${moeda(r.a_confirmar)} sem data (cadastre o ciclo)` : 'nada previsto',
@@ -586,7 +586,7 @@
     const l = PAG.filter((g) => g.parceiro_id === p.id);
     const larg = p.largada_paga_em && Number(p.largada_valor) > 0
       ? `<div class="faixa cinza">Largada ${esc(moeda(p.largada_valor))} paga em ${esc(NG.fmtDiaISO(p.largada_paga_em))} · saldo a abater ${esc(moeda(saldoLargada(p)))}</div>` : '';
-    return larg + (l.length ? `<div class="rolagem-s"><table class="tab"><thead><tr><th>Tipo</th><th>Vence</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>${l.slice(0, 40).map((g) => `<tr>
+    return larg + (l.length ? `<div class="rolagem-s"><table class="tab"><thead><tr><th>Tipo</th><th>Pagar até</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>${l.slice(0, 40).map((g) => `<tr>
         <td>${esc(NG.PAGAMENTO_TIPO[g.tipo])}</td><td>${esc(g.vence_em ? NG.fmtDiaISO(g.vence_em) : "a confirmar")}</td><td class="num">${esc(moeda(g.valor))}</td>
         <td><span class="pill pg-${g.status}">${esc(NG.PAGAMENTO_STATUS[g.status])}</span></td></tr>`).join('')}</tbody></table></div>
       <a class="btn btn-sm" href="pagamentos.html?parceiro=${esc(p.id)}">Abrir em Pagamentos a parceiros</a>`
