@@ -318,7 +318,22 @@
   }
 
   // ================================================================ Minhas vendas
-  const COR = { nao_aprovada: 'vermelho', sem_viabilidade: 'vermelho', negado: 'vermelho', aprovado: 'verde', cancelada: 'cinza', precisa: 'amarelo', enviada: 'azul', ligando: 'azul', biometria: 'azul', agendando: 'azul', instalacao: 'azul', instalada: 'verde', paga: 'verde' };
+  const COR = { nao_aprovada: 'vermelho', sem_viabilidade: 'vermelho', negado: 'vermelho', aprovado: 'verde', cancelada: 'cinza', precisa: 'amarelo', enviada: 'azul', ligando: 'azul', biometria: 'azul', agendando: 'azul', instalacao: 'azul', instalada: 'verde', paga: 'verde',
+    agendada: 'azul', campo: 'azul', pendencia: 'vermelho', pagamento: 'amarelo', semdata: 'amarelo' };   // 0538: os status da tela Instalações
+  // 0538: com OS na Nio, o selo e os totais usam o status da tela Instalações (v.os); sem OS, o do Pocket
+  const sitDe = (v) => (v.os && v.os.pilula ? v.os.situacao : v.situacao);
+  const ddmmaaaa = (d) => String(d || '').slice(0, 10).split('-').reverse().join('/');
+  function linhasOS(v) {
+    const o = v.os;
+    if (!o) return '';
+    const viva = !['instalada', 'cancelada'].includes(o.situacao);
+    return `<div class="os-info">
+            ${viva ? `<div><span>Agendamento</span> <b>${o.data ? esc([ddmmaaaa(o.data), o.janela].filter(Boolean).join(' · ')) : 'sem data'}</b></div>` : ''}
+            <div><span>OS</span> <b>${esc(o.os)}</b></div>
+            ${o.status_nio && o.situacao !== 'instalada' ? `<div><span>Status na Nio</span> <b>${esc(o.status_nio)}</b></div>` : ''}
+            ${o.pendencia ? `<div class="os-pend"><span>Pendência</span> <b>${esc(o.pendencia)}</b></div>` : ''}
+          </div>`;
+  }
   async function telaVendas() {
     render('<div class="carregando">Carregando…</div>', 'vendas');
     try { if (!RES) await carregarResumo(); await carregarVendas(); } catch (e) { return erroCarga(e); }
@@ -326,28 +341,32 @@
     const lista = VENDAS || [];
     const meses = [...new Set(lista.map((v) => String(v.mes).slice(0, 7)))].sort().reverse();
     const nPrec = lista.filter((v) => v.precisa_de_voce).length;
-    if (!filtroVendas || (filtroVendas !== 'precisa' && !meses.includes(filtroVendas))) filtroVendas = nPrec ? 'precisa' : (meses[0] || null);
-    const vis = lista.filter((v) => (filtroVendas === 'precisa' ? v.precisa_de_voce : String(v.mes).slice(0, 7) === filtroVendas));
+    if (!filtroVendas || (!['precisa', 'pendencia'].includes(filtroVendas) && !meses.includes(filtroVendas))) filtroVendas = nPrec ? 'precisa' : (meses[0] || null);
+    const nPend = lista.filter((v) => sitDe(v) === 'pendencia').length;
+    const vis = lista.filter((v) => (filtroVendas === 'precisa' ? v.precisa_de_voce : filtroVendas === 'pendencia' ? sitDe(v) === 'pendencia' : String(v.mes).slice(0, 7) === filtroVendas));
     const chips = [...meses.map((m) => `<button type="button" class="chip${filtroVendas === m ? ' ativo' : ''}" data-f="${m}">${esc(nomeMes(m + '-01'))} · ${lista.filter((v) => String(v.mes).slice(0, 7) === m).length}</button>`),
-      `<button type="button" class="chip${filtroVendas === 'precisa' ? ' ativo' : ''}" data-f="precisa">Precisa de você · ${nPrec}</button>`].join('');
-    // 0512: totais do topo — do mês escolhido (ou de tudo, no filtro "Precisa de você"), contados sobre a mesma lista
-    const base = filtroVendas === 'precisa' || !filtroVendas ? lista : lista.filter((v) => String(v.mes).slice(0, 7) === filtroVendas);
-    const conta = (sits) => base.filter((v) => sits.includes(v.situacao)).length;
+      `<button type="button" class="chip${filtroVendas === 'precisa' ? ' ativo' : ''}" data-f="precisa">Precisa de você · ${nPrec}</button>`,
+      nPend || filtroVendas === 'pendencia' ? `<button type="button" class="chip${filtroVendas === 'pendencia' ? ' ativo' : ''}" data-f="pendencia">Pendência · ${nPend}</button>` : ''].join('');
+    // 0512: totais do topo — do mês escolhido (ou de tudo, nos filtros "Precisa de você" e "Pendência"), contados sobre a mesma lista
+    const mesFiltro = meses.includes(filtroVendas);
+    const base = !mesFiltro ? lista : lista.filter((v) => String(v.mes).slice(0, 7) === filtroVendas);
+    const conta = (sits) => base.filter((v) => sits.includes(sitDe(v))).length;
     // comissão em jogo de cada total: soma do valor das vendas do grupo (venda que não seguiu não tem valor)
-    const soma = (sits) => base.filter((v) => (!sits || sits.includes(v.situacao)) && v.valor != null).reduce((s, v) => s + Number(v.valor), 0);
+    const soma = (sits) => base.filter((v) => (!sits || sits.includes(sitDe(v))) && v.valor != null).reduce((s, v) => s + Number(v.valor), 0);
     const reais = (n) => `R$ ${numero(n)}`;
-    const totais = [[base.length, base.length === 1 ? 'realizada' : 'realizadas', reais(soma(null))], [conta(['instalada', 'paga']), 'instaladas', reais(soma(['instalada', 'paga']))], [conta(['instalacao']), 'agendadas', reais(soma(['instalacao']))],
+    const totais = [[base.length, base.length === 1 ? 'realizada' : 'realizadas', reais(soma(null))], [conta(['instalada', 'paga']), 'instaladas', reais(soma(['instalada', 'paga']))], [conta(['instalacao', 'agendada', 'campo']), 'agendadas', reais(soma(['instalacao', 'agendada', 'campo']))],
       [conta(['cancelada', 'negado', 'sem_viabilidade', 'nao_aprovada']), 'canceladas', '']];
-    const datas = (v) => [`Venda ${ddmm(v.venda_em || v.enviada_em)}`, v.instalada_em ? `Instalada ${ddmm(v.instalada_em)}` : v.agendada_para ? `Instalação ${ddmm(v.agendada_para)}` : '']
+    const datas = (v) => [`Venda ${ddmm(v.venda_em || v.enviada_em)}`, v.instalada_em ? `Instalada ${ddmm(v.instalada_em)}` : v.agendada_para && !v.os ? `Instalação ${ddmm(v.agendada_para)}` : '']
       .filter(Boolean).join(' · ');
     render(`<h1>Minhas vendas</h1>
       ${lista.length ? `<div class="chips" role="group" aria-label="Filtro">${chips}</div>` : ''}
-      ${lista.length ? `<div class="resumo-num quatro" aria-label="Totais${filtroVendas && filtroVendas !== 'precisa' ? ' de ' + esc(nomeMes(filtroVendas + '-01')) : ''}">${totais.map(([n, r, c]) => `<div><b>${numero(n)}</b><span>${r}</span><em>${c || '—'}</em></div>`).join('')}</div>` : ''}
+      ${lista.length ? `<div class="resumo-num quatro" aria-label="Totais${mesFiltro ? ' de ' + esc(nomeMes(filtroVendas + '-01')) : ''}">${totais.map(([n, r, c]) => `<div><b>${numero(n)}</b><span>${r}</span><em>${c || '—'}</em></div>`).join('')}</div>` : ''}
       <div class="lista">${vis.length ? vis.map((v) => `<div class="cartao pequeno venda${v.precisa_de_voce ? ' precisa' : ''}">
           <div class="linha"><b style="font-size:16px">${esc(v.cliente_nome || v.primeiro_nome)}</b>
             <span class="num" style="font-size:16px${v.valor == null ? ';color:var(--mudo)' : ''}">${v.valor == null ? '—' : moeda(v.valor)}</span></div>
-          <div class="linha centro"><span class="plano-nome">${esc(v.plano || '')}</span><span class="pill ${COR[v.situacao] || 'cinza'}">${esc(v.status_texto)}</span></div>
+          <div class="linha centro"><span class="plano-nome">${esc(v.plano || '')}</span><span class="pill ${COR[sitDe(v)] || 'cinza'}">${esc(v.os && v.os.pilula ? v.os.nome : v.status_texto)}</span></div>
           <div class="datas">${esc(datas(v))}</div>
+          ${linhasOS(v)}
           ${v.detalhe ? `<div class="obs">${v.situacao === 'nao_aprovada' ? 'Motivo: ' : ''}${esc(v.detalhe)}</div>` : ''}
           ${v.pode_reenviar ? `<button type="button" class="bt peq" data-reenviar="${esc(v.venda_id)}">Já falei com o cliente — pode ligar de novo</button>` : ''}
         </div>`).join('') : `<div class="vazio">${lista.length ? 'Nada neste filtro.' : 'Você ainda não enviou vendas.'}</div>`}</div>
