@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- NIOGEN | docs/parceiro/venda.html | 14/12/2026 — Claude Code (migration 0535)
+     Link só de formulário: o parceiro manda para os vendedores dele (?f=<chave>). Quem abre preenche a venda e não vê mais nada.
+     Mesmo pocket.js do Pocket, em modo formulário (data-modo). Sem login, sem menu, sem manifest (não é app para instalar). -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1f12">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Enviar venda</title>
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="pocket.css?v=091226-3">
+<script src="../config.js?v=101126-2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+</head>
+<body data-modo="formulario">
+<div class="app sem-menu">
+  <main id="tela" class="tela" aria-live="polite"><div class="carregando">Carregando…</div></main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="../assets/colar.js?v=111226-colar"></script>
+<script src="pocket.js?v=141226-form"></script>
+</body>
+</html>

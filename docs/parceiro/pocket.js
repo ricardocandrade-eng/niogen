@@ -8,12 +8,17 @@
  * Dados: só RPCs SECURITY DEFINER do parceiro (parceiro_resumo, parceiro_minhas_vendas, parceiro_meus_pagamentos,
  * parceiro_consultar_endereco, parceiro_planos, parceiro_enviar_venda, parceiro_reenviar_venda, parceiro_termo_vigente,
  * parceiro_aceitar_termo, parceiro_material, parceiro_cadastrar). Texto: frases curtas, número grande, nada de sigla.
+ * MODO FORMULÁRIO (14/12, 0535): venda.html carrega este mesmo arquivo com <body data-modo="formulario">. É o link que o parceiro
+ * manda para os vendedores dele (?f=<chave>): só os 3 passos do Enviar venda, sem login, sem comissão e sem menu. Os dados vão pela
+ * edge function parceiro-formulario, que nem devolve a comissão. O parceiro gera e troca esse link em Eu › Link para vendedores.
  */
 (function () {
   'use strict';
   const cfg = window.NIOGEN_CONFIG || {};
+  const FORM = document.body.dataset.modo === 'formulario';
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'niogen-pocket' },
+    // o formulário nunca lê nem grava a sessão do Pocket (o parceiro pode abrir os dois links no mesmo celular)
+    auth: FORM ? { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'niogen-form' } : { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'niogen-pocket' },
   });
   const TZ = 'America/Sao_Paulo';
   const $tela = document.getElementById('tela');
@@ -48,6 +53,19 @@
     if (error) throw error;
     return data;
   }
+  // modo formulário: tudo passa pela edge function, com a chave do link
+  const chaveForm = FORM ? (new URLSearchParams(location.search).get('f') || '').trim().toLowerCase() : null;
+  async function form(acao, dados) {
+    const { data, error } = await sb.functions.invoke('parceiro-formulario', { body: { ...dados, chave: chaveForm, acao } });
+    if (!error && data && !data.error) return data;
+    let j = data;
+    if (error && error.context && typeof error.context.json === 'function') { try { j = await error.context.json(); } catch (e) { /* sem corpo */ } }
+    if (j && j.codigo === 'link_invalido') telaFormFechado();
+    throw new Error((j && j.error) || (error && error.name === 'FunctionsFetchError' ? 'Failed to fetch' : 'Algo deu errado. Tente de novo.'));
+  }
+  const buscarPlanos = async (e) => (FORM ? (await form('planos', { cidade: e.cidade, uf: e.uf, bairro: e.bairro || null })).planos
+    : rpc('parceiro_planos', { p_cidade: e.cidade, p_uf: e.uf, p_bairro: e.bairro || null }));
+  const mandarVenda = (p) => (FORM ? form('enviar', { p }) : rpc('parceiro_enviar_venda', { p }));
   const ICO = {
     ok: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
     alerta: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg>',
@@ -72,6 +90,7 @@
   const envio = { passo: 1, inicio: null, end: {}, cons: null, cli: {}, planos: null, plano: null, forma: 'boleto', obs: '', pref: '', enviando: false, ok: null };
 
   function menu(aba) {
+    if (FORM) { $app.classList.add('sem-menu'); return; }
     const logado = !!RES && RES.status === 'ativo';
     $menu.hidden = !logado || !aba;
     $app.classList.toggle('sem-menu', $menu.hidden);
@@ -530,6 +549,11 @@
   const barraPassos = (n) => `<div class="passos" aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'feito' : ''}"></i>`).join('')}</div>`;
 
   async function telaEnviar() {
+    if (FORM) {
+      if (envio.ok) return telaEnviada();
+      if (!envio.inicio) envio.inicio = Date.now();
+      return envio.passo === 1 ? passoEndereco() : envio.passo === 2 ? passoCliente() : passoPlano();
+    }
     if (!RES) { try { await carregarResumo(); } catch (e) { return erroCarga(e); } }
     if (RES.status !== 'ativo') return telaStatus();
     if (RES.termo && RES.termo.precisa_aceitar) return telaTermo();
@@ -551,7 +575,7 @@
     const avulsa = modo === 'consulta';
     const e = st.end;
     render(`${avulsa ? `${voltar('Ver se tem Nio', 'inicio')}<div class="sub" style="font-size:15px">Confira a cobertura da Nio no endereço do cliente antes de oferecer.</div>`
-      : `${voltar('Enviar venda', 'inicio')}${barraPassos(1)}<div class="sub" style="font-size:15px">Passo 1 de 3 · Endereço do cliente</div>${blocoColar()}`}
+      : `${FORM ? '<h1>Enviar venda</h1>' : voltar('Enviar venda', 'inicio')}${barraPassos(1)}<div class="sub" style="font-size:15px">Passo 1 de 3 · Endereço do cliente</div>${blocoColar()}`}
       <form id="f-end" class="lista" novalidate style="gap:14px">
         <div class="campo"><label for="e-cep">CEP</label><input id="e-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" value="${esc(e.cep || '')}"></div>
         <div class="grade2">
@@ -616,6 +640,7 @@
   }
   // 0499: DFV ao vivo + mancha da Nio pela edge function parceiro-viabilidade; se ela falhar, a consulta do banco (fica "confirmar")
   async function consultarNio(e = envio.end) {
+    if (FORM) return form('consultar', { cep: e.cep, numero: e.numero, complemento: e.complemento || null, cidade: e.cidade, uf: e.uf, bairro: e.bairro || null });
     try {
       const { data, error } = await sb.functions.invoke('parceiro-viabilidade', { body: {
         cep: e.cep, numero: e.numero, complemento: e.complemento || null, cidade: e.cidade, uf: e.uf, bairro: e.bairro || null } });
@@ -649,7 +674,7 @@
         <div class="campo"><label for="c-zap">WhatsApp do cliente <small>(a gente liga neste número)</small></label><input id="c-zap" type="tel" inputmode="tel" autocomplete="off" placeholder="(32) 90000-0000" value="${esc(c.zap || '')}"></div>
         <div class="campo"><label for="c-mail">E-mail do cliente <small>(se tiver)</small></label><input id="c-mail" type="email" inputmode="email" autocomplete="off" value="${esc(c.email || '')}"></div>
       </form>
-      <div class="acoes"><div class="nota">O cliente precisa atender a nossa ligação para a venda seguir.</div>
+      <div class="acoes"><div class="nota">${FORM ? 'Envie só com a autorização do cliente. ' : ''}O cliente precisa atender a nossa ligação para a venda seguir.</div>
         <button type="button" class="bt sec" id="c-volta">Voltar ao endereço</button><button type="button" class="bt" id="c-seguir">Continuar</button></div>`, null);
     const f = document.getElementById('f-cli');
     $tela.querySelector('.voltar a').addEventListener('click', (ev) => { ev.preventDefault(); guardarCli(); envio.passo = 1; telaEnviar(); });
@@ -678,8 +703,8 @@
   async function passoPlano() {
     render(`${voltar('Enviar venda', 'enviar')}${barraPassos(3)}<div class="carregando">Buscando os planos da cidade…</div>`, null);
     if (!envio.planos) {
-      try { envio.planos = await rpc('parceiro_planos', { p_cidade: envio.end.cidade, p_uf: envio.end.uf, p_bairro: envio.end.bairro || null }); }
-      catch (e) { toast(erroTxt(e), 'bad'); envio.passo = 2; return telaEnviar(); }
+      try { envio.planos = await buscarPlanos(envio.end); }
+      catch (e) { if (formFechado) return; toast(erroTxt(e), 'bad'); envio.passo = 2; return telaEnviar(); }
     }
     const seg = envio.cli.segmento || 'PF';
     const lista = (envio.planos || []).filter((p) => (p.segmentos || []).includes(seg));
@@ -699,7 +724,7 @@
         const pode = (p.formas || []).includes(envio.forma);
         return `<label class="opcao"${pode ? '' : ' style="opacity:.45"'}><input type="radio" name="plano" value="${p.plano_id}" ${String(envio.plano) === String(p.plano_id) && pode ? 'checked' : ''} ${pode ? '' : 'disabled'}>
           <span class="o-txt"><span class="o-nome">${esc(p.nome_curto)}</span><span class="o-det">${moeda(preco(p))} por mês${pode ? '' : ` · não aceita ${FORMA[envio.forma].toLowerCase()}`}</span></span>
-          <span class="o-ganha">você ganha<b>${p.comissao == null ? '—' : moeda(p.comissao)}</b></span></label>`;
+          ${FORM ? '' : `<span class="o-ganha">você ganha<b>${p.comissao == null ? '—' : moeda(p.comissao)}</b></span>`}</label>`;
       }).join('') : '<div class="vazio">Nenhum plano para este tipo de cliente nesta cidade.</div>'}</div>
       <div class="campo"><span>Melhor período para a instalação <small>(a gente não promete data)</small></span><div class="seg" role="radiogroup" aria-label="Período">
         <label><input type="radio" name="pref" value="" ${!envio.pref ? 'checked' : ''}>Tanto faz</label>
@@ -727,20 +752,23 @@
       guardar();
       b.disabled = true; b.textContent = 'Enviando…'; envio.enviando = true;
       try {
-        envio.ok = await rpc('parceiro_enviar_venda', { p: {
+        envio.ok = await mandarVenda({
           cliente_nome: envio.cli.nome, cliente_doc: envio.cli.doc, cliente_whatsapp: envio.cli.zap, cliente_email: envio.cli.email || null,
           cliente_cpf_socio: envio.cli.segmento !== 'PF' ? dig(envio.cli.socio) || null : null,   // 0525
           segmento: envio.cli.segmento, cep: envio.end.cep, logradouro: envio.end.logradouro, numero: envio.end.numero, complemento: envio.end.complemento || null,
           bairro: envio.end.bairro, cidade: envio.end.cidade, uf: envio.end.uf, ponto_referencia: envio.end.referencia || null, plano_id: Number(envio.plano), forma_pagamento: envio.forma,
           instalacao_preferencia: envio.pref || null, observacao: envio.obs || null,
-          tempo_s: envio.inicio ? Math.round((Date.now() - envio.inicio) / 1000) : null } });
+          tempo_s: envio.inicio ? Math.round((Date.now() - envio.inicio) / 1000) : null });
         VENDAS = null;
         if (envio.colada && colagem.fichas[envio.colada.i]) colagem.fichas[envio.colada.i].feita = true;
         telaEnviada();
       } catch (e) {
         envio.enviando = false;
+        if (formFechado) return;
         const m = erroTxt(e);
-        toast(/Sem internet/.test(m) ? 'A conexão caiu. Veja em Minhas vendas se ela entrou antes de enviar de novo.' : m, 'bad');
+        if (FORM && /muitas vendas hoje/.test(m)) toast('O limite de vendas de hoje acabou. Avise quem te mandou este link.', 'bad');
+        else if (FORM && /Sem internet/.test(m)) toast('A conexão caiu. Envie de novo: se a venda já tiver entrado, o aviso diz que o cliente está em atendimento.', 'bad');
+        else toast(/Sem internet/.test(m) ? 'A conexão caiu. Veja em Minhas vendas se ela entrou antes de enviar de novo.' : m, 'bad');
         b.disabled = false; b.textContent = 'Enviar venda';
       }
     }
@@ -752,9 +780,61 @@
     const r = envio.ok || {};
     render(`<div style="padding-top:32px" class="lista">${faixa('verde', 'Enviada.', r.mensagem ? r.mensagem.replace(/^Enviada\.\s*/, '') : 'A gente liga para o cliente.')}
       ${r.comissao != null ? `<div class="cartao"><div class="rot">Esta venda vale</div><div class="grande">${moeda(r.comissao)}</div><div class="sub">Quando instalar. Acompanhe em Minhas vendas.</div></div>` : ''}</div>
-      <div class="acoes"><button type="button" class="bt" id="n-outra">${ICO.mais}Enviar outra venda</button><a class="bt sec" href="#vendas">Ver minhas vendas</a></div>`, 'inicio');
+      <div class="acoes"><button type="button" class="bt" id="n-outra">${ICO.mais}Enviar outra venda</button>${FORM ? '' : '<a class="bt sec" href="#vendas">Ver minhas vendas</a>'}</div>`, 'inicio');
     document.getElementById('n-outra').addEventListener('click', () => { limparEnvio(); telaEnviar(); });
-    $tela.querySelector('a[href="#vendas"]').addEventListener('click', () => limparEnvio());
+    if (!FORM) $tela.querySelector('a[href="#vendas"]').addEventListener('click', () => limparEnvio());
+  }
+
+  // ---------- modo formulário: o link dos vendedores do parceiro (0535)
+  let formFechado = false;
+  function telaFormFechado() {
+    formFechado = true;
+    render(`<div style="padding-top:32px">${faixa('amarelo', 'Este link não vale mais', 'Peça o link novo a quem te mandou este.')}</div>`, null);
+  }
+  async function iniciarForm() {
+    render('<div class="carregando">Abrindo…</div>', null);
+    try { await form('abrir'); } catch (e) {
+      if (formFechado) return;
+      render(`${faixa('amarelo', 'Não abriu', erroTxt(e))}<div class="acoes"><button type="button" class="bt" id="de-novo">Tentar de novo</button></div>`, null);
+      document.getElementById('de-novo').addEventListener('click', iniciarForm);
+      return;
+    }
+    telaEnviar();
+  }
+
+  // ---------- Eu › Link para vendedores (0535): o parceiro gera, copia e troca o link do formulário
+  const urlForm = (l) => new URL(`venda.html?f=${l.chave}`, location.href).href;
+  function blocoForm(l, trocando) {
+    const ex = '<p class="sub">Um link só com o formulário de venda, para você mandar à sua equipe. Quem abre envia a venda e não vê mais nada: nem a sua comissão, nem as suas vendas. Tudo o que enviarem cai em Minhas vendas.</p>';
+    if (!l) return `${ex}<button type="button" class="bt sec" data-form="gerar">Gerar o link</button>`;
+    if (trocando) return `${faixa('amarelo', 'Trocar o link?', 'O link atual para de funcionar na hora. Você vai precisar mandar o novo para todos.')}
+      <button type="button" class="bt" data-form="trocar-sim">Trocar agora</button><button type="button" class="bt sec" data-form="trocar-nao">Deixar como está</button>`;
+    return `${ex}<div class="campo"><label for="form-url">Link para vendedores</label><input id="form-url" readonly value="${esc(urlForm(l))}"></div>
+      <div class="sub">${numero(l.vendas)} ${Number(l.vendas) === 1 ? 'venda recebida' : 'vendas recebidas'} por este link.</div>
+      <button type="button" class="bt" data-form="copiar">${ICO.copiar}Copiar o link</button>
+      <button type="button" class="link-bt" data-form="trocar">Trocar o link (se caiu em mão errada)</button>`;
+  }
+  function ligarForm() {
+    const box = document.getElementById('form-link');
+    if (!box) return;
+    let l = null;
+    const mostrar = (trocando) => { box.innerHTML = blocoForm(l, trocando); };
+    const ler = () => rpc('parceiro_form_link').then((r) => { l = r; mostrar(); }).catch((e) => { box.innerHTML = `<div class="sub">${esc(erroTxt(e))}</div>`; });
+    ler();
+    box.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('[data-form]');
+      if (!b) return;
+      const a = b.dataset.form;
+      if (a === 'trocar' || a === 'trocar-nao') return mostrar(a === 'trocar');
+      if (a === 'copiar') {
+        try { await navigator.clipboard.writeText(urlForm(l)); toast('Link copiado. Cole no WhatsApp da sua equipe.'); }
+        catch (e) { document.getElementById('form-url').select(); toast('Segure o dedo no link para copiar.', 'bad'); }
+        return;
+      }
+      b.disabled = true;
+      try { l = await (a === 'gerar' ? rpc('parceiro_form_link', { p_criar: true }) : rpc('parceiro_form_link_trocar')); mostrar(); if (a !== 'gerar') toast('Link trocado. O antigo já não funciona.'); }
+      catch (e) { b.disabled = false; toast(erroTxt(e), 'bad'); }
+    });
   }
 
   // ================================================================ Pagamentos
@@ -818,6 +898,7 @@
         ${zapPix ? `<a class="link-bt" href="${esc(zapPix)}" target="_blank" rel="noopener">Trocar a chave Pix (a gente confere o titular)</a>` : ''}
         <div class="d-l"><span>Termo aceito</span><b>${t.aceito ? `versão ${esc(t.aceito)} · ${ddmm(t.aceito_em)}` : '—'}</b></div>
       </div></details>
+      ${RES.status === 'ativo' ? '<details class="gaveta" id="g-form"><summary>Link para vendedores</summary><div id="form-link"><div class="carregando">Carregando…</div></div></details>' : ''}
       <details class="gaveta"><summary>Como você ganha</summary><div>${comoGanha(prog, true).replace('<div class="cartao" style="gap:12px"><div class="rot">Como você ganha</div>', '<div class="ganha-gaveta">')}</div></details>
       ${planos.length ? `<details class="gaveta"><summary>Quanto você ganha por plano</summary><div>
         ${planos.map((p) => `<div class="d-l"><span>${esc(p.nome_curto)}<br><small>${moeda(p.preco)} por mês</small></span><b style="color:var(--verde)">${p.comissao == null ? '—' : moeda(p.comissao)}</b></div>`).join('')}
@@ -832,6 +913,7 @@
       ${(material || []).map((m) => `<details class="gaveta"><summary>${esc(m.titulo || m.chave)}</summary><div class="md">${md(m.markdown)}</div></details>`).join('')}
       <div class="acoes">${zap ? `<a class="bt zap" href="${esc(zap)}" target="_blank" rel="noopener">${ICO.zap}Falar com a gente</a>` : ''}
         <button type="button" class="bt sec peq" id="sair">Sair deste celular</button></div>`, 'eu');
+    ligarForm();
     document.getElementById('sair').addEventListener('click', async () => { chaveGuardada(null); await sb.auth.signOut(); RES = null; VENDAS = null; PAGS = null; location.hash = '#entrar'; rota(); });
   }
 
@@ -931,6 +1013,7 @@
     if (abrir) rota();
   }
 
+  if (FORM) { iniciarForm(); return; }   // sem login, sem rotas e sem instalar o app
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {}); });
   }
