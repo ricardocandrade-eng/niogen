@@ -7,6 +7,10 @@ update public.mari_conversas set origem = 'meta_ads' where id = :'a';
 select sim.venda_pronta('Beto X87', true) as b \gset
 update public.usuarios set perfil = 'agencia', ativo = true, agencia_id = (select id from public.agencias where ativo order by id limit 1)   -- 09/12: com mais de uma agência (0507) o banco exige dizer qual; o cenário usa a primeira ativa
  where id = (select id from public.usuarios where perfil = 'vendedor' and not ativo order by id limit 1);
+-- 14/12: a 2ª agência passou a ter campanha de verdade na cópia. Este cenário é o da agência única (a separação entre elas é o X229):
+-- todo login e toda campanha de agência ficam na mesma.
+update public.usuarios set agencia_id = (select id from public.agencias where ativo order by id limit 1) where perfil = 'agencia';
+update public.meta_ads_campanhas_dono set agencia_id = (select id from public.agencias where ativo order by id limit 1) where dono = 'agencia';
 
 -- o que cada papel LÊ de verdade: conta as linhas com o RLS valendo (papel authenticated); negado ou inexistente = -1
 create temp table _alvo (r text primary key);

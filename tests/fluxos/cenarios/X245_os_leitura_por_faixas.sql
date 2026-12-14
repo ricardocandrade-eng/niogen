@@ -3,6 +3,8 @@
 -- tipo: atual
 -- Ricardo, 11/12 (Instalações): "definir uma periodicidade... sem que eu precise ficar atualizando a todo momento" e "dá um gargalo
 -- quando eu clico para Atualizar tudo". Medido: varredura com o robô ocupado terminava com 0 de 11 lidas e travava o botão 15 min.
+-- 14/12: a cópia já traz as voltas reais da rotina (0523 no ar); o cenário começa sem nenhuma.
+delete from public.os_rotina where parceiro_id = 'dharma';
 
 -- ── A. quatro OS abertas: instala hoje · amanhã · daqui a 4 dias · daqui a 4 dias com pendência do cliente ──
 select sim.venda_pronta('Hoje X245') as h \gset

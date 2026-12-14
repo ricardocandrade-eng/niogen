@@ -1,5 +1,5 @@
 -- id: X237
--- titulo: 0515 (Ricardo, 10/12): a lista de conversas da tela Canais — cada agência lê só as conversas das campanhas DELA (não escolhe outra pelo parâmetro), com CEP e número coletados, viabilidade, crédito, etapa, situação gravada e "parou de responder"; nunca nome, telefone nem CPF; vendedor não lê; a prévia do admin dá a agência pedida
+-- titulo: 0515 (Ricardo, 10/12): a lista de conversas da tela Canais — cada agência lê só as conversas das campanhas DELA (não escolhe outra pelo parâmetro), com CEP e número coletados, viabilidade, crédito, etapa, situação gravada e "parou de responder"; desde 14/12 (0534, Ricardo: "Agência vê tudo") também nome e endereço; nunca telefone nem CPF; vendedor não lê; a prévia do admin dá a agência pedida
 -- tipo: atual
 select sim.como('servico');
 update public.meta_ads_campanhas_dono set dono = 'dharma', classificada_em = now() where dono is distinct from 'dharma';
@@ -76,11 +76,12 @@ select sim.confere('a Mari falou por último: a linha diz que o cliente parou de
     and (select (v::jsonb -> 'linhas' -> 0 ->> 'toques_sem_resposta')::int from _x237 where k = 'A:lista') >= 1
     and (select (v::jsonb -> 'linhas' -> 0 ->> 'resp1_s') from _x237 where k = 'A:lista') is not null,
   (select v from _x237 where k = 'A:lista'));
-select sim.confere('nenhuma linha leva nome, telefone ou CPF do cliente',
-  (select bool_and(v not like '%Ana X237%' and v not like '%Bia X237%' and v not like '%5531990002371%' and v not like '%5531990002372%'
-                   and v not like '%"nome"%' and v not like '%"telefone"%' and v not like '%cpf%') from _x237)
-    and :'pb' not like '%Bia X237%' and :'pb' not like '%5531990002372%',
-  (select string_agg(k, ', ') from _x237 where v like '%X237%' and v not like '%AG_%'));
+select sim.confere('a linha leva o nome do lead (0534) e nunca o telefone nem o CPF; o nome do lead de uma agência não aparece para a outra',
+  (select v::jsonb -> 'linhas' -> 0 ->> 'nome' from _x237 where k = 'A:lista') = 'Ana X237'
+    and (select bool_and(v not like '%5531990002371%' and v not like '%5531990002372%' and v not like '%"telefone"%' and v not like '%cpf%') from _x237)
+    and (select bool_and(v not like '%Bia X237%') from _x237 where k like 'A:%') and (select bool_and(v not like '%Ana X237%') from _x237 where k like 'B:%')
+    and :'pb' not like '%Ana X237%' and :'pb' not like '%5531990002372%',
+  (select string_agg(k || '=' || left(v, 200), ' / ') from _x237));
 select sim.confere('a agência não escolhe outra pelo parâmetro (A pede a B e continua lendo a A; B só a B)',
   (select v from _x237 where k = 'A:lista_outra') = (select v from _x237 where k = 'A:lista')
     and (select jsonb_array_length(v::jsonb -> 'linhas') from _x237 where k = 'B:lista') = 1

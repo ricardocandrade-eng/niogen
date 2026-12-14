@@ -52,6 +52,11 @@
        Cobertura (mapa e bairros). Nenhuma chamada nova; as seções continuam carregando quando aparecem. Lista de conversas em 8
        colunas, 30 por vez; títulos de tabela quebram linha; nome comprido de campanha cortado. Prazo vencido em vermelho só fora da
        agência (0517 tira o vencido da resposta dela).
+     14/12 (0534, Ricardo: "No topo, coloque os quantitativos" · "coloque o nome do lead. E ao passar o nome sobre o mouse, coloque
+       o endereço completo" · "coloque uma paginação"): blocos de total acima das abas (cliques, conversas, sem viabilidade, crédito
+       negado, com cobertura, crédito aprovado, venda, instalado), contados das MESMAS linhas da lista (meta_ads_conversas) — clicar
+       num bloco filtra a lista; nome do lead com o endereço completo no mouse (também para a agência, decisão do Ricardo: "Agência
+       vê tudo"); lista em páginas. O link "Para onde foram…" abre para a agência (TELAS_AGENCIA, app.js).
      Dados, numa rodada só (regra 19): meta_ads_diario, meta_ads_anuncios, meta_ads_dia(), config_meta_ads_regras,
      meta_ads_conta_saldo (menos a agência), v_meta_ads_posicionamento_7d, meta_ads_posicionamento_diario, meta_ads_conjuntos
      e meta_ads_resultado(). Bairros (v_dfv_bairros) e motivos de saída só quando a gaveta abre. -->
@@ -72,7 +77,7 @@
 <link rel="stylesheet" href="assets/listas.css?v=231126-1">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/app.js?v=111226-agencia"></script>
+<script src="assets/app.js?v=141226-destino"></script>
 <script src="assets/sidebar.js?v=111226-pedidosnio"></script>
 <style>
   .ma-lido { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -158,7 +163,29 @@
   .cv-tab .cv-mono { font-family: var(--mono); white-space: nowrap; }
   .cv-tab .cv-ad { max-width: 210px; }
   .cv-tab .cv-ad span, .cv-tab .cv-ad small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cv-mais { margin: 8px 0 0; }
+  .cv-pag { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 0; font-size: 12.5px; }
+  .cv-pag button { min-width: 32px; height: 32px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .cv-pag button.on { background: var(--surface-2); border-color: var(--border-strong); font-weight: 700; }
+  .cv-pag button:disabled { opacity: .4; cursor: default; }
+  .cv-pag .cv-pag-n { color: var(--muted); margin-right: auto; }
+  .cv-pag select { font: inherit; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); color: inherit; }
+  .cv-tab .cv-nome { display: block; max-width: 180px; overflow-wrap: anywhere; font-weight: 600; }
+  .cv-tab .cv-nome[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .ma-g-tab.cv-tab td:first-child > small.cv-end { display: none; }   /* no celular não há mouse: o endereço completo aparece escrito */
+  /* 14/12 (0534): os totais do período, no topo */
+  .tt { margin: 10px 0 0; }
+  .tt h2 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .tt h2 em { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; margin-left: 6px; }
+  .tt-cels { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .tt-cels > * { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 10px 12px; text-align: left; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; }
+  .tt-cels button { cursor: pointer; }
+  .tt-cels button:hover, .tt-cels button.on { border-color: var(--border-strong); background: var(--surface-2); }
+  .tt-cels span { font-size: 12px; color: var(--muted); }
+  .tt-cels b { font-family: var(--mono); font-size: 22px; font-weight: 600; line-height: 1.15; }
+  .tt-cels b.ok { color: var(--ok-fg); } .tt-cels b.bad { color: var(--bad-fg); }
+  .tt-cels small { font-size: 11px; color: var(--muted); line-height: 1.35; }
+  @media (max-width: 1200px) { .tt-cels { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .tt-cels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   /* celular: um cartão por conversa, com o rótulo de cada campo (a tabela pediria rolagem para o lado) */
   @media (max-width: 760px) {
     .cv-tab thead { display: none; }
@@ -168,6 +195,7 @@
     .cv-tab td::before { content: attr(data-rot); display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
     .cv-tab td[data-rot="Anúncio"], .cv-tab td[data-rot="Situação agora"], .cv-tab td[data-rot="Atendimento"] { grid-column: 1 / -1; }
     .cv-tab .cv-ad { max-width: none; }
+    .cv-tab td[data-rot="Lead"] { grid-column: 1 / -1; } .cv-tab .cv-nome { max-width: none; } .ma-g-tab.cv-tab td:first-child > small.cv-end { display: block; }
   }
   /* nome comprido de campanha não empurra as tabelas de Atendimento e Por que saíram para fora da tela */
   .ma-g-tab th { white-space: normal; vertical-align: bottom; line-height: 1.25; }   /* 10/12: título comprido quebra em vez de alargar a tabela */
@@ -302,6 +330,9 @@
     <div id="aba-meta" class="ma-aba">
     <section class="faixa-fina" id="faixa" aria-label="Resumo do período"><div><span>Carregando…</span></div></section>
 
+    <!-- 14/12 (0534, Ricardo: "No topo, coloque os quantitativos"): contados das linhas de Conversa por conversa; clicar filtra a lista -->
+    <section class="tt" id="totais" aria-labelledby="t-totais"><h2 id="t-totais">Totais <em id="tt-per"></em></h2><div class="tt-cels" id="tt-cels"><div><span>Carregando…</span></div></div></section>
+
     <!-- 10/12 (Ricardo: "coloque os blocos em abas no topo, em vez de ficar tudo corrido na tela" · "a visão dos dados do Niogen em
          primeiro lugar do que os dados da Meta"): quatro abas abaixo da faixa — Leads e atendimento (padrão, dado do NIOGEN) · Anúncios ·
          Mídia na Meta · Cobertura. A escolha fica guardada no aparelho; ?bloco=leads|anuncios|midia|cobertura abre direto. -->
@@ -320,8 +351,8 @@
         <div class="cv-filtros"><select id="fn-camp" aria-label="Campanha do funil e da lista"><option value="">Todas as campanhas</option></select></div>
         <div id="c-funil"></div></details>
       <details class="gaveta" id="g-atend" open><summary><b>Atendimento dos leads</b><span id="r-atend">se cada lead de anúncio foi respondido, e em quanto tempo</span></summary><div class="ma-rol" id="c-atend"></div></details>
-      <details class="gaveta" id="g-conv" open><summary><b>Conversa por conversa</b><span id="r-conv">o retorno de cada lead de anúncio: CEP, viabilidade, crédito, etapa e a situação de agora</span></summary>
-        <div class="cv-filtros"><select id="cv-filtro" aria-label="Quais conversas mostrar"><option value="">Todas</option><option value="andamento">Em andamento</option><option value="parou">Cliente parou de responder</option><option value="venda">Viraram venda</option><option value="saiu">Saíram</option></select><input id="cv-busca" type="search" placeholder="CEP ou nº do lead" aria-label="Buscar por CEP ou número do lead"><button type="button" class="chip info fn-tira" id="cv-funil" hidden title="Tirar o filtro do funil"></button></div>
+      <details class="gaveta" id="g-conv" open><summary><b>Conversa por conversa</b><span id="r-conv">o retorno de cada lead de anúncio: nome, endereço, viabilidade, crédito, etapa e a situação de agora</span></summary>
+        <div class="cv-filtros"><select id="cv-filtro" aria-label="Quais conversas mostrar"><option value="">Todas</option><option value="andamento">Em andamento</option><option value="parou">Cliente parou de responder</option><option value="venda">Viraram venda</option><option value="saiu">Saíram</option><option value="semviab">Sem viabilidade</option><option value="cobertura">Com cobertura</option><option value="negado">Crédito negado</option><option value="aprovado">Crédito aprovado</option><option value="os">Com OS aberta</option><option value="instalado">Instalados</option></select><input id="cv-busca" type="search" placeholder="Nome, CEP ou nº do lead" aria-label="Buscar por nome, CEP ou número do lead"><button type="button" class="chip info fn-tira" id="cv-funil" hidden title="Tirar o filtro do funil"></button></div>
         <div class="ma-rol" id="c-conv"></div></details>
       <details class="gaveta" id="g-motivos" open><summary><b>Por que os leads saíram</b><span id="r-motivos">leads de anúncio que foram para Saída, por anúncio e por motivo</span></summary><div class="ma-rol" id="c-motivos"></div></details>
     </section>
@@ -478,7 +509,7 @@
     const f = document.querySelector('#ng-previa span');
     if (f && data && data.nome) f.textContent = `Você está vendo como ${data.nome}`;
   }, () => {});
-  if (agencia) document.getElementById('ma-pe').textContent = 'Esta tela mostra só as campanhas liberadas para a agência. A lista "Conversa por conversa" traz o CEP e o número que o cliente informou, sem nome, telefone ou CPF. Venda = OS gerada.';
+  if (agencia) document.getElementById('ma-pe').textContent = 'Esta tela mostra só as campanhas liberadas para a agência. A lista "Conversa por conversa" traz o nome e o endereço do lead, sem telefone ou CPF: dado de cliente, use só para acompanhar a campanha. Venda = OS gerada.';
   // 0406 (Ricardo 25/11): a agência vê só as campanhas que o admin liberou (Configurações › Agência), e o Google Ads não é dela.
   // O banco segura o recorte; na prévia do admin ("Ver como a agência") as funções recebem p_agencia e a tela filtra as linhas.
   if (agencia) document.getElementById('abas-canal').hidden = true;
@@ -795,7 +826,7 @@
     document.getElementById('t-acoes').textContent = agencia ? 'Referências' : 'Precisa de ação';
     document.getElementById('tbody-ads').innerHTML = `<tr><td colspan="8" class="vazio">${esc(msg)}</td></tr>`;
     document.getElementById('contagem-ads').textContent = ''; document.getElementById('ver-parados').innerHTML = '';
-    ['painel', 'nota-painel', 'g-dias', 'g-atend', 'g-conv', 'g-motivos', 'g-posic', 'g-capi'].forEach((id) => { document.getElementById(id).hidden = true; });
+    ['totais', 'painel', 'nota-painel', 'g-dias', 'g-atend', 'g-conv', 'g-motivos', 'g-posic', 'g-capi'].forEach((id) => { document.getElementById(id).hidden = true; });
     semCamp = true;
   }
   function pintarLido() {
@@ -820,7 +851,7 @@
     document.getElementById('aba-google').hidden = abaAtual !== 'google';
     document.title = `${abaAtual === 'google' ? 'Google Ads' : 'Meta Ads'} · Canais · NIOGEN`;
     if (abaAtual === 'google' && !gCarregou) { gCarregou = true; carregarGoogle(); }
-    if (abaAtual === 'meta' && !mCarregou) { mCarregou = true; carregar(); carregarGraficos(); }   // 26/11: o painel carrega junto, na mesma rodada
+    if (abaAtual === 'meta' && !mCarregou) { mCarregou = true; carregar(); carregarGraficos(); if (!gConv.hidden) carregarConversas(); }   // 26/11: o painel carrega junto, na mesma rodada
     else if (abaAtual === 'meta') ajustarPainel();
     pintarLido();
   }
@@ -1354,11 +1385,12 @@
   // ───────────── Conversa por conversa (0515, Ricardo 10/12: "mostrar o retorno de cada conversa que veio do tráfego deles") ─────────────
   // Uma linha por conversa de anúncio do período: CEP e número coletados (decisão do Ricardo, 10/12: "CEP completo e número"),
   // viabilidade, crédito (sem identificar o cliente), etapa da jornada, a situação gravada no NIOGEN, de quem é a vez e se o cliente
-  // parou de responder. Nunca nome, telefone ou CPF (o banco não manda). 1 chamada quando a rolagem chega (meta_ads_conversas).
+  // parou de responder. Desde 14/12 (0534) também nome e endereço completo; nunca telefone ou CPF (o banco não manda). 1 chamada ao
+  // abrir a aba Meta Ads (meta_ads_conversas): os totais do topo, o funil e a lista saem dela.
   const gConv = document.getElementById('g-conv');
-  const R_CONV = 'o retorno de cada lead de anúncio: CEP, viabilidade, crédito, etapa e a situação de agora';
-  let convPeriodo = null, convDados = null, convMostrar = 30;
-  if (!['admin', 'backoffice', 'agencia'].includes(eu.perfil)) gConv.hidden = true;
+  const R_CONV = 'o retorno de cada lead de anúncio: nome, endereço, viabilidade, crédito, etapa e a situação de agora';
+  let convPeriodo = null, convDados = null, convPag = 1, convPorPag = 25;
+  if (!['admin', 'backoffice', 'agencia'].includes(eu.perfil)) { gConv.hidden = true; document.getElementById('totais').hidden = true; }
   const chipCv = (c, t, tit) => `<span class="chip ${c}"${tit ? ` title="${esc(tit)}"` : ''}>${esc(t)}</span>`;
   const quando = (iso) => {
     if (!iso) return '';
@@ -1433,7 +1465,7 @@
     return k ? `${chipCv(k[0], k[1], tit)}${k[2] || aviso ? `<small class="apagado">${esc((k[2] || '') + aviso).replace(/^ · /, '')}</small>` : ''}` : chipCv('dim', 'Não consultada');
   };
   const CRED = { aprovado_todas: ['ok', 'Aprovado'], aprovado: ['ok', 'Aprovado'], aprovado_cartao: ['ok', 'Aprovado', 'só no cartão'], so_cartao: ['ok', 'Aprovado', 'só no cartão'],
-    aprovado_parcial: ['ok', 'Aprovado', 'parcial'], negado: ['bad', 'Negado'], pedido_em_andamento: ['warn', 'Já tem pedido', 'o CPF já tem pedido na Nio'],
+    aprovado_parcial: ['ok', 'Aprovado', 'parcial'], negado: ['bad', 'Negado'], negado_antifraude: ['bad', 'Negado'], negado_debito: ['bad', 'Negado'], pedido_em_andamento: ['warn', 'Já tem pedido', 'o CPF já tem pedido na Nio'],
     pedido_endereco: ['warn', 'Já tem pedido', 'o endereço já tem pedido na Nio'], nao_decidiu: ['warn', 'Sem resposta', 'o portal não deu resposta clara'] };
   const credCv = (x) => { const k = CRED[x.credito]; return k ? `${chipCv(k[0], k[1], x.credito_em ? `consultado em ${diaHora(x.credito_em)}` : '')}${k[2] ? `<small class="apagado">${esc(k[2])}</small>` : ''}` : chipCv('dim', 'Não consultado'); };
   const SAIDA = { sem_resposta: 'parou de responder', ja_cliente_nio: 'já é cliente Nio', fachada_nao_atendida: 'rua sem rede da Nio', recusou: 'recusou a oferta',
@@ -1465,6 +1497,49 @@
     }
     return `<span>Cliente escreveu por último</span><small class="apagado">${esc(quando(x.ultima_cliente_em))}${emAndamento(x) ? ' · a vez é nossa' : ''}</small>`;
   };
+  // 14/12 (0534): os totais do topo. Cada lead cai em um só lado da viabilidade, com a mesma regra do selo da coluna Viabilidade;
+  // quem saiu por cidade fora da área sem ter dado o CEP também é "sem viabilidade" (o mesmo da tela Destino das conversas).
+  // Passou do passo Viabilidade na jornada (crédito, OS, instalada) = com cobertura, a mesma conta do funil.
+  const viabFn = (x) => {
+    if (x.os_em || x.instalado_em) return 'com';
+    if (x.dentro_area === false || semRedeCv(x) || ['cidade_nao_atendida', 'fora_area'].includes(x.saida_motivo) || x.destino === 'fora_area') return 'sem';
+    const k = x.cep ? COB[x.cobertura] || VIAB_NIO[x.viab_nio] : null;
+    return k && k[0] === 'bad' ? 'sem' : (k && k[0] === 'ok') || passoCv(x) >= 3 ? 'com' : '';
+  };
+  const credFn = (x) => ((CRED[x.credito] || [])[0] === 'bad' || x.saida_motivo === 'credito_negado' ? 'negado' : (CRED[x.credito] || [])[0] === 'ok' ? 'aprovado' : '');
+  const FILTRO_CV = { andamento: emAndamento, parou, venda: (x) => x.os_em || x.venda_status, saiu, semviab: (x) => viabFn(x) === 'sem', cobertura: (x) => viabFn(x) === 'com',
+    negado: (x) => credFn(x) === 'negado', aprovado: (x) => credFn(x) === 'aprovado', os: (x) => !!x.os_em, instalado: (x) => !!x.instalado_em };
+  function pintarTotais() {
+    const alvo = document.getElementById('tt-cels');
+    document.getElementById('tt-per').textContent = `leads que chegaram pelo anúncio · ${per.rotulo.toLowerCase()}`;
+    if (!convDados) return;
+    const l = convDados.linhas || [], tot = l.length;
+    const c = (k) => l.filter(FILTRO_CV[k]).length;
+    const pct = (n, de) => (de ? `${Math.round((n / de) * 100)}%` : '—');
+    const cli = Number(convDados.cliques || 0);
+    const sem = c('semviab'), cob = c('cobertura'), neg = c('negado'), apr = c('aprovado'), os = c('os'), inst = c('instalado');
+    const sel = document.getElementById('cv-filtro').value;
+    const bl = (nome, n, sub, tit, k, cor) => `<${k == null ? 'div' : `button type="button" data-tt="${k}"`} class="${k && k === sel ? 'on' : ''}" title="${esc(tit + (k == null ? '' : ' Clique para ver na lista.'))}"><span>${esc(nome)}</span><b class="${n ? cor || '' : ''}">${N(n)}</b><small>${esc(sub)}</small></${k == null ? 'div' : 'button'}>`;
+    alvo.innerHTML = [
+      bl('Cliques', cli, cli && tot ? `${pct(tot, cli)} viraram conversa` : 'no link do anúncio', 'Cliques no link do anúncio no período, contados pela Meta.'),
+      bl('Conversas', tot, 'chegaram no período', 'Leads que abriram conversa no WhatsApp pelo anúncio, contados pelo NIOGEN (a Meta pode contar um pouco diferente).', ''),
+      bl('Sem viabilidade', sem, `${pct(sem, tot)} das conversas`, 'A Nio não atende o endereço, ou a cidade está fora da área.', 'semviab', 'bad'),
+      bl('Crédito negado', neg, neg + apr ? `${pct(neg, neg + apr)} dos analisados` : 'nenhum analisado', 'A Nio negou o crédito do lead.', 'negado', 'bad'),
+      bl('Com cobertura', cob, `${pct(cob, tot)} das conversas`, 'A Nio atende o endereço que o lead informou.', 'cobertura'),
+      bl('Crédito aprovado', apr, neg + apr ? `${pct(apr, neg + apr)} dos analisados` : 'nenhum analisado', 'A Nio aprovou o crédito, em todas as formas ou só no cartão.', 'aprovado'),
+      bl('Venda (OS aberta)', os, `${pct(os, tot)} das conversas`, 'Dos leads que chegaram no período, quantos já têm OS aberta na Nio. A faixa acima conta pela data da OS, de leads de qualquer data.', 'os', 'ok'),
+      bl('Instalado', inst, os ? `${pct(inst, os)} das vendas` : 'nenhuma venda ainda', 'Dos leads que chegaram no período, quantos a Nio já instalou.', 'instalado', 'ok'),
+    ].join('');
+    alvo.querySelectorAll('button[data-tt]').forEach((b) => b.addEventListener('click', () => {
+      const f = document.getElementById('cv-filtro');
+      f.value = f.value === b.dataset.tt ? '' : b.dataset.tt;
+      // o bloco conta todas as campanhas: tira os outros filtros, para a lista mostrar o mesmo número
+      convFunil = null; document.getElementById('fn-camp').value = ''; document.getElementById('cv-busca').value = ''; convPag = 1;
+      marcarFunil(); pintarFunil(); pintarTotais(); pintarConversas();
+      document.querySelector('#abas-bloco [data-bloco="leads"]').click();
+      gConv.open = true; gConv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+  }
   function pintarConversas() {
     const alvo = document.getElementById('c-conv');
     if (!convDados) return;
@@ -1473,25 +1548,33 @@
     const q = document.getElementById('cv-busca').value.replace(/\D/g, '');
     const qTxt = document.getElementById('cv-busca').value.trim().toUpperCase();
     const camp = document.getElementById('fn-camp').value;
-    const lista = todas.filter((x) => (convFunil == null || nivelFn(x) === convFunil) && (!camp || x.campanha_nome === camp) && (!f || (f === 'andamento' && emAndamento(x)) || (f === 'parou' && parou(x)) || (f === 'venda' && (x.os_em || x.venda_status))
-        || (f === 'saiu' && saiu(x))) && (!qTxt || (q && String(x.cep || '').includes(q)) || String(x.lead || '').toUpperCase().includes(qTxt)));
+    const semAc = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    const lista = todas.filter((x) => (convFunil == null || nivelFn(x) === convFunil) && (!camp || x.campanha_nome === camp) && (!f || FILTRO_CV[f](x))
+        && (!qTxt || (q && String(x.cep || '').includes(q)) || String(x.lead || '').toUpperCase().includes(qTxt) || semAc(x.nome).includes(semAc(qTxt))));
     if (!lista.length) { alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa com esse filtro.</div>'; return; }
     const cep = (c) => (c ? `${String(c).slice(0, 5)}-${String(c).slice(5, 8)}` : '');
-    const vis = lista.slice(0, convMostrar);
-    const resto = lista.length - vis.length;
+    const nPag = Math.ceil(lista.length / convPorPag);
+    convPag = Math.min(Math.max(1, convPag), nPag);
+    const ini = (convPag - 1) * convPorPag;
+    const vis = lista.slice(ini, ini + convPorPag);
+    // 1 … 4 [5] 6 … 12
+    const nums = [...new Set([1, convPag - 1, convPag, convPag + 1, nPag])].filter((n) => n >= 1 && n <= nPag);
+    const pags = nums.map((n, i) => `${i && n - nums[i - 1] > 1 ? '<span class="apagado">…</span>' : ''}<button type="button" data-pag="${n}"${n === convPag ? ' class="on" aria-current="page"' : ''} aria-label="Página ${n}">${n}</button>`).join('');
     alvo.innerHTML = `<table class="ma-g-tab cv-tab"><thead><tr><th>Lead</th><th>Anúncio</th><th title="O CEP e o número que o cliente informou à Mari.">Endereço</th>
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
         <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. ${esc(JORNADA_CV[6])}.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
-      ${vis.map((x) => `<tr><td data-rot="Lead"><b class="cv-mono">${esc(x.lead)}</b><small class="apagado cv-mono">${esc(diaHora(x.chegou_em))}</small></td>
+      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}" title="${esc(x.endereco || 'O lead ainda não informou o endereço.')}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small>${x.endereco ? `<small class="apagado cv-end">${esc(x.endereco)}</small>` : ''}</td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
         <td data-rot="Endereço">${x.cep ? `<span class="cv-mono">${cep(x.cep)}</span><small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : '<span class="apagado">—</span>'}</td>
         <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${jornadaCv(x)}</td>
         <td data-rot="Situação agora">${sitCv(x)}</td><td data-rot="Atendimento">${ultCv(x)}${x.resp1_s != null ? `<small class="apagado">1ª resposta em ${tempo(x.resp1_s)}</small>` : ''}</td></tr>`).join('')}</tbody></table>
-      ${resto > 0 ? `<div class="cv-mais"><button type="button" class="btn btn-ghost" id="cv-mais">Mostrar mais ${N(Math.min(resto, 30))} · faltam ${N(resto)}</button></div>` : ''}
-      <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Sem nome, telefone ou CPF do cliente.</p>`;
-    const bm = document.getElementById('cv-mais');
-    if (bm) bm.addEventListener('click', () => { convMostrar += 30; pintarConversas(); });
+      <nav class="cv-pag" aria-label="Páginas da lista"><span class="cv-pag-n">${N(ini + 1)}–${N(ini + vis.length)} de ${N(lista.length)}</span>
+        ${nPag > 1 ? `<button type="button" data-pag="${convPag - 1}"${convPag === 1 ? ' disabled' : ''}>‹ Anterior</button>${pags}<button type="button" data-pag="${convPag + 1}"${convPag === nPag ? ' disabled' : ''}>Próxima ›</button>` : ''}
+        <select id="cv-porpag" aria-label="Conversas por página">${[25, 50, 100].map((n) => `<option value="${n}"${n === convPorPag ? ' selected' : ''}>${n} por página</option>`).join('')}</select></nav>
+      <p class="ma-nota">${lista.length < todas.length ? `${N(lista.length)} de ${N(todas.length)} com este filtro. ` : ''}${convDados.truncado ? `Período longo: só as ${N(convDados.limite)} conversas mais novas — escolha um período menor para ver as outras. ` : ''}A situação é a gravada no NIOGEN agora, a mesma que o time vê. "Parou de responder" = a última mensagem foi nossa e o cliente não voltou. Passe o mouse no nome para ver o endereço completo. Sem telefone ou CPF do cliente.</p>`;
+    alvo.querySelectorAll('[data-pag]').forEach((b) => b.addEventListener('click', () => { convPag = Number(b.dataset.pag); pintarConversas(); gConv.scrollIntoView({ block: 'start' }); }));
+    document.getElementById('cv-porpag').addEventListener('change', (ev) => { convPorPag = Number(ev.target.value); convPag = 1; pintarConversas(); });
   }
   async function carregarConversas() {
     const p = per.valor();
@@ -1502,23 +1585,24 @@
     alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
     const { data, error } = await NG.sb.rpc('meta_ads_conversas', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia }));
     if (convPeriodo !== chave) return;
-    if (error || !data) { convPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura das conversas.')}</div>`; return; }
+    if (error || !data) { convPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura das conversas.')}</div>`; document.getElementById('tt-cels').innerHTML = '<div><span>Sem leitura dos totais.</span></div>'; return; }
     convDados = data;
-    convMostrar = 30;
+    convPag = 1;
+    pintarTotais();
     const l = data.linhas || [];
     pintarFunil();
     if (!l.length) { document.getElementById('r-conv').textContent = `nenhuma conversa de anúncio · ${per.rotulo.toLowerCase()}`; alvo.innerHTML = '<div class="vazio-curto">Nenhuma conversa de anúncio chegou no período.</div>'; return; }
     const c = (fn) => l.filter(fn).length;
     document.getElementById('r-conv').textContent = [pl(l.length, 'conversa', 'conversas'), `${N(c((x) => x.cep))} com CEP`,
-      `${N(c((x) => ['ok'].includes((COB[x.cobertura] || VIAB_NIO[x.viab_nio] || [])[0]) && x.dentro_area !== false))} atendidas pela Nio`,
-      `${N(c((x) => (CRED[x.credito] || [])[0] === 'ok'))} com crédito aprovado`, pl(c((x) => x.os_em), 'com OS', 'com OS'),
+      `${N(c(FILTRO_CV.cobertura))} atendidas pela Nio`,
+      `${N(c(FILTRO_CV.aprovado))} com crédito aprovado`, pl(c((x) => x.os_em), 'com OS', 'com OS'),
       c(parou) ? pl(c(parou), 'parou de responder', 'pararam de responder') : '', per.rotulo.toLowerCase()].filter(Boolean).join(' · ');
     pintarConversas();
   }
-  document.getElementById('cv-filtro').addEventListener('change', () => { convMostrar = 30; pintarConversas(); });
-  document.getElementById('cv-busca').addEventListener('input', () => { convMostrar = 30; pintarConversas(); });
+  document.getElementById('cv-filtro').addEventListener('change', () => { convPag = 1; pintarTotais(); pintarConversas(); });
+  document.getElementById('cv-busca').addEventListener('input', () => { convPag = 1; pintarConversas(); });
   const convPronto = preguica(gConv, carregarConversas);
-  function convMudou() { if (convPronto() || funPronto()) carregarConversas(); else { convPeriodo = null; document.getElementById('r-conv').textContent = R_CONV; document.getElementById('r-funil').textContent = R_FUN; } }
+  function convMudou() { if ((mCarregou && !gConv.hidden) || convPronto() || funPronto()) carregarConversas(); else { convPeriodo = null; document.getElementById('r-conv').textContent = R_CONV; document.getElementById('r-funil').textContent = R_FUN; } }
 
   // ───────────── Funil dos leads (10/12, Ricardo: "um gráfico com uma visão de funil para a agência ver o andamento dos leads") ─────────────
   // Combinado no debate: cada barra conta quem CHEGOU até o passo (não quem está nele); o que não seguiu se divide em ainda em
@@ -1574,7 +1658,7 @@
     const c = (k) => niv.filter((n) => n >= k).length;
     document.getElementById('r-funil').textContent = [pl(tot, 'lead', 'leads'), `${N(c(3))} com endereço atendido`, `${N(c(4))} com crédito aprovado`, pl(c(7), 'instalado', 'instalados'), per.rotulo.toLowerCase()].join(' · ');
     alvo.querySelectorAll('.fn-linha[data-k]').forEach((el) => {
-      const ir = () => { const k = Number(el.dataset.k); convFunil = convFunil === k ? null : k; convMostrar = 30; marcarFunil(); pintarFunil(); pintarConversas(); if (convFunil != null) { gConv.open = true; gConv.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+      const ir = () => { const k = Number(el.dataset.k); convFunil = convFunil === k ? null : k; convPag = 1; marcarFunil(); pintarFunil(); pintarConversas(); if (convFunil != null) { gConv.open = true; gConv.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
       el.addEventListener('click', ir);
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } });
     });
@@ -1584,8 +1668,8 @@
     b.hidden = convFunil == null;
     if (convFunil != null) b.textContent = convFunil === 7 ? 'Funil: instalados ✕' : `Funil: pararam em ${convFunil >= 2 ? `${convFunil}. ` : ''}${FUNIL[convFunil][0]} ✕`;
   }
-  document.getElementById('cv-funil').addEventListener('click', () => { convFunil = null; convMostrar = 30; marcarFunil(); pintarFunil(); pintarConversas(); });
-  document.getElementById('fn-camp').addEventListener('change', () => { convFunil = null; convMostrar = 30; marcarFunil(); pintarFunil(); pintarConversas(); });
+  document.getElementById('cv-funil').addEventListener('click', () => { convFunil = null; convPag = 1; marcarFunil(); pintarFunil(); pintarConversas(); });
+  document.getElementById('fn-camp').addEventListener('change', () => { convFunil = null; convPag = 1; marcarFunil(); pintarFunil(); pintarConversas(); });
   const funPronto = preguica(gFunil, carregarConversas);
 
   // ───────────── Bairros prioritários (sem mudança de comportamento; carrega quando a gaveta abre) ─────────────
@@ -1718,7 +1802,7 @@
   gBairros.addEventListener('toggle', () => { if (gBairros.open && !bairrosIniciado) { bairrosIniciado = true; iniciarBairros(); } });
   if (new URLSearchParams(location.search).get('vista') === 'bairros') { gBairros.open = true; irPara(gBairros); }   // 10/12: a aba Cobertura já abriu
 
-  NG.botaoAtualizar(() => { cfgRegras = null; if (mCarregou) { carregar(); grafPeriodo = null; carregarGraficos(); } if (gCarregou) carregarGoogle(); });
+  NG.botaoAtualizar(() => { cfgRegras = null; if (mCarregou) { carregar(); grafPeriodo = null; carregarGraficos(); if (!gConv.hidden) { convPeriodo = null; carregarConversas(); } } if (gCarregou) carregarGoogle(); });
   mostrarAba(location.hash.slice(1));   // 0369: o card Canais do Painel abre metaads.html#google · carrega só a aba aberta
 })();
 </script>
