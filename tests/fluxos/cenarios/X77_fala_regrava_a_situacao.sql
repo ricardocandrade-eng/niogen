@@ -7,6 +7,9 @@ insert into public.config_regras (chave, valor, descricao) values
 on conflict (chave) do update set valor = excluded.valor;
 select sim.lead_novo('Cida X77') as c \gset
 select sim.mari_fala(:'c', 'Oi! Sou a Mari, da Dharma. Qual o seu CEP?');
+-- 15/12 (0546): como no L-233 de verdade, o cliente já tinha conversado; quem nunca respondeu não gera cutucada (X265)
+select sim.cliente_escreve(:'c', '32235050', false);
+select sim.mari_fala(:'c', 'Boa! E o número da casa?');
 select sim.como('backoffice');
 select public.backoffice_conversa(:'c', 'atribuir', 'eu');
 select sim.fila_rodar();
