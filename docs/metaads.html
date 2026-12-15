@@ -57,6 +57,14 @@
        negado, com cobertura, crédito aprovado, venda, instalado), contados das MESMAS linhas da lista (meta_ads_conversas) — clicar
        num bloco filtra a lista; nome do lead e, no CEP, o endereço completo com botão de copiar (também para a agência, decisão do Ricardo: "Agência
        vê tudo"); lista em páginas. O link "Para onde foram…" abre para a agência (TELAS_AGENCIA, app.js).
+     14/12 (0541, Ricardo: "um funil muito claro, uma régua, que mostre aonde o lead realmente travou e o tempo em que o consultor
+       assumiu" · relógio em "Viável + interesse" · "Os clientes que param de responder, vamos exibir também? E em qual etapa ele
+       parou?" · prévia aprovada): gaveta "Régua do lead da agência" no topo de Leads e atendimento — funil de 8 etapas, a conta de quem
+       cada lead parou, tempo do consultor, os viáveis com a linha do tempo e quem parou de responder. SÓ O ADMIN até ele liberar
+       (config regua_agencia_liberada; o banco devolve nulo e a gaveta some). 1 chamada (regua_agencia) quando a rolagem chega nela.
+       E "cria um campo para feedback da agência sobre o atendimento" · "Coloca um campo pra eu dar a réplica pra ele": em cada linha de
+       Conversa por conversa (e da régua), o botão 💬 abre o comentário da agência e a réplica do admin (assets/feedback_agencia.js;
+       +1 chamada, agencia_feedback_lista, junto da lista).
      Dados, numa rodada só (regra 19): meta_ads_diario, meta_ads_anuncios, meta_ads_dia(), config_meta_ads_regras,
      meta_ads_conta_saldo (menos a agência), v_meta_ads_posicionamento_7d, meta_ads_posicionamento_diario, meta_ads_conjuntos
      e meta_ads_resultado(). Bairros (v_dfv_bairros) e motivos de saída só quando a gaveta abre. -->
@@ -79,6 +87,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=141226-convag"></script>
+<script src="assets/feedback_agencia.js?v=141226-regua"></script>
 <style>
   .ma-lido { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .ma-lido.velho { color: var(--warn-fg); }
@@ -278,6 +287,41 @@
   .ma-leg i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .ma-sem-camp { padding: 22px 16px; text-align: center; color: var(--muted); }
   .ma-tab td small.apagado, .ma-tab td .sub-l { display: block; font-size: 11.5px; color: var(--muted); font-family: var(--sans); font-weight: 400; }
+  /* 14/12 (0541): Régua do lead da agência */
+  .rg-topo { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+  .rg-topo h3 { margin: 0; font-size: 17px; line-height: 1.3; max-width: 60ch; }
+  .rg-topo p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .rg-topo select { height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; }
+  .rg-sec { margin: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .rg-funil { display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  .rg-et { display: grid; grid-template-columns: 150px minmax(0, 1fr) 230px; gap: 12px; align-items: center; width: 100%; padding: 6px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .rg-et:hover, .rg-et[aria-pressed="true"] { background: var(--surface-2); }
+  .rg-tr { position: relative; height: 24px; border-radius: 6px; background: var(--surface-dim, rgba(255,255,255,.03)); }
+  .rg-tr i { display: block; height: 100%; min-width: 3px; border-radius: 6px; background: var(--accent); }
+  .rg-tr span { position: absolute; top: 2px; left: 8px; font-weight: 700; font-size: 14px; }
+  .rg-et small { color: var(--muted); font-size: 12px; }
+  .rg-contas { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  .rg-ct { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; text-align: left; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+  .rg-ct:hover, .rg-ct[aria-pressed="true"] { border-color: var(--border-strong); background: var(--surface-2); }
+  .rg-ct strong { font-size: 24px; line-height: 1.1; } .rg-ct b { font-size: 13px; } .rg-ct small { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .rg-ct.rg-nossa strong { color: var(--bad-fg, #ff9a9a); }
+  .rg-rel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .rg-rel > div { padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .rg-rel strong { display: block; font-size: 20px; } .rg-rel p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .rg-tab td { white-space: normal; font-family: var(--sans); text-align: left; vertical-align: top; }
+  .rg-tab th { text-align: left; }
+  .rg-tab td small { display: block; margin-top: 2px; }
+  .rg-id { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; cursor: pointer; }
+  .rg-id::after { content: ' ▾'; color: var(--muted); } .rg-id[aria-expanded="true"]::after { content: ' ▴'; }
+  .rg-det > td { background: var(--surface-2); }
+  .rg-lt { list-style: none; margin: 0; padding: 2px 0; display: grid; gap: 5px; font-size: 12.5px; }
+  .rg-lt li { display: grid; grid-template-columns: 92px 10px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+  .rg-lt time { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .rg-lt i { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); align-self: center; }
+  .rg-lt .c i { background: var(--link); } .rg-lt .n i { background: var(--accent); } .rg-lt .r i { background: var(--bad-fg, #ff9a9a); } .rg-lt .r { color: var(--bad-fg, #ffb3b3); }
+  .rg-regras { margin-top: 12px; font-size: 12.5px; color: var(--muted); } .rg-regras ul { margin: 6px 0 0; padding-left: 18px; } .rg-regras li { margin-bottom: 4px; }
+  @media (max-width: 980px) { .rg-contas { grid-template-columns: repeat(4, minmax(0, 1fr)); } .rg-et { grid-template-columns: 120px minmax(0, 1fr); } .rg-et small { grid-column: 1 / -1; } }
+  @media (max-width: 620px) { .rg-contas { grid-template-columns: 1fr 1fr; } .rg-rel { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -350,6 +394,10 @@
     <!-- 05/12 (0501): o funil "para onde foram as conversas de anúncio" — tela própria, abre no período desta tela -->
     <p class="ma-nota" id="p-destino" style="margin:8px 0 0" hidden><a id="lk-destino" href="funil_anuncio.html"><b>Para onde foram as conversas de anúncio →</b></a> quantas podiam comprar (cobertura, área, já cliente) e quantas viraram OS</p>
     <section class="ma-gavetas" aria-label="Leads e atendimento">
+      <!-- 14/12 (0541, Ricardo: "um funil muito claro, uma régua, que mostre aonde o lead realmente travou e o tempo em que o consultor
+           assumiu" · prévia aprovada): só o admin até ele liberar para a agência (config regua_agencia_liberada) -->
+      <details class="gaveta" id="g-regua" open hidden><summary><b>Régua do lead da agência</b><span id="r-regua">onde cada lead travou, na conta de quem, e quanto o consultor levou para assumir</span></summary>
+        <div id="c-regua"></div></details>
       <details class="gaveta" id="g-funil" open><summary><b>Funil dos leads</b><span id="r-funil">até onde os leads do anúncio chegaram na jornada da venda</span></summary>
         <div class="cv-filtros"><select id="fn-camp" aria-label="Campanha do funil e da lista"><option value="">Todas as campanhas</option></select></div>
         <div id="c-funil"></div></details>
@@ -531,7 +579,7 @@
   const soma = (l, k) => l.reduce((s, r) => s + Number(r[k] || 0), 0);
   const pl = (n, um, varios) => `${N(n)} ${Number(n) === 1 ? um : varios}`;
   const diaDe = (iso) => (iso ? NG.diaSP(iso) : '');
-  const per = NG.filtroPeriodo(document.getElementById('f-periodo'), { padrao: '7', aoMudar: () => { if (mCarregou) { carregar(); carregarGraficos(); } motivosMudou(); atendMudou(); convMudou(); if (gCarregou) carregarGoogle(); } });
+  const per = NG.filtroPeriodo(document.getElementById('f-periodo'), { padrao: '7', aoMudar: () => { if (mCarregou) { carregar(); carregarGraficos(); } motivosMudou(); atendMudou(); convMudou(); reguaMudou(); if (gCarregou) carregarGoogle(); } });
   // 05/12 (0501): o link do funil de destino leva o período desta tela
   if (['admin', 'backoffice', 'agencia'].includes(eu.perfil)) document.getElementById('p-destino').hidden = false;
   document.getElementById('lk-destino').addEventListener('click', (ev) => { const p = per.valor(); const q = new URLSearchParams(); if (p.de) q.set('de', p.de); if (p.ate) q.set('ate', p.ate); ev.currentTarget.href = `funil_anuncio.html${q.toString() ? `?${q}` : ''}`; });
@@ -1385,6 +1433,169 @@
   }
   function atendMudou() { if (atendPronto()) carregarAtendimento(); else { atendPeriodo = null; document.getElementById('r-atend').textContent = R_ATEND; } }
 
+  // ───────────── Régua do lead da agência (0541, Ricardo 14/12) ─────────────
+  // "Precisamos criar um funil muito claro, uma régua, que mostre aonde o lead realmente travou e o tempo em que o consultor assumiu."
+  // Decisões dele: o relógio começa em "Viável + interesse"; quem parou de responder aparece com a etapa; prévia aprovada em 14/12.
+  // Tudo vem calculado do banco (regua_agencia): a tela só conta e desenha. Só o admin até o Ricardo liberar para a agência
+  // (o banco devolve nulo para os outros, e a gaveta some). 1 chamada quando a rolagem chega nela.
+  const gRegua = document.getElementById('g-regua');
+  const R_REGUA = 'onde cada lead travou, na conta de quem, e quanto o consultor levou para assumir';
+  let rgPeriodo = null, rgDados = null, rgFiltro = null, rgAg = '', rgAgNomes = {};
+  if (eu.perfil === 'admin' || agencia) gRegua.hidden = false;
+  const RG_ETAPA = ['Chegaram', 'Deram o endereço', 'Viáveis', 'Mostraram interesse', 'Dados completos', 'Crédito aprovado', 'Pedido na Nio', 'Instalados'];
+  const RG_PAROU = ['antes de dar o endereço', 'deu o endereço, sem viabilidade', 'viável, sem mostrar interesse', 'interesse, sem os dados completos',
+    'dados completos, sem crédito aprovado', 'crédito aprovado, sem pedido na Nio', 'pedido na Nio, sem instalar', 'instalado'];
+  const RG_CONTA = {
+    publico: ['Público do anúncio', 'sem cobertura, fora da área ou crédito negado'], ja_nio: ['Já era da Nio', 'já é cliente ou já tem pedido aberto'],
+    cliente: ['Cliente', 'recusou ou parou de responder'], atendimento: ['Atendimento', 'passamos do prazo e ele parou'],
+    nio: ['Nio', 'deu viável e a Nio recusou depois'], andamento: ['Em andamento', 'ainda dá para vender'], venda: ['Venda', 'pedido na Nio ou instalado'],
+  };
+  const rgMin = (m) => { if (m == null) return '—'; m = Math.round(Number(m)); if (m < 60) return `${m} min`; const h = Math.floor(m / 60), r = m % 60; return r ? `${h}h${String(r).padStart(2, '0')}` : `${h} h`; };
+  const rgHora = (iso) => (iso ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)).replace(',', '') : '');
+  const rgPrazo = (x) => ({
+    no_prazo: chipCv('ok', `${rgMin(x.ate_assumir_min)} · no prazo`), atrasou: chipCv('bad', `${rgMin(x.ate_assumir_min)} · fora do prazo`),
+    vencido: chipCv('bad', `sem consultor há ${rgMin(x.ate_assumir_min)}`), correndo: chipCv('warn', `esperando há ${rgMin(x.ate_assumir_min)}`),
+    saiu_antes: chipCv('dim', 'saiu antes do prazo'),
+  })[x.prazo_status] || '<span class="apagado">relógio não começou</span>';
+  const rgMotivo = (x) => {
+    if (x.instalado_em) return 'instalado';
+    if (x.os_em) return 'pedido na Nio';
+    if (x.parado) return 'parou de responder';
+    if (x.destino && x.destino !== 'em_andamento') return SAIDA[x.saida_motivo] || SAIDA[x.destino] || x.destino.replace(/_/g, ' ');
+    return x.ultimo_quem === 'cliente' ? 'em andamento, a vez é nossa' : 'em andamento';
+  };
+  const rgEsperando = (x) => (x.esperando_nos_desde ? `<small>${chipCv('bad', `cliente esperando a gente desde ${rgHora(x.esperando_nos_desde)}`, 'A última mensagem é do cliente e ninguém respondeu.')}</small>` : '');
+  const rgLink = (x) => (agencia ? `conversas_agencia.html#${encodeURIComponent(x.lead)}` : `conversas.html#c=${encodeURIComponent(x.id)}`);
+  function rgLinhaTempo(x) {
+    const ev = [];
+    const add = (em, txt, k) => { if (em) ev.push([em, txt, k || '']); };
+    add(x.chegou_em, 'Chegou pelo anúncio');
+    add(x.endereco_em, 'Deu o endereço');
+    add(x.viavel_em, 'A Nio atende o endereço', 'n');
+    add(x.interesse_em, `Mostrou interesse: ${x.interesse_como || '—'}`, 'n');
+    if (x.inicio_em && x.inicio_em !== x.interesse_em) add(x.inicio_em, 'O relógio do consultor começou', 'c');
+    if (x.prazo_em && !x.assumiu_em && x.prazo_status !== 'saiu_antes') add(x.prazo_em, `Prazo do consultor (${N(rgDados.prazo_min)} min)`, 'r');
+    add(x.assumiu_em, `Consultor assumiu: ${rgMin(x.ate_assumir_min)}${x.prazo_status === 'atrasou' ? ', fora do prazo' : ''}`, x.prazo_status === 'atrasou' ? 'r' : 'c');
+    if (x.maior_espera_em && x.maior_espera_min >= 5) add(x.maior_espera_em, `Cliente escreveu e esperou ${rgMin(x.maior_espera_min)} pela nossa resposta`, x.maior_espera_min > rgDados.prazo_min ? 'r' : '');
+    add(x.dados_em, 'Dados completos', 'n');
+    add(x.credito_ok_em, 'Crédito aprovado', 'n');
+    add(x.os_em, 'Pedido (OS) na Nio', 'n');
+    add(x.instalado_em, 'Instalado', 'n');
+    if (x.parado) add(x.ultima_cliente_em, `Última mensagem do cliente. Depois: ${pl(x.nossas_sem_resposta, 'mensagem nossa', 'mensagens nossas')} sem resposta`);
+    add(x.esperando_nos_desde, 'Cliente escreveu e ninguém respondeu ainda', 'r');
+    ev.sort((a, b) => new Date(a[0]) - new Date(b[0]));
+    return `<ol class="rg-lt">${ev.map(([em, t, k]) => `<li class="${k}"><time>${esc(rgHora(em))}</time><i></i><span>${esc(t)}</span></li>`).join('')}</ol>
+      ${x.pergunta && x.parado ? `<p class="ma-nota" style="margin:6px 0 0">O que ficou sem resposta: “${esc(x.pergunta)}”</p>` : ''}
+      <p class="ma-nota" style="margin:6px 0 0"><a href="${rgLink(x)}">${agencia ? 'Ler a conversa' : 'Abrir a conversa'} →</a></p>`;
+  }
+  function pintarRegua() {
+    const alvo = document.getElementById('c-regua');
+    if (!rgDados) return;
+    const todas = (rgDados.linhas || []).filter((x) => !rgAg || x.agencia_id === rgAg);
+    const prazo = Number(rgDados.prazo_min || 30);
+    const viaveis = todas.filter((x) => x.nivel >= 2);
+    const comRel = todas.filter((x) => ['no_prazo', 'atrasou', 'vencido', 'correndo'].includes(x.prazo_status));
+    const noPrazo = comRel.filter((x) => x.prazo_status === 'no_prazo').length;
+    const travou = todas.filter((x) => x.conta === 'atendimento');
+    const esperando = todas.filter((x) => x.esperando_nos_desde);
+    const parados = todas.filter((x) => x.parado);
+    const ags = [...new Set((rgDados.linhas || []).map((x) => x.agencia_id).filter(Boolean))];
+    const selAg = !agencia && ags.length > 1 ? `<select id="rg-ag" aria-label="Agência"><option value="">Todas as agências</option>${ags.map((a) => `<option value="${esc(a)}"${a === rgAg ? ' selected' : ''}>${esc(rgAgNomes[a] || a)}</option>`).join('')}</select>` : '';
+    document.getElementById('r-regua').textContent = `${pl(todas.length, 'lead', 'leads')} · ${pl(viaveis.length, 'viável', 'viáveis')} · ${N(noPrazo)} de ${N(comRel.length)} assumidos no prazo · ${per.rotulo.toLowerCase()}`;
+    if (!todas.length) { alvo.innerHTML = `<div class="rg-topo"><div><h3>Nenhum lead de agência no período.</h3></div>${selAg}</div>`; return; }
+    const max = todas.length;
+    const funil = RG_ETAPA.map((nome, i) => {
+      const n = todas.filter((x) => x.nivel >= i).length, aqui = todas.filter((x) => x.nivel === i);
+      const contas = Object.keys(RG_CONTA).map((k) => [k, aqui.filter((x) => x.conta === k).length]).filter((c) => c[1]).map((c) => `${c[1]} ${RG_CONTA[c[0]][0].toLowerCase()}`).join(' · ');
+      return `<button type="button" class="rg-et" data-rg-nivel="${i}" aria-pressed="${rgFiltro && rgFiltro.nivel === i ? 'true' : 'false'}"><b>${esc(nome)}</b>
+        <div class="rg-tr"><i style="width:${Math.max(1, (n / max) * 100).toFixed(1)}%"></i><span>${N(n)}</span></div>
+        <small>${i === 7 ? '' : aqui.length ? `<b>${N(aqui.length)}</b> pararam aqui${contas ? ` · ${esc(contas)}` : ''}` : 'ninguém parou aqui'}</small></button>`;
+    }).join('');
+    const contas = Object.entries(RG_CONTA).map(([k, [nome, sub]]) => {
+      const n = todas.filter((x) => x.conta === k).length;
+      return `<button type="button" class="rg-ct${k === 'atendimento' && n ? ' rg-nossa' : ''}" data-rg-conta="${k}" aria-pressed="${rgFiltro && rgFiltro.conta === k ? 'true' : 'false'}"><strong>${N(n)}</strong><b>${esc(nome)}</b><small>${esc(sub)}</small></button>`;
+    }).join('');
+    const lista = rgFiltro ? todas.filter((x) => (rgFiltro.nivel == null || x.nivel === rgFiltro.nivel) && (!rgFiltro.conta || x.conta === rgFiltro.conta)) : viaveis;
+    const titLista = rgFiltro ? (rgFiltro.conta ? `Na conta: ${RG_CONTA[rgFiltro.conta][0]}` : `Pararam em: ${RG_PAROU[rgFiltro.nivel]}`) : `Os ${N(viaveis.length)} viáveis, um a um`;
+    const linha = (x) => `<tr data-rg="${esc(x.lead)}"><td data-rot="Lead"><button type="button" class="rg-id" aria-expanded="false" data-rg-abre="${esc(x.lead)}">${esc(x.lead)}</button>
+        <small class="apagado">${esc(x.nome || 'sem nome')} · ${esc(rgHora(x.chegou_em))}</small>${!agencia || rgDados.liberada ? NGFeedback.botao(x.lead, x.id) : ''}</td>
+        <td data-rot="Onde parou">${esc(RG_PAROU[x.nivel])}${x.ad_nome ? `<small class="apagado">${esc(x.ad_nome)}</small>` : ''}</td>
+        <td data-rot="Até assumir">${rgPrazo(x)}${x.prazo_em && !x.assumiu_em && x.prazo_status === 'correndo' ? `<small class="apagado">prazo ${esc(rgHora(x.prazo_em))}</small>` : ''}</td>
+        <td data-rot="Maior espera depois">${x.maior_espera_min != null ? `${x.maior_espera_min > prazo ? chipCv('warn', rgMin(x.maior_espera_min)) : esc(rgMin(x.maior_espera_min))}` : '<span class="apagado">—</span>'}</td>
+        <td data-rot="Motivo">${esc(rgMotivo(x))}${rgEsperando(x)}</td>
+        <td data-rot="Conta">${esc((RG_CONTA[x.conta] || [x.conta])[0])}</td></tr>`;
+    const tabela = (l, vazio) => (l.length ? `<table class="ma-g-tab cv-tab rg-tab"><thead><tr><th>Lead</th><th>Onde parou</th><th title="Do lead viável com interesse até a 1ª mensagem de uma pessoa do time, contado no horário do time.">Até assumir</th><th title="Depois que o consultor assumiu, o maior tempo que o cliente esperou por uma resposta nossa (horário do time).">Maior espera depois</th><th>Motivo</th><th>Conta</th></tr></thead><tbody>${l.map(linha).join('')}</tbody></table>` : `<div class="vazio-curto">${vazio}</div>`);
+    const linhaParado = (x) => `<tr><td data-rot="Lead"><a href="${rgLink(x)}"><b>${esc(x.lead)}</b></a><small class="apagado">${esc(x.nome || 'sem nome')}</small></td>
+        <td data-rot="Parou em">${esc(RG_PAROU[x.nivel])}</td><td data-rot="O que perguntamos">${x.pergunta ? `“${esc(x.pergunta)}”` : '<span class="apagado">—</span>'}</td>
+        <td data-rot="Calado há">${esc(quando(x.ultima_cliente_em || x.chegou_em).replace(/^há /, ''))}</td><td data-rot="Já tentamos de novo">${x.nossas_sem_resposta > 1 ? pl(x.nossas_sem_resposta - 1, 'vez', 'vezes') : 'não'}</td>
+        <td data-rot="Conta">${esc((RG_CONTA[x.conta] || [x.conta])[0])}</td></tr>`;
+    const tit = travou.length ? `Dos ${pl(viaveis.length, 'lead viável', 'leads viáveis')}, ${pl(travou.length, 'travou no atendimento', 'travaram no atendimento')}` : `Dos ${pl(viaveis.length, 'lead viável', 'leads viáveis')}, nenhum travou no atendimento`;
+    const vencidos = todas.filter((x) => x.prazo_status === 'vencido' && x.conta === 'andamento');
+    alvo.innerHTML = `<div class="rg-topo"><div><h3>${esc(tit)}</h3><p>${vencidos.length ? `${esc(vencidos.map((x) => x.lead).join(', '))} ${vencidos.length === 1 ? 'está aberto e já passou' : 'estão abertos e já passaram'} do prazo do consultor: se ${vencidos.length === 1 ? 'o cliente não voltar, entra' : 'os clientes não voltarem, entram'} na nossa conta.` : 'Clique numa etapa ou numa conta para ver os leads dela.'}</p></div>${selAg}</div>
+      <div class="rg-sec">Funil · até onde cada lead chegou</div><div class="rg-funil">${funil}</div>
+      <div class="rg-sec">Na conta de quem cada lead parou</div><div class="rg-contas">${contas}</div>
+      <div class="rg-sec">Tempo do consultor · prazo de ${N(prazo)} min no horário do time</div>
+      <div class="rg-rel"><div><strong>${N(noPrazo)} de ${N(comRel.length)} no prazo</strong><p>Leads viáveis que mostraram interesse e já tiveram (ou deveriam ter tido) um consultor.</p></div>
+        <div><strong>${N(esperando.length)} ${esperando.length === 1 ? 'esperando a gente' : 'esperando a gente'}</strong><p>${esperando.length ? `${esc(esperando.map((x) => x.lead).join(', '))}: a última mensagem é do cliente e ninguém respondeu.` : 'Nenhum cliente com mensagem sem resposta nossa.'}</p></div>
+        <div><strong>${N(parados.length)} ${parados.length === 1 ? 'parou de responder' : 'pararam de responder'}</strong><p>Há mais de ${N(rgDados.parado_h)} h sem responder à nossa mensagem.</p></div></div>
+      <div class="rg-sec">${esc(titLista)}${rgFiltro ? ' · <button type="button" class="ma-ver" data-rg-limpa>ver os viáveis</button>' : ''}</div>
+      ${tabela(lista, 'Nenhum lead aqui.')}
+      <div class="rg-sec">Pararam de responder</div>
+      ${parados.length ? `<table class="ma-g-tab cv-tab rg-tab"><thead><tr><th>Lead</th><th>Parou em</th><th>O que perguntamos</th><th>Calado há</th><th>Já tentamos de novo</th><th>Conta</th></tr></thead><tbody>${parados.map(linhaParado).join('')}</tbody></table>` : '<div class="vazio-curto">Ninguém parado há mais de um dia.</div>'}
+      <details class="rg-regras"><summary>As regras desta régua</summary><ul>
+        <li>O relógio começa quando o lead está viável e mostrou interesse: escolheu o plano, mandou os dados ou pediu atendente. Mensagem do consultor antes disso não conta.</li>
+        <li>Viável é o endereço que o portal da Nio confirmou (ou que a cobertura deu positivo e o portal não recusou).</li>
+        <li>O prazo é de ${N(prazo)} min, contados no horário do time; o que chega fora dele começa a contar quando o time abre.</li>
+        <li>Prazo e motivo são separados: um lead pode atrasar e ter parado por outro motivo (já tinha pedido na Nio, por exemplo).</li>
+        <li>Parou de responder depois do interesse: com a gente no prazo, conta do cliente; com a gente atrasado, conta do atendimento.</li>
+        <li>Se a última mensagem é do cliente e ninguém respondeu, aparece em vermelho, mesmo com o lead encerrado.</li>
+        <li>Devolver a conversa para a Mari não zera o relógio. Se o cliente volta, ele sai de "parou" e segue no funil.</li>
+        <li>Venda com instalação agendada não entra em "parou de responder".</li>
+        ${agencia ? '' : `<li>Só você vê esta régua até liberar para a agência. O seu celular recebe um aviso aos 10 e aos 20 min sem consultor.</li>`}
+      </ul></details>`;
+    const sa = document.getElementById('rg-ag');
+    if (sa) sa.addEventListener('change', () => { rgAg = sa.value; rgFiltro = null; pintarRegua(); });
+  }
+  document.getElementById('c-regua').addEventListener('click', (ev) => {
+    const et = ev.target.closest('[data-rg-nivel]'), ct = ev.target.closest('[data-rg-conta]'), ab = ev.target.closest('[data-rg-abre]');
+    if (et) { const n = Number(et.dataset.rgNivel); rgFiltro = rgFiltro && rgFiltro.nivel === n ? null : { nivel: n }; pintarRegua(); return; }
+    if (ct) { const k = ct.dataset.rgConta; rgFiltro = rgFiltro && rgFiltro.conta === k ? null : { conta: k }; pintarRegua(); return; }
+    if (ev.target.closest('[data-rg-limpa]')) { rgFiltro = null; pintarRegua(); return; }
+    if (ab) {
+      const tr = ab.closest('tr'), aberto = ab.getAttribute('aria-expanded') === 'true';
+      if (aberto) { tr.nextElementSibling.remove(); ab.setAttribute('aria-expanded', 'false'); return; }
+      const x = (rgDados.linhas || []).find((l) => l.lead === ab.dataset.rgAbre);
+      if (!x) return;
+      tr.insertAdjacentHTML('afterend', `<tr class="rg-det"><td colspan="6">${rgLinhaTempo(x)}</td></tr>`);
+      ab.setAttribute('aria-expanded', 'true');
+    }
+  });
+  async function carregarRegua() {
+    const p = per.valor();
+    const chave = `${p.de || ''}|${p.ate || ''}`;
+    if (rgPeriodo === chave) return;
+    rgPeriodo = chave;
+    const alvo = document.getElementById('c-regua');
+    alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
+    const [{ data, error }, rn] = await Promise.all([
+      NG.sb.rpc('regua_agencia', { p_de: p.de || null, p_ate: p.ate || null, p_agencia_id: agPrevia || null }),
+      agencia || Object.keys(rgAgNomes).length ? Promise.resolve(null) : NG.sb.from('agencias').select('id, nome'),
+      fbPronto(),
+    ]);
+    if (rgPeriodo !== chave) return;
+    if (rn && rn.data) rgAgNomes = Object.fromEntries(rn.data.map((a) => [a.id, a.nome]));
+    if (error) { rgPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(NG.msgErro(error))}</div>`; return; }
+    if (!data) { gRegua.hidden = true; return; }   // agência antes da liberação (ou perfil sem acesso): a gaveta não existe
+    rgDados = data;
+    pintarRegua();
+  }
+  const reguaPronto = preguica(gRegua, carregarRegua);
+  function reguaMudou() { if (reguaPronto()) carregarRegua(); else { rgPeriodo = null; document.getElementById('r-regua').textContent = R_REGUA; } }
+  // comentário da agência sobre o atendimento e a réplica do admin (0541): lido uma vez, junto com a régua ou com a lista
+  let fbCarga = null;
+  NGFeedback.iniciar({ perfil: eu.perfil === 'agencia' ? 'agencia' : eu.perfil, ag: agPrevia, previa: !!eu.previa, aoMudar: () => { pintarConversas(); if (rgDados) pintarRegua(); } });
+  function fbPronto() { return ['admin', 'backoffice', 'agencia'].includes(eu.perfil) ? (fbCarga = fbCarga || NGFeedback.carregar()) : Promise.resolve(); }
+
   // ───────────── Conversa por conversa (0515, Ricardo 10/12: "mostrar o retorno de cada conversa que veio do tráfego deles") ─────────────
   // Uma linha por conversa de anúncio do período: CEP e número coletados (decisão do Ricardo, 10/12: "CEP completo e número"),
   // viabilidade, crédito (sem identificar o cliente), etapa da jornada, a situação gravada no NIOGEN, de quem é a vez e se o cliente
@@ -1600,7 +1811,7 @@
         <th title="Se a Nio atende o endereço: decisão de cobertura do NIOGEN e consulta ao portal da Nio.">Viabilidade</th><th title="Resultado da consulta de crédito no portal da Nio.">Crédito</th>
         <th title="O passo da Jornada da venda (a mesma da ficha) em que o lead está ou onde parou: 1. Atendimento → 7. ${esc(JORNADA_CV[6])}.">Jornada da venda</th><th title="A situação gravada no NIOGEN agora e de quem é a vez.">Situação agora</th>
         <th title="Quanto a 1ª resposta levou e quem falou por último.">Atendimento</th></tr></thead><tbody>
-      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small>${agencia ? `<a class="cv-ler" href="conversas_agencia.html#${esc(x.lead)}">Ler a conversa</a>` : ''}</td>
+      ${vis.map((x) => `<tr><td data-rot="Lead"><span class="cv-nome${x.nome ? '' : ' apagado'}">${esc(x.nome || 'sem nome')}</span><small class="apagado cv-mono">${esc(x.lead)} · ${esc(diaHora(x.chegou_em))}</small>${agencia ? `<a class="cv-ler" href="conversas_agencia.html#${esc(x.lead)}">Ler a conversa</a>` : ''}${NGFeedback.botao(x.lead)}</td>
         <td class="cv-ad" data-rot="Anúncio">${x.ad_id ? `<span title="${esc(x.ad_nome || '')}">${esc(x.ad_nome || `anúncio ${x.ad_id}`)}</span>` : '<span class="apagado">sem anúncio identificado</span>'}${x.campanha_nome ? `<small class="apagado" title="${esc(x.campanha_nome)}">${esc(x.campanha_nome)}</small>` : ''}</td>
         <td data-rot="Endereço">${x.endereco ? `<button type="button" class="cv-cep" data-end="${esc(x.endereco.replace(/ · /g, ', '))}" aria-label="Ver e copiar o endereço completo">${x.cep ? cep(x.cep) : 'ver endereço'}</button>` : x.cep ? `<span class="cv-mono">${cep(x.cep)}</span>` : ''}${x.cep ? `<small class="apagado">${x.numero ? `nº ${esc(x.numero)}` : 'sem número'}</small>` : x.endereco ? '' : '<span class="apagado">—</span>'}</td>
         <td data-rot="Viabilidade">${viabCv(x)}</td><td data-rot="Crédito">${credCv(x)}</td><td data-rot="Jornada">${jornadaCv(x)}</td>
@@ -1619,7 +1830,7 @@
     convPeriodo = chave;
     const alvo = document.getElementById('c-conv');
     alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
-    const { data, error } = await NG.sb.rpc('meta_ads_conversas', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia }));
+    const [{ data, error }] = await Promise.all([NG.sb.rpc('meta_ads_conversas', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia })), fbPronto()]);
     if (convPeriodo !== chave) return;
     if (error || !data) { convPeriodo = null; alvo.innerHTML = `<div class="vazio-curto">${esc(error ? NG.msgErro(error) : 'Sem leitura das conversas.')}</div>`; document.getElementById('tt-cels').innerHTML = '<div><span>Sem leitura dos totais.</span></div>'; return; }
     convDados = data;

@@ -5,7 +5,10 @@
      Tela própria, e não a conversas.html: aquela tem responder, ficha, etiqueta e leitura direta das tabelas. Aqui não há nada que grave.
      Dados: agencia_conversas_lista() (lista) e agencia_conversa(id) (mensagens) — migration 0536. Telefone, CPF, e-mail, RG e data de
      nascimento já chegam mascarados do banco. Áudio vem só como transcrição; foto e documento do cliente, só o aviso de que foram enviados.
-     Endereço: #L-1297 abre a conversa do lead (link "Ler a conversa" do Canais). Perfis: agência; admin pela prévia "Ver como". -->
+     Endereço: #L-1297 abre a conversa do lead (link "Ler a conversa" do Canais). Perfis: agência; admin pela prévia "Ver como".
+     14/12 (0541, Ricardo: "cria um campo para feedback da agência sobre o atendimento" · "Coloca um campo pra eu dar a réplica pra ele"):
+     no topo da conversa, "Comentar o atendimento" abre o comentário da agência e a réplica da Dharma (assets/feedback_agencia.js).
+     É a única coisa que a agência grava aqui, e não muda nada do lead. +1 chamada ao carregar (agencia_feedback_lista). -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -25,6 +28,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=141226-convag"></script>
+<script src="assets/feedback_agencia.js?v=141226-regua"></script>
 <style>
   .ca { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); height: calc(100dvh - 150px); min-height: 420px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
   .ca-esq { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
@@ -96,6 +100,12 @@
   const dur = (s) => (s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`);
   const MIDIA = { audio: '🎤 áudio', imagem: '📷 foto', arquivo: '📄 documento', figurinha: '🙂 figurinha', local: '📍 localização', video: '🎬 vídeo' };
   let lista = [], atual = null, pedido = 0;
+  // 0541: comentário da agência sobre o atendimento (e a réplica da Dharma), no topo da conversa aberta
+  NGFeedback.iniciar({ perfil: 'agencia', ag: ag.p_agencia_id || null, previa: !!eu.previa, aoMudar: (lead) => {
+    const c = lista.find((x) => x.id === atual), slot = $('fb-slot');
+    if (c && slot && c.lead === lead) slot.innerHTML = NGFeedback.botao(c.lead, c.id);
+    desenharLista();
+  } });
 
   function desenharLista() {
     const q = limpo($('q').value.trim()), f = $('f').value;
@@ -105,7 +115,7 @@
     $('lista').innerHTML = l.map((c) => `<button type="button" class="ca-it${c.id === atual ? ' sel' : ''}" data-id="${esc(c.id)}"${c.id === atual ? ' aria-current="true"' : ''}>
       <div class="ca-l1"><b>${esc(c.nome || 'sem nome')}</b><span>${esc(quando(c.ultima_em))}</span></div>
       <div class="ca-l2">${c.ultima_quem && c.ultima_quem !== 'cliente' ? `${c.ultima_quem === 'mari' ? 'Mari' : 'Atendente'}: ` : ''}${esc(c.ultima_txt || '—')}</div>
-      <div class="ca-l3">${esc([c.lead, c.situacao_nome, c.cidade].filter(Boolean).join(' · '))}</div></button>`).join('')
+      <div class="ca-l3">${esc([c.lead, c.situacao_nome, c.cidade, NGFeedback.itens(c.lead).length ? `💬 ${NGFeedback.itens(c.lead).length}` : ''].filter(Boolean).join(' · '))}</div></button>`).join('')
       || `<div class="ca-vazio">${lista.length ? 'Nenhuma conversa com este filtro.' : 'Ainda não há conversas dos seus anúncios.'}</div>`;
   }
 
@@ -140,9 +150,9 @@
     }).join('');
     $('dir').innerHTML = `<div class="ca-cab"><button type="button" class="btn btn-sm ca-voltar" id="voltar">← Conversas</button><div><h2>${esc(c.nome || 'sem nome')}</h2>
         <p>${esc([c.lead, c.telefone, c.cidade, c.situacao_nome].filter(Boolean).join(' · '))}<br>${esc([c.ad_nome ? `Anúncio: ${c.ad_nome}` : '', r1 ? `1ª resposta em ${dur((new Date(r1.em) - new Date(l1.em)) / 1000)}` : '',
-          `${nCli} ${nCli === 1 ? 'mensagem' : 'mensagens'} do cliente e ${ms.length - nCli} do atendimento`].filter(Boolean).join(' · '))}</p></div></div>
+          `${nCli} ${nCli === 1 ? 'mensagem' : 'mensagens'} do cliente e ${ms.length - nCli} do atendimento`].filter(Boolean).join(' · '))}</p><div id="fb-slot">${NGFeedback.botao(c.lead, c.id)}</div></div></div>
       <div class="ca-msgs" tabindex="0">${data.truncado ? '<div class="ca-dia">Conversa longa: só as mensagens mais recentes</div>' : ''}${corpo || '<div class="ca-vazio">Sem mensagens ainda.</div>'}</div>
-      <div class="ca-pe">Só para leitura. Telefone, CPF, e-mail e documentos do cliente ficam ocultos; áudio aparece transcrito.</div>`;
+      <div class="ca-pe">Só para leitura: aqui você só escreve o comentário sobre o atendimento. Telefone, CPF, e-mail e documentos do cliente ficam ocultos; áudio aparece transcrito.</div>`;
     const box = $('dir').querySelector('.ca-msgs');
     box.scrollTop = deNovo && !noFim ? topo : box.scrollHeight;
   }
@@ -154,7 +164,7 @@
     desenharLista();
   }
   async function carregar() {
-    const { data, error } = await NG.sb.rpc('agencia_conversas_lista', ag);
+    const [{ data, error }] = await Promise.all([NG.sb.rpc('agencia_conversas_lista', ag), NGFeedback.carregar()]);
     if (error) { if (lista.length) NG.toast(NG.msgErro(error), 'bad'); else $('lista').innerHTML = `<div class="ca-vazio">${esc(NG.msgErro(error))}</div>`; return; }
     const mudou = (id) => (lista.find((x) => x.id === id) || {}).ultima_em;
     const antes = atual && mudou(atual);
