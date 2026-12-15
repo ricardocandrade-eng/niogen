@@ -146,10 +146,10 @@
   const clienteEl = document.getElementById('cliente');
   const movel = window.matchMedia('(max-width: 900px)');
   const TIPO = { responder: 'Responder', venda: 'Fechar venda', agenda: 'Agendar', ligar: 'Ligar', nio: 'Pendência Nio', decidir: 'Decidir', estrela: '⭐ Estrela' };   // 0464: estrela
-  const SINAL = { escorregou: 'A Mari escorregou', objecao: 'Objeção', quente: 'Cliente quente', pronto: 'Quase pronto', sumiu: 'Sumiu depois do preço', travou: 'Travou no endereço' };
+  const SINAL = { escorregou: 'A Mari escorregou', objecao: 'Objeção', quente: 'Cliente quente', pronto: 'Quase pronto', sumiu: 'Sumiu depois do preço', travou: 'Travou no endereço', nao_abriu: 'Não respondeu à abertura' };   // 0542: nao_abriu é da aba "Não responderam"
   const ls = { ler: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, gravar: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* modo privado */ } } };
   let D = null;                 // o que a live2_fila() devolveu
-  let vista = ['vez', 'fila', 'reforco', 'radar', 'medicao'].includes(ls.ler('niogen.live2.vista')) ? ls.ler('niogen.live2.vista') : 'vez';
+  let vista = ['vez', 'fila', 'reforco', 'frios', 'radar', 'medicao'].includes(ls.ler('niogen.live2.vista')) ? ls.ler('niogen.live2.vista') : 'vez';
   let foco = null;              // chave da tarefa mostrada na comanda (a do topo, se nula)
   let rfAberto = null;          // conversa com a caixa de Soprar ou o "Agora não" abertos: 'soprar:<id>' | 'nao:<id>'
   let medicao = null;
@@ -194,7 +194,7 @@
     render();
     if (NG.carregarCaixasConversas) NG.carregarCaixasConversas(fila().map((t) => t.conversa_id)).then((novo) => { if (novo && D === data) render(); }, () => {});   // 0467
     if (NGFicha.modo === 'cheia' && NGFicha.aberta) NGFicha.redesenhar();
-    const novos = (D.reforco || []).filter((r) => !mostrados.has(`${r.conversa_id}|${r.sinal}`));
+    const novos = [...(D.reforco || []), ...(D.nao_responderam || [])].filter((r) => !mostrados.has(`${r.conversa_id}|${r.sinal}`));
     if (novos.length) {
       novos.forEach((r) => mostrados.add(`${r.conversa_id}|${r.sinal}`));
       NG.sb.rpc('reforco_mostrados', { p_itens: novos.map((r) => ({ conversa_id: r.conversa_id, sinal: r.sinal })) }).then(() => {}, () => {});
@@ -361,9 +361,10 @@
     await carregar();
   }
 
-  // ---------- reforço ----------
+  // ---------- reforço e "Não responderam" (0542): os mesmos botões ----------
+  const rfDe = (cid) => [...(D.reforco || []), ...(D.nao_responderam || [])].find((x) => x.conversa_id === cid);
   async function soprar(cid, b) {
-    const r = (D.reforco || []).find((x) => x.conversa_id === cid);
+    const r = rfDe(cid);
     const txt = String((document.getElementById(`rf-txt-${cid}`) || {}).value || '').trim();
     if (!r || !txt) { NG.toast('Escreva o que a Mari deve dizer.', 'bad'); return; }
     b.disabled = true;
@@ -374,7 +375,7 @@
     await carregar();
   }
   async function assumirReforco(cid, b) {
-    const r = (D.reforco || []).find((x) => x.conversa_id === cid);
+    const r = rfDe(cid);
     if (!r || !window.confirm(`Assumir a conversa de ${r.nome}? A Mari para de falar e o lead passa a ser seu.`)) return;
     b.disabled = true;
     const ok = await NG.momento(null, 'assumir', { conversa_id: cid });
@@ -384,20 +385,23 @@
     await carregar();
   }
   async function agoraNao(cid, motivo) {
-    const r = (D.reforco || []).find((x) => x.conversa_id === cid);
+    const r = rfDe(cid);
     if (!r) return;
     const { error } = await NG.sb.rpc('reforco_registrar', { p_conversa: cid, p_sinal: r.sinal, p_modo: 'agora_nao', p_motivo: motivo });
     if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
     rfAberto = null;
     await carregar();
   }
+  const ORIGEM = { meta_ads: 'Meta', google_ads: 'Google', fila_vero: 'Fila Vero', site: 'Site', indicacao: 'Indicação' };
   const reforcoHtml = (r) => {
     const cid = esc(r.conversa_id);
     const sop = rfAberto === `soprar:${r.conversa_id}`;
     const nao = rfAberto === `nao:${r.conversa_id}`;
-    return `<div class="l2-rf">
-      <div class="l2-rf-cab"><b>${esc(r.nome)}</b>${r.vale ? `<span class="l2-vale">vale ${esc(reais(r.vale))}</span>` : ''}<span class="l2-sub">${esc([r.cidade, r.plano].filter(Boolean).join(' · ') || '—')}</span></div>
-      <div class="l2-pills"><span class="l2-pill urg">${esc(SINAL[r.sinal] || r.sinal)}</span><span class="l2-pill">${esc(r.porque || '')}</span>${r.fala_em ? `<span class="l2-pill">cliente falou há ${esc(ha(r.fala_em))}</span>` : ''}</div>
+    const frio = r.sinal === 'nao_abriu';   // 0542: lead frio, sem vermelho
+    return `<div class="l2-rf"${frio ? ' style="border-left-color:var(--border)"' : ''}>
+      <div class="l2-rf-cab"><b>${esc(r.nome)}</b>${r.vale ? `<span class="l2-vale">vale ${esc(reais(r.vale))}</span>` : ''}<span class="l2-sub">${esc((frio ? [r.lead ? `L-${r.lead}` : '', r.cidade, ORIGEM[r.origem]] : [r.cidade, r.plano]).filter(Boolean).join(' · ') || '—')}</span></div>
+      ${frio ? `<div class="l2-pills"><span class="l2-pill">chegou ${esc(voltaTxt(r.chegou_em))}</span><span class="l2-pill">${r.toques ? `a Mari já chamou ${esc(String(r.toques))} ${Number(r.toques) === 1 ? 'vez' : 'vezes'} de novo` : 'a Mari ainda não chamou de novo'}</span>${r.proximo_toque_em ? `<span class="l2-pill">próximo toque ${esc(voltaTxt(r.proximo_toque_em))}</span>` : ''}<span class="l2-pill" title="Depois disso a janela de 24 h do WhatsApp fecha e só sai template">dá para escrever até ${esc(voltaTxt(r.escrever_ate))}</span></div>`
+      : `<div class="l2-pills"><span class="l2-pill urg">${esc(SINAL[r.sinal] || r.sinal)}</span><span class="l2-pill">${esc(r.porque || '')}</span>${r.fala_em ? `<span class="l2-pill">cliente falou há ${esc(ha(r.fala_em))}</span>` : ''}</div>`}
       ${r.fala ? `<div class="l2-fala">Cliente: “${esc(r.fala)}”</div>` : ''}
       ${sop ? `<textarea id="rf-txt-${cid}" maxlength="1500" placeholder="O que a Mari deve dizer agora? Sai como fala dela, sem nome, e ela segue a conversa. Nunca desconto nem data de instalação."></textarea>
         <div class="l2-acoes"><button type="button" class="btn btn-sm lv-go" data-rf-enviar="${cid}">Enviar pela Mari</button><button type="button" class="btn btn-sm btn-ghost" data-rf-x>Cancelar</button></div>`
@@ -405,7 +409,7 @@
       : `<div class="l2-acoes"><button type="button" class="btn btn-sm lv-go" data-rf-soprar="${cid}" title="Você escreve, a Mari fala e segue a conversa">Soprar</button>
           <button type="button" class="btn btn-sm" data-rf-assumir="${cid}" title="A conversa passa a ser sua: a Mari para de falar">Assumir</button>
           <button type="button" class="btn btn-sm btn-ghost" data-rf-ver="${cid}" title="Só olhar a conversa: nada muda">Ver a conversa</button>
-          <button type="button" class="btn btn-sm btn-ghost" data-rf-nao="${cid}" title="Tira do Reforço por 24 h, com o motivo">Agora não</button></div>`}
+          <button type="button" class="btn btn-sm btn-ghost" data-rf-nao="${cid}" title="Tira da lista por 24 h, com o motivo">Agora não</button></div>`}
     </div>`;
   };
 
@@ -488,6 +492,11 @@
     return `<div class="l2-sub" style="max-width:76ch">Conversas que a Mari está atendendo e em que vale um gerente entrar agora. <b>Soprar</b>: você escreve, a Mari fala e segue. <b>Assumir</b>: a conversa passa a ser sua. Nada daqui conta no "faltam", e cada reforço fica registrado com o desfecho (aba 7 dias).</div>
       ${rf.length ? rf.map(reforcoHtml).join('') : '<div class="vazio-curto">Nenhuma conversa pedindo reforço agora.</div>'}`;
   }
+  function vistaFrios() {
+    const l = D.nao_responderam || [];
+    return `<div class="l2-sub" style="max-width:76ch">Leads que chamaram e não falaram mais depois da primeira resposta da Mari. Ela continua chamando sozinha; aqui você pode tentar também. A janela que fecha primeiro vem em cima. Nada daqui conta no "faltam".</div>
+      ${l.length ? l.map(reforcoHtml).join('') : '<div class="vazio-curto">Ninguém sem responder agora.</div>'}`;
+  }
   const voltaTxt = (iso) => { const dt = new Date(iso); return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`; };
   const rdPausa = (x) => `<button type="button" class="l2-rd" data-abrir="${esc(x.k)}"><b>${esc(x.nome || 'Contato')}</b><span class="apagado">${esc(x.motivo || '')} · ${esc(String(x.oque || '').slice(0, 70))}</span><small>volta ${esc(voltaTxt(x.volta_em))}</small></button>`;
   const rdLinha = (x) => `<button type="button" class="l2-rd" data-abrir="${esc(x.k)}"><b>${esc(x.nome || 'Contato')}</b><span class="apagado">${esc([x.cidade, x.etapa_nome].filter(Boolean).join(' · '))}</span><small>${x.desde ? `há ${esc(ha(x.desde))}` : ''}</small></button>`;
@@ -505,6 +514,10 @@
     if (!medicao) return '<div class="vazio-curto">Carregando a medição…</div>';
     const m = medicao; const b = m.base || {}; const t = m.total || {};
     const rf = m.reforco || [];
+    const tabRf = (tit, l, vazio) => `<div class="l2-caixa" style="overflow-x:auto"><h3>${tit}</h3>
+        ${l.length ? `<table class="l2-med"><thead><tr><th>Sinal</th><th>O que foi feito</th><th>Casos</th><th>Respondeu em 24 h</th><th>Virou venda</th><th>Com pedido</th><th>Saiu</th></tr></thead><tbody>
+          ${l.map((x) => `<tr><td>${esc(SINAL[x.sinal] || x.sinal)}</td><td style="text-align:left">${esc({ so_mostrado: 'Só apareceu', soprar: 'Soprou', assumir: 'Assumiu', agora_nao: 'Agora não' }[x.modo] || x.modo)}</td><td>${x.n}</td><td>${x.respondeu_24h}</td><td>${x.virou_venda}</td><td>${x.com_pedido}</td><td>${x.saiu}</td></tr>`).join('')}</tbody></table>
+          <div class="l2-sub">"Só apareceu" é o grupo de comparação. Com poucos casos, leia como fato, não como causa.</div>` : `<div class="l2-sub">${vazio}</div>`}</div>`;
     return `<div class="l2-caixa"><h3>Régua dos 7 dias</h3>
         <div>Cliente esperando mais de 30 min por uma pessoa, no horário (9h–21h): <b>${t.pct_acima_30 == null ? '—' : `${esc(String(t.pct_acima_30).replace('.', ','))} %`}</b> das ${esc(String(t.respostas || 0))} respostas dos últimos 14 dias
           (${esc(String(t.acima_30 || 0))} acima de 30 min, ${esc(String(t.acima_30_avancado || 0))} delas em lead que já viu os planos). Antes da 2.0, de ${esc(b.periodo || '')}: <b>${esc(String(b.pct_acima_30))} %</b> (${esc(String(b.acima_30))} de ${esc(String(b.respostas))}).</div>
@@ -520,10 +533,8 @@
           <div class="l2-sub">Conta cada vez que um cliente com plano escolhido falou de pressa na instalação ou de desistir: quando a Mari passou ao time, e quando a conversa já estava com o time. Um caso por lead e por dia. O selo e o 1º lugar na fila existem desde 25/11/2026; os casos de antes servem de base de comparação.</div></div>`; })()}
       <div class="l2-caixa" style="overflow-x:auto"><h3>Por dia</h3><table class="l2-med"><thead><tr><th>Dia</th><th>Respostas de pessoa</th><th>Mediana (min)</th><th>&gt; 30 min</th><th>&gt; 2 h</th><th>Furos</th><th>Abriu Live</th><th>Abriu Live 2.0</th><th>Abriu Conversas</th></tr></thead><tbody>
         ${(m.dias || []).slice().reverse().map((d) => `<tr><td>${esc(NG.fmtData(d.dia))}</td><td>${d.respostas}</td><td>${d.mediana_min == null ? '—' : String(d.mediana_min).replace('.', ',')}</td><td>${d.acima_30}</td><td>${d.acima_2h}</td><td>${d.furos}</td><td>${d.abriu_live}</td><td>${d.abriu_live2}</td><td>${d.abriu_conversas}</td></tr>`).join('')}</tbody></table></div>
-      <div class="l2-caixa" style="overflow-x:auto"><h3>Reforço: o que foi feito e no que deu</h3>
-        ${rf.length ? `<table class="l2-med"><thead><tr><th>Sinal</th><th>O que foi feito</th><th>Casos</th><th>Respondeu em 24 h</th><th>Virou venda</th><th>Com pedido</th><th>Saiu</th></tr></thead><tbody>
-          ${rf.map((x) => `<tr><td>${esc(SINAL[x.sinal] || x.sinal)}</td><td style="text-align:left">${esc({ so_mostrado: 'Só apareceu', soprar: 'Soprou', assumir: 'Assumiu', agora_nao: 'Agora não' }[x.modo] || x.modo)}</td><td>${x.n}</td><td>${x.respondeu_24h}</td><td>${x.virou_venda}</td><td>${x.com_pedido}</td><td>${x.saiu}</td></tr>`).join('')}</tbody></table>
-          <div class="l2-sub">"Só apareceu" é o grupo de comparação. Com poucos casos, leia como fato, não como causa.</div>` : '<div class="l2-sub">Nenhum reforço registrado ainda.</div>'}</div>`;
+      ${tabRf('Reforço: o que foi feito e no que deu', rf.filter((x) => x.sinal !== 'nao_abriu'), 'Nenhum reforço registrado ainda.')}
+      ${tabRf('Não responderam: o que foi feito e no que deu', rf.filter((x) => x.sinal === 'nao_abriu'), 'Nenhum caso registrado ainda.')}`;
   }
   function render() {
     if (!D) return;
@@ -535,13 +546,15 @@
     const tab = (id, nome, n, cls, dica, ponto) => `<button type="button" class="l2-tab" role="tab" data-vista="${id}" aria-selected="${vista === id}"${dica ? ` title="${esc(dica)}"` : ''}>${nome}${ponto ? `<i class="l2-ponto${cls ? ` ${cls}` : ''}" aria-label="tem tarefa"></i>` : ''}${n == null ? '' : `<b${n > 0 && cls != null ? ` class="tem${cls ? ` ${cls}` : ''}"` : ''}>${cls === 'fogo' && n > 0 ? '🔥 ' : ''}${n}</b>`}</button>`;
     const urgentes = f.filter((t) => t.risco || Number(t.urg) >= 4).length;
     const nRf = (D.reforco || []).length;
+    const nFr = (D.nao_responderam || []).length;
     const dicaFila = f.length ? `${f.length} ${f.length === 1 ? 'tarefa' : 'tarefas'} na fila · ${urgentes} ${urgentes === 1 ? 'urgente' : 'urgentes'} (venda em risco ou cliente esperando)` : 'Fila limpa';
     document.getElementById('tabs').innerHTML = tab('vez', 'Tarefa da vez', null, urgentes ? 'urg' : '', dicaFila, f.length > 0) + tab('fila', 'Fila inteira', f.length, urgentes ? 'urg' : '', dicaFila)
       + tab('reforco', 'Reforço', nRf, 'fogo', nRf ? `${nRf} ${nRf === 1 ? 'conversa' : 'conversas'} da Mari em que vale você entrar agora. Não é obrigação.` : 'Nenhuma conversa pedindo reforço agora')
+      + tab('frios', 'Não responderam', nFr, null, 'Leads que não falaram depois da primeira resposta da Mari. Não é pendência.')
       + tab('radar', 'Radar', (Number(c.com_mari) || 0) + (Number(c.esperando_cliente) || 0) + (Number(c.em_pausa) || 0) + (Number(c.esperando_nio) || 0)) + tab('medicao', '7 dias');
     const rol = corpo.scrollTop;
     const txt = document.activeElement && document.activeElement.tagName === 'TEXTAREA' ? { id: document.activeElement.id, v: document.activeElement.value } : null;
-    corpo.innerHTML = vista === 'fila' ? vistaFila() : vista === 'reforco' ? vistaReforco() : vista === 'radar' ? vistaRadar() : vista === 'medicao' ? vistaMedicao() : vistaVez();
+    corpo.innerHTML = vista === 'fila' ? vistaFila() : vista === 'reforco' ? vistaReforco() : vista === 'frios' ? vistaFrios() : vista === 'radar' ? vistaRadar() : vista === 'medicao' ? vistaMedicao() : vistaVez();
     corpo.scrollTop = rol;
     if (txt && txt.id) { const el = document.getElementById(txt.id); if (el) { el.value = txt.v; el.focus(); } }
     sincCliente();
