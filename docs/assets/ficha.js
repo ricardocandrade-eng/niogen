@@ -617,7 +617,7 @@
       'Biometria aprovada → no portal: forma de pagamento → agenda → OS. Grave aqui <b>só o nº da OS</b>. A venda conta (no cartão, quando o cliente cadastrar o cartão) e <b>a agenda chega sozinha</b> pela Consulta OS em instantes.',
       `${botoesPortal}<div class="grade2"><label class="campo">Nº da OS<input type="text" name="os" value="${esc(v.nio_os || v.nio_pedido || '')}" inputmode="numeric" autocomplete="off" autofocus required></label>
        <label class="campo">Forma de pagamento<select name="forma">${Object.entries(FORMAS).map(([k, tx]) => `<option value="${k}"${k === (v.forma_pagamento || '') ? ' selected' : ''}>${esc(tx)}</option>`).join('')}</select></label></div>
-       <details class="f-agenda-mao" style="margin-top:8px"><summary>A agenda não chegou? Gravar o dia à mão</summary><div class="grade2">${campoData('Dia da instalação', 'dia', '', `min="${hojeISO()}"`)}
+       <details class="f-agenda-mao" style="margin-top:8px"><summary>A agenda não chegou? Gravar o dia à mão (o cliente recebe a confirmação na hora; no cartão, só depois do cadastro)</summary><div class="grade2">${campoData('Dia da instalação', 'dia', '', `min="${hojeISO()}"`)}
        ${campoPeriodo('periodo', '')}</div></details>`, 'Gravar venda'),
     // 0089 (mantido): OS + dia + período num formulário só.
     // 0194 (Ricardo, 14/11): no portal a ordem é forma de pagamento + plano → agenda → nº da OS → a Nio manda o link da biometria.
@@ -1076,7 +1076,10 @@
       // 0247: "Gravar venda" = só a OS (e a forma do portal). Com o dia preenchido (a Consulta OS não leu), grava a agenda junto.
       const forma = fd.get('forma') || null;
       if (fd.get('dia') && !fd.get('periodo')) { NG.toast('Escolha o período que o portal agendou (manhã ou tarde).', 'bad'); return false; }
-      if (fd.get('dia')) return !!(await rodarMomento('os_agendar', { os, dia: fd.get('dia'), periodo: fd.get('periodo'), forma, sem_aviso: true }));
+      // 15/12 (L-1364): biometria validada e fora do cartão → a confirmação da instalação sai no clique (0463). No cartão (espera o
+      // cadastro) ou sem a biometria validada, segue sem aviso aqui.
+      const avisaJa = d.v.biometria_status === 'validada' && (forma || d.v.forma_pagamento) !== 'cartao';
+      if (fd.get('dia')) return !!(await rodarMomento('os_agendar', { os, dia: fd.get('dia'), periodo: fd.get('periodo'), forma, sem_aviso: !avisaJa }));
       return !!(await rodarMomento('os', { os, forma }));
     },
     async os_agendar(fd) {
