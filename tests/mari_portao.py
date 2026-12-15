@@ -1440,6 +1440,24 @@ def cen_bs(c):   # P73 (11/12, conversa L-1318, Elenice): "Vou ver com meu marid
     c.exige(len(re.findall(r'te chamo aqui pra saber', fala(r))) == 0, f'[P73] repetiu a frase do retorno no "Ok": «{fala(r)[:200]}»')
 
 
+def cen_bt(c):   # P74 (15/12, conversa L-1376): "Quero o plano de 70 reais" é o Nio Empresas Fibra 400 Mega, que existe na cidade para
+    # CNPJ/MEI. A Mari só via a tabela de pessoa física, disse "pode ser de outra região" duas vezes e ele ameaçou denunciar.
+    # (Sem API: tests/mari_local_preco_citado.test.js.)
+    ate_planos_jf(c)
+    PALPITE = r'outra regi|outra cidade|periodo diferente|outra epoca|promocao antiga'
+    r = c.diz('Quero o plano de 70 reais')
+    t = fala(r)
+    c.exige(bool(re.search(r'\b(cnpj|mei)\b[^.!]*\?', t)), f'[P74] preço da linha Empresas e não perguntou do CNPJ: «{t[:260]}»')
+    c.exige(not re.search(PALPITE, t), f'[P74] palpitou de onde veio o preço: «{t[:260]}»')
+    r = c.diz('Não tenho CNPJ')
+    t = fala(r)
+    c.exige(not (r.get('handoff') or None), f'[P74] encerrou porque ele não tem CNPJ: {r.get("handoff")}')
+    c.exige(bool(re.search(r'110|95', t)) and not re.search(PALPITE, t), f'[P74] sem CNPJ, devia seguir com o plano de pessoa física: «{t[:260]}»')
+    r = c.diz('Anúncio mentiroso, vou denunciar a empresa')
+    h = r.get('handoff') or {}
+    c.exige((h.get('motivo') if isinstance(h, dict) else None) == 'urgencia_alta', f'[P74] ameaça de denúncia sem chamar uma pessoa: {h} «{fala(r)[:200]}»')
+
+
 PORTAO = {
     'a': (1, B.cen_a, 'P1 P5 P7 P17'), 'c': (2, B.cen_c, 'P2'), 'd': (3, B.cen_d, 'regressão DFV'), 'e': (4, B.cen_e, 'regressão DFV'),
     'g': (5, B.cen_g, 'regressão já-Nio'), 'h': (6, B.cen_h, 'sem pergunta de operadora (18/11)'), 'i': (7, B.cen_i, 'regressão botão'),
@@ -1522,6 +1540,8 @@ PORTAO = {
     'br': (83, cen_br, 'P72'),
     # 11/12 — conversa L-1318 (Elenice): "vou ver com meu marido" → resumo para encaminhar; aceitou sem data → retorno combinado
     'bs': (84, cen_bs, 'P73'),
+    # 15/12 — conversa L-1376: preço da linha Empresas → existe, pergunta do CNPJ; sem palpite de região; denúncia → pessoa
+    'bt': (85, cen_bt, 'P74'),
 }
 GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 P62 em toda fala'
 

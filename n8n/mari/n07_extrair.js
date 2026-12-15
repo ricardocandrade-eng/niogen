@@ -363,6 +363,7 @@ function foraDaTabela(t) {
   const pls = ctx.planos || [];
   const cents = (v) => Math.round(Number(v) * 100);
   const ok = new Set([cents(540)]);   // taxa padrão do bloco de condições
+  if ((ctx.precoCitado || {}).valor) ok.add(cents(ctx.precoCitado.valor));   // 15/12: "vi por 63 reais" (sem R$) também é dito do cliente
   const add = (v) => { if (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))) ok.add(cents(v)); };
   const boletos = [], cartoesP = [];
   for (const p of pls) {
@@ -662,10 +663,40 @@ function violacoesDe(t) {
   }
   return v;
 }
+// 15/12 (L-1376): a Mari explicou um preço que não achou com "pode ser de outra região" (4 leads: L-1021, L-1150, L-1252, L-1376) —
+// no L-1376 era falso e ele ameaçou denunciar. Só passa quando o motor confirmou que o preço é de outra cidade (precoCitado.outra_cidade).
+function palpiteDeOrigem(t) {
+  if ((ctx.precoCitado || {}).situacao === 'outra_cidade') return false;
+  const fr = norm(t).split(/[.!?\n]+/);
+  return fr.some((f, i) => {
+    if (!/\boutr[ao]s? (regi(ao|oes)|cidades?|estados?|lugar(es)?|periodos?|epocas?)\b|\bperiodo diferente\b|\bpromoc(ao|oes) antigas?\b|\bpegadinha\b/.test(f)) return false;
+    if (/\bcep\b|\brua\b|\bbairro\b|\bendereco\b/.test(f)) return false;   // "se for outra cidade, me passa o CEP certo"
+    const ctxF = `${fr[i - 1] || ''} ${f}`;
+    return /\b(anuncios?|propagandas?|precos?|valor(es)?|planos?|promoc(ao|oes)|pagina|tabelas?|ofertas?)\b|r\$/.test(ctxF)
+      && /\bpode (ser|ter)\b|\bas vezes\b|\bdeve ser\b|\btalvez\b|\bprovavelmente\b|\b(e|sao|era|seja|foi|pagina|anuncios?|promoc(ao|oes))\b[^.]{0,40}\b(de|em) outr/.test(f);
+  });
+}
+function violacoesPreco(t) {
+  const v = [];
+  if (!V7 || ctx.posVenda || posHandoff) return v;
+  const pc = ctx.precoCitado || {};
+  const n = norm(t);
+  if (palpiteDeOrigem(t)) {
+    v.push('disse que o preço ou o anúncio que o cliente viu é de outra região, cidade ou época sem ter como saber: tire o palpite. '
+      + 'Siga a linha preco_citado / foto_do_cliente do estado; sem ela, diga só o que a tabela daqui tem');
+  }
+  const perguntaCnpj = /\b(cnpj|mei)\b[^.!\n]*\?/.test(n);
+  if (!handoffYaml && (ctx.segmento || 'varejo') === 'varejo' && !pc.semCnpj && !pc.perguntou && !perguntaCnpj
+    && ((pc.situacao === 'outro_segmento' && (pc.agora || tags.carrossel)) || (ctx.temFoto && /\bnio empresas\b|\b(pra|para|de) cnpj\b/.test(n)))) {
+    v.push(`o plano que o cliente quer${pc.valor ? ` (R$${pc.valor}${pc.plano ? `, ${pc.plano}` : ''})` : ''} existe nesta cidade na linha Empresas e você não perguntou do CNPJ: `
+      + 'diga que ele existe, que é para CNPJ ou MEI, e pergunte "Você tem CNPJ ou MEI?"');
+  }
+  return v;
+}
 let erro = null;
 let violacoesCorrigidas = null;
 if (!erroApi) {
-  const v = violacoesDe(texto);
+  const v = [...violacoesDe(texto), ...violacoesPreco(texto)];
   if (v.length && tentativa === 1) {
     return [{ json: { corrigir: true, textoRuim: bruto, violacoes: v, conversaId: ctx.conversaId } }];
   }
@@ -674,9 +705,9 @@ if (!erroApi) {
   let resgatado = null;
   if (v.length) {
     const ps = String(texto || '').split('\n\n');
-    const bons = ps.filter((p) => !violacoesDe(p).length);
+    const bons = ps.filter((p) => !violacoesDe(p).length && !palpiteDeOrigem(p));
     const cand = bons.join('\n\n').trim();
-    if (bons.length < ps.length && cand && !violacoesDe(cand).length) resgatado = cand;
+    if (bons.length < ps.length && cand && !violacoesDe(cand).length && !violacoesPreco(cand).length) resgatado = cand;
   }
   if (v.length && resgatado) {
     // Sem "erro" (ele desliga as travas de botões deste turno): o rastro fica na tag do turno (a auditoria lê).
@@ -1018,6 +1049,30 @@ let riscoVenda = null;
     tags.handoff = handoffYaml; tags.sinal_urgencia = tags.sinal_urgencia || (riscoVenda === 'pressa' ? 'quer instalar já' : 'falou em desistir');
     delete tags.carrossel; delete tags.botoes;
     dados.risco_venda = riscoVenda;
+  }
+}
+// 15/12 (L-1376): "anúncio mentiroso. VOU DENUNCIAR A EMPRESA" não acionava ninguém. Ameaça de denúncia ou acusação de propaganda
+// enganosa → uma pessoa na hora (urgencia_alta, 1º da Live), no lugar da fala do modelo. Texto trocável: config_mari_textos.denuncia_fala.
+{
+  const cc = ctx.conversa || {};
+  const msgD = norm(String((prep.consolidado || {}).mensagem || '')).replace(/\s+/g, ' ').trim();
+  const naSaidaD = !!cc.funil_destino && !['em_andamento', 'instalada'].includes(cc.funil_destino);
+  const motD = handoffYaml ? norm(handoffYaml.motivo_handoff || '').replace(/[^a-z_]/g, '') : '';
+  const DENUNCIA_RE = /\b(vou|irei|vamos|quero|posso|pretendo) (\w+ )?(denunciar|processar)\b|\bdenuncio\b|\bprocon\b|\breclame ?aqui\b/;
+  // acusação sim, pergunta não ("esse anúncio é falso?" é desconfiança: a Mari responde)
+  const ENGANOSA_RE = /\b(anuncio|propaganda|oferta|publicidade)s? (\w+ )?(mentiros|enganos|fals)\w*/;
+  if (V7 && !posHandoff && !ctx.posVenda && !erro && !naSaidaD && motD !== 'ja_cliente_nio' && (DENUNCIA_RE.test(msgD) || (ENGANOSA_RE.test(msgD) && !msgD.includes('?')))) {
+    const prazoD = ctx.dentroHorario ? 'Ela já te chama aqui mesmo' : 'Ela te chama aqui mesmo no próximo horário de atendimento';
+    const falaD = String((prep.consolidado || {}).mensagem || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const pcD = ctx.precoCitado || {};
+    texto = (String(((ctx.inter || {}).textos || {}).denuncia_fala || '').trim()
+      || 'Entendo a sua chateação, e quero que isso fique claro pra você.\n\nJá chamei uma pessoa do nosso time pra conferir isso com você. {prazo}.').replace('{prazo}', prazoD);
+    handoffYaml = { motivo_handoff: 'urgencia_alta',
+      briefing_humano: `RESUMO: AMEAÇA DE DENÚNCIA — o cliente falou em denunciar ou acusou o anúncio («${falaD}»).`
+        + (pcD.situacao === 'outro_segmento' && pcD.plano ? ` O preço que ele viu (R$${pcD.valor}) existe na cidade: ${pcD.plano}, ${pcD.outro === 'empresas' ? 'linha Empresas, só CNPJ ou MEI' : 'pessoa física'}.` : '')
+        + ' SUGESTÃO: Assumir AGORA, conferir o anúncio com ele e dizer com clareza para quem o preço vale.' };
+    tags.handoff = handoffYaml; tags.sinal_urgencia = 'ameaça de denúncia';
+    delete tags.carrossel; delete tags.botoes;
   }
 }
 const hy = handoffYaml || {};

@@ -145,6 +145,62 @@ function linhaPlano(p, semFidelidade) {
   return '- ' + campos.join(' | ');
 }
 
+// 15/12 (L-1376; Ricardo: "Acredito que ela tenha pecado nesse atendimento"): pediu "o plano de 70 reais", que existe em Curitiba
+// (Nio Empresas Fibra 400 Mega, CNPJ/MEI). Tinha tocado "Pra minha casa", a Mari só via a tabela de pessoa física e palpitou "pode ser
+// de outra região". Agora o motor procura o preço citado nas DUAS tabelas da cidade e nas das outras cidades e diz o que achou.
+const semAc = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function precosDitos(texto) {
+  const s = semAc(texto);
+  const out = [];
+  for (const m of s.matchAll(/r\$\s*(\d{2,3}(?:,\d{2})?)(?!\d)|\b(\d{2,3}(?:,\d{2})?)\s*(?:reais|conto|contos|pila)\b|\bplanos? de (\d{2,3})\b(?!\s*(?:mega|mb|giga|gb|gigas|megas))/g)) {
+    // o que ele paga hoje não é preço que ele viu
+    if (/\b(pag(o|a|amos|ava|ando)|minha (conta|fatura|internet))\b[^.!?\n]{0,25}$|\bpor mais $/.test(s.slice(0, m.index))) continue;
+    if (/^\s*(a mais|de (diferenca|desconto))\b/.test(s.slice(m.index + m[0].length))) continue;
+    const n = Number(String(m[1] || m[2] || m[3]).replace(',', '.'));
+    if (n >= 30 && n <= 400) out.push(n);
+  }
+  return out;
+}
+const temFoto = (Array.isArray(cons.midia) ? cons.midia : []).some((m) => m && m.tipo === 'imagem');
+const precoCitado = (() => {
+  if (!V7 || posVenda) return null;
+  const hist = Array.isArray(cons.historico) ? cons.historico : [];
+  const soma = (pls) => new Set(pls.flatMap((p) => [Number(p.preco), Number(p.preco_cartao)]).filter((x) => x > 0));
+  const outro = seg === 'empresas' ? 'varejo' : 'empresas';
+  const daCidade = soma(planos.filter((p) => p.portfolio === seg));
+  const fora = soma(Object.entries(inter.planos_cidade || {}).filter(([c]) => c !== cluster).flatMap(([, l]) => (Array.isArray(l) ? l : [])));
+  const achar = (texto) => precosDitos(texto).find((n) => !daCidade.has(n));
+  const agoraP = achar(cons.mensagem);
+  // preço dito antes: vale até a Mari responder com valores ou o cliente escolher um plano (o da outra linha, até ela perguntar do CNPJ)
+  let valor = agoraP || null;
+  let iCit = hist.length;
+  if (!valor && !conv.plano_escolhido) {
+    for (let i = hist.length - 1; i >= 0 && !valor; i--) if (hist[i].papel === 'lead' && achar(hist[i].texto)) { valor = achar(hist[i].texto); iCit = i; }
+  }
+  const nossas = hist.filter((h) => ['mari', 'humano'].includes(h.papel));
+  const CNPJ = /\b(cnpj|mei)\b/;
+  // "não é MEI" quer dizer CNPJ comum (L-739), não falta de CNPJ; "não" seco só conta logo depois da pergunta.
+  const linha = [...hist, { papel: 'lead', texto: cons.mensagem }];
+  let semCnpj = false;
+  linha.forEach((h, i) => {
+    if (h.papel !== 'lead') return;
+    const x = semAc(h.texto).trim();
+    const ant = linha[i - 1];
+    if (/\b(tenho|possuo)( \w+)? cnpj\b/.test(x) && !/\bnao (tenho|possuo)( \w+)? cnpj\b/.test(x)) semCnpj = false;
+    else if (/\bnao (tenho|possuo)( \w+)? (cnpj|empresa)\b|\bnao (sou|e)( \w+)? empresa\b|\bsem cnpj\b|\bso (tenho )?(o )?cpf\b/.test(x)
+      || (ant && ['mari', 'humano'].includes(ant.papel) && /\bcnpj\b[^.!\n]*\?/.test(semAc(ant.texto)) && /^(nao|n|nn|nenhum|infelizmente nao)\b.{0,20}$/.test(x))) semCnpj = true;
+  });
+  const perguntou = nossas.some((h) => CNPJ.test(semAc(h.texto)));
+  const acabouDePerguntar = nossas.length > 0 && CNPJ.test(semAc(nossas[nossas.length - 1].texto));
+  if (!valor) return { valor: null, semCnpj, perguntou, acabouDePerguntar };
+  const achados = planos.filter((p) => p.portfolio === outro && ['regular', 'oferta50'].includes(p.variante) && [Number(p.preco), Number(p.preco_cartao)].includes(valor));
+  const respondida = hist.slice(iCit + 1).some((h) => ['mari', 'humano'].includes(h.papel) && /r\$\s*\d/.test(semAc(h.texto)));
+  if (respondida && !achados.length) return { valor: null, semCnpj, perguntou, acabouDePerguntar };
+  const situacao = !cluster ? 'sem_cidade' : achados.length ? 'outro_segmento' : fora.has(valor) ? 'outra_cidade' : 'nao_achado';
+  return { valor, agora: !!agoraP, situacao, outro, semCnpj, perguntou, acabouDePerguntar,
+    plano: achados[0] ? `${nomeCurto(achados[0].nome)}, ${achados[0].velocidade_mb >= 1000 ? `${achados[0].velocidade_mb / 1000} Giga` : `${achados[0].velocidade_mb} Mega`}` : null };
+})();
+
 let internalData;
 if (conv.dentro_area === false) {
   internalData = `(A cidade ${conv.cidade || 'do cliente'} está FORA da área de atuação — não há planos. Siga o Passo 2: fora_de_area.)`;
@@ -160,7 +216,11 @@ if (conv.dentro_area === false) {
   const msgCli = String(cons.mensagem || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const falaEmpresa = /\b(cnpj|mei|empresa|empresas|empresarial|pj|pessoa juridica|comercio|comercial|loja|escritorio|negocio)\b/.test(msgCli);
   const falaCasa = /\b(cpf|pessoa fisica|residencia|residencial|pra casa|para casa|minha casa|nao e empresa|nao tenho cnpj)\b/.test(msgCli);
-  const comOutra = seg === 'varejo' ? falaEmpresa : falaCasa;
+  // 15/12 (L-1376): a outra tabela também entra quando o preço citado está nela, quando veio foto (print de anúncio) e na resposta a
+  // "você tem CNPJ ou MEI?" ("tenho sim" não traz a palavra CNPJ).
+  const pc = precoCitado || {};
+  const comOutra = (seg === 'varejo' ? falaEmpresa : falaCasa)
+    || (V7 && !posVenda && (temFoto || (seg === 'varejo' && !pc.semCnpj && pc.acabouDePerguntar) || (pc.situacao === 'outro_segmento' && !pc.semCnpj)));
   const doPortfolio = (pf, variantes) => planos.filter((p) => p.portfolio === pf && variantes.includes(p.variante)).sort((a, b) => a.preco - b.preco);
   const secao = (pf, titulo) => {
     const pr = doPortfolio(pf, ['regular', 'oferta50']);
@@ -176,7 +236,7 @@ if (conv.dentro_area === false) {
   internalData = [
     `tabela_cidade: ${btu ? 'BTU — preço ÚNICO em todos os meios de pagamento (não fale em cartão mais barato nem em desconto)' : 'REGULAR — dois preços: boleto/débito (preco) e cartão de crédito (preco_cartao)'}`,
     comOutra
-      ? `segmento_atual: ${seg === 'empresas' ? 'Empresas (CNPJ)' : 'Varejo (pessoa física, CPF)'} — vão as duas tabelas só porque a mensagem do cliente fala do outro segmento: use a do segmento que ele disse AGORA; na dúvida, pergunte se é para casa ou para empresa (CNPJ/MEI) antes de mostrar planos. Nunca misture linhas das duas seções.`
+      ? `segmento_atual: ${seg === 'empresas' ? 'Empresas (CNPJ)' : 'Varejo (pessoa física, CPF)'} — vão as duas tabelas só porque a mensagem do cliente fala do outro segmento, cita um preço dele ou traz uma foto: use a do segmento que ele disse AGORA; na dúvida, pergunte se é para casa ou para empresa (CNPJ/MEI) antes de mostrar planos. Nunca misture linhas das duas seções.`
       : `segmento_atual: ${seg === 'empresas' ? 'Empresas (CNPJ)' : 'Varejo (pessoa física, CPF)'} — esta é a ÚNICA tabela deste cliente; copie velocidade, inclusos e preço exatamente destas linhas.`,
     '',
     ...((seg === 'varejo' || comOutra) ? secao('varejo', 'PLANOS VAREJO (pessoa física, CPF)') : []),
@@ -312,6 +372,13 @@ if (V4) {
     if (cd === 'viavel' && ps) {
       const bairro = String((conv.endereco_cep || {}).bairro || '').trim();
       const frasePs = ps.replace(/\{no_bairro\}/g, bairro ? `no ${bairro}` : 'aí').replace(/\{bairro\}/g, bairro || 'seu bairro');
+      // 15/12 (L-1376): o portal confirmou 22 s depois da resposta dos planos e o cliente nunca soube que o endereço dele tem fibra.
+      const ditas = historico.filter((h) => ['mari', 'humano'].includes(h.papel)).map((h) => semAc(h.texto));
+      const avisou = ditas.some((x) => /atende o seu endereco|passa fibra|rede da nio ja esta puxada/.test(x) || x.includes(semAc(frasePs).slice(0, 40)));
+      const viuPlanos = ditas.some((x) => /\[carrossel:|^\s*\d\)\s[^\n]*r\$\s*\d/m.test(x));
+      if (viuPlanos && !avisou && !posVenda && conv.status !== 'handoff_realizado' && !det.unidade_a_confirmar) {
+        L.push('viabilidade_a_avisar: SIM — os planos já foram e o endereço foi confirmado depois: diga NESTA resposta, em meia frase, que a fibra chega no endereço dele (a frase de prova_social_viavel), e responda o que ele perguntou.');
+      }
       L.push(`prova_social_viavel: no lugar de "A Nio atende o seu endereço ✅", use esta frase quase como está (uma vez só na conversa): «${frasePs}» — e siga o passo em que a conversa está; não invente número de instalações nem cite a empresa revendedora.`);
     }
     // 16/11 (0233, Ricardo; caso "CS 1" × "Casa A"): viável no endereço, mas a unidade do cliente não está IGUAL na lista
@@ -399,6 +466,28 @@ if (!V7 && (!conv.elegibilidade || conv.elegibilidade === 'cancelou_30d')) {   /
   L.push(`tabela_retorno_cancelamento (cancelou há N dias → nova adesão a partir de; já calculada — copie, não faça conta): ${tabela.join(' · ')}`);
 }
 L.push(`elegibilidade: ${conv.elegibilidade || 'não perguntada'}`);
+// 15/12 (L-1376): o que o sistema achou sobre o preço que o cliente citou — o modelo não adivinha de onde ele veio.
+if (precoCitado && precoCitado.valor) {
+  const pc = precoCitado;
+  const V = R(pc.valor);
+  const TX = {
+    sem_cidade: `${V} — o cliente citou este preço e a cidade ainda não é conhecida: não negue nem confirme; se ele perguntar, diga que o valor depende da cidade e do tipo de plano (casa ou empresa) e siga pedindo o endereço.`,
+    outra_cidade: `${V} — não vale nesta cidade; é preço que a Nio pratica em OUTRAS cidades (confirmado na tabela): pode dizer isso, sem citar quais, e mostre o plano de entrada daqui.`,
+    nao_achado: `${V} — não está em nenhuma tabela da Nio: diga só que esse valor não está na tabela daqui, sem palpite de onde ele veio (nada de "outra região", "outra época", "promoção antiga"); se ele viu num anúncio, peça o print.`,
+    outro_segmento: pc.outro === 'empresas'
+      ? (pc.semCnpj
+        ? `${V} — é o ${pc.plano}, da linha Empresas, e o cliente já disse que NÃO tem CNPJ: explique numa frase que esse é só para CNPJ ou MEI e siga com o plano de entrada de pessoa física.`
+        : `${V} — EXISTE nesta cidade: é o ${pc.plano}, da linha Empresas (só para CNPJ ou MEI). `
+          + (pc.perguntou ? 'Você já perguntou do CNPJ: tem → [SEGMENTO: empresas] e siga com ele; não tem → explique que é só para CNPJ ou MEI e siga com pessoa física.'
+            : 'NUNCA diga que não existe, que não encontrou ou que é de outra região: diga que existe, que é da linha Empresas, e pergunte "Você tem CNPJ ou MEI?" NESTA resposta, antes de oferecer outro plano.'))
+      : `${V} — EXISTE nesta cidade: é o ${pc.plano}, de pessoa física (CPF). Diga isso e pergunte se a internet é para a casa dele ou para a empresa.`,
+  };
+  L.push(`preco_citado: ${TX[pc.situacao]}`);
+}
+if (V7 && !posVenda && temFoto) {
+  L.push('foto_do_cliente: se a foto mostrar um plano ou preço da Nio, procure a MESMA velocidade e o MESMO valor nas DUAS tabelas do [INTERNAL DATA] antes de responder. '
+    + 'Achou em Empresas → o plano existe aqui: diga isso e pergunte "Você tem CNPJ ou MEI?". Não achou → diga só que não está na tabela daqui, sem palpite de região, época ou promoção.');
+}
 L.push(`segmento: ${seg}${seg === 'empresas' ? ` | mei: ${conv.mei === true ? 'sim' : conv.mei === false ? 'nao' : 'não perguntado'}` : ''}`);
 L.push(`plano_escolhido: ${planoSel ? `${planoSel.codigo} — ${nomeCurto(planoSel.nome)} — ${R(planoSel.preco)}${!btu && planoSel.preco_cartao != null ? ` (cartão ${R(planoSel.preco_cartao)})` : ''}` : '—'}`);
 if (planoSel && conv.forma_pagamento) {
@@ -880,14 +969,19 @@ if (V7 && B2 && !textoFixo && conv.status === 'ativo' && !posVenda) {
       const cartaoDito = precoDito && cartaoEnt && /\{preco_cartao_entrada\}/.test(corpoTpl) ? cartaoEnt : null;
       const corpoB4 = precoEnt && corpoTpl ? corpoTpl.replace(/\{preco_entrada\}/g, brl0(precoEnt)).replace(/\{preco_cartao_entrada\}/g, cartaoEnt ? brl0(cartaoEnt) : '')
         : String(tx.abertura_corpo_b4_sem_preco || 'Aqui é a Mari, da Nio 😊\n\nOs planos de fibra vão de 600 Mega a 1 Giga, e o valor que você fechar agora fica travado até janeiro de 2030, sem reajuste todo ano.');
-      const perguntaB4 = tx.abertura_pergunta_b4 || 'Já abri aqui o mapa da Nio pra conferir seu endereço — me diz só uma coisa antes:';
+      // 15/12 (L-1376): "Sobre aquele plano de 70 reais" e a abertura não disse nada do plano. O preço que não é o do varejo Regular
+      // (o dos anúncios) ganha uma frase; nada é prometido antes do CEP. Texto trocável em config_mari_textos (abertura_preco_citado).
+      const conhecidos = new Set([precoDito, cartaoDito, ...((inter.planos_cidade || {}).regular || []).flatMap((p) => [p.preco, p.preco_cartao])].map(Number));
+      const citadoAb = precosDitos(msgAb).find((n) => !conhecidos.has(n));
+      const fraseCitado = citadoAb ? `${String(tx.abertura_preco_citado || 'Sobre o plano de R$ {preco} que você viu: o valor depende da cidade e do tipo de plano (casa ou empresa), então já confiro se ele vale pra você.').split('{preco}').join(brl0(citadoAb))}\n\n` : '';
+      const perguntaB4 = fraseCitado + (tx.abertura_pergunta_b4 || 'Já abri aqui o mapa da Nio pra conferir seu endereço — me diz só uma coisa antes:');
       const pedidoB4 = tx.abertura_fallback_pedido || 'Me manda a rua e o bairro (ou o CEP, se souber de cabeça) que em 1 minuto eu te digo se a fibra já passa na sua porta 😉';
       const pausaB4 = Math.max(0, Math.min(15, Number(tx.abertura_pausa_s ?? 6) || 0));
       textoFixo = B4 ? {
         texto: ancora,
         interativo: { tipo: 'botoes', chave: 'abertura', corpo: `${corpoB4}\n\n${perguntaB4}`.slice(0, 1024),
           botoes: BOT_AB.map((b) => ({ id: b.id, title: b.title })),
-          resumo: `botões: ${BOT_AB.map((b) => b.title).join(' / ')}`, fallbackTexto: `${corpoB4}\n\n${pedidoB4}`, pausaS: pausaB4 },
+          resumo: `botões: ${BOT_AB.map((b) => b.title).join(' / ')}`, fallbackTexto: `${corpoB4}\n\n${fraseCitado}${pedidoB4}`, pausaS: pausaB4 },
         tags: { abertura: B2, ancora: gancho || (an ? 'anuncio' : 'padrao'), ad_id: an ? an.ad_id : null, preco_abertura: precoDito,
           preco_cartao_abertura: cartaoDito },
         upd: { dados: Object.assign({ abertura: B2 }, precoDito ? { abertura_preco: precoDito, abertura_preco_cluster: clAn } : {},
@@ -918,6 +1012,7 @@ return [{ json: {
     carrossel: V7 && seg === 'varejo' && cluster === 'regular' && cartoes.length > 0,
     inter,
     conversaId: conv.id, t0: Date.now(), promptVersao: conteudo.promptVersao,
+    precoCitado, temFoto,   // 15/12 (L-1376): o 7 · Extrair barra o palpite de "outra região" e a negação sem perguntar do CNPJ
     cluster, btu, dentroArea: conv.dentro_area, dentroHorario, segmento: seg,
     // 01/12 (bateria, cenário av): a lista das cidades atendidas vai também ao 7 · Extrair, que barra "X a gente atende"
     // para cidade fora dela. Só quando a cidade ainda não foi resolvida pelo CEP (mesma condição da linha do estado).
