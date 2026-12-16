@@ -13,6 +13,8 @@
      − abatimento da largada) e "Marcar a sexta como paga" com um comprovante só; vencimento vazio = "data a confirmar". -->
 <!-- 13/12 (0533): a sexta do calendário é a DATA LIMITE; o admin paga antes se quiser, escolhendo as vendas (caixas). Marcar pago só pela
      função parceiro_pagar (um parceiro, um comprovante); vale também para lançamento sem data. -->
+<!-- 16/12 (0550): aba "Liberados" (a padrão quando há algum): o que o admin liberou na Conciliação porque veio no extrato da Nio, um
+     grupo por parceiro = um Pix. Nas outras abas as vendas liberadas já vêm marcadas; as demais dá para marcar à mão (pagar antes). -->
 <title>Pagamentos a parceiros · NIOGEN</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
@@ -123,18 +125,20 @@
   const hojeSP = () => NG.diaSP();
   const seteDias = () => NG.somaDias(hojeSP(), 7);
 
-  let G = [], P = {}, APAGAR = {}, NIO_PAGOU = {}, V = {};   // 0117: sexta do parceiro → a Nio já pagou o ciclo?
+  let G = [], P = {}, APAGAR = {}, NIO_PAGOU = {}, V = {}, EXT = {};   // 0117: sexta do parceiro → a Nio já pagou o ciclo?
   async function carregar() {
-    const [rg, rp, rap, rcal] = await Promise.all([
+    const [rg, rp, rap, rcal, rex] = await Promise.all([
       NG.sb.from('parceiro_pagamentos').select('*').order('vence_em', { ascending: true }).limit(5000),
       NG.sb.from('parceiros').select('id, nome, status, forma_pagamento, pix_chave, pix_titular_conferido_em'),
       NG.sb.from('v_parceiro_a_pagar').select('*'),
       NG.sb.from('parceiro_calendario').select('parceiro_recebe_em, confirmado, ciclo, nio_paga_em'),
+      NG.sb.from('v_parceiro_extrato').select('pagamento_id, situacao, extrato_ciclo').limit(5000),
     ]);
     const erro = [rg, rp, rap].find((r) => r.error);
     if (erro) { document.getElementById('tbody').innerHTML = `<tr><td colspan="6" class="vazio">${esc(NG.msgErro(erro.error))}</td></tr>`; NG.toast(NG.msgErro(erro.error), 'bad'); return; }
     G = rg.data || [];
     P = Object.fromEntries((rp.data || []).map((x) => [x.id, x]));
+    EXT = Object.fromEntries(((rex && rex.data) || []).map((x) => [x.pagamento_id, x]));   // 0550: veio no extrato? liberado?
     APAGAR = Object.fromEntries((rap.data || []).map((x) => [x.pagamento_id, x]));
     NIO_PAGOU = Object.fromEntries(((rcal && rcal.data) || []).map((c) => [c.parceiro_recebe_em, c]));
     const idsV = [...new Set(G.filter((g) => g.venda_id).map((g) => g.venda_id))].slice(-300);   // quem é a venda de cada lançamento
@@ -175,6 +179,11 @@
     if (s === 'confirmar') return { txt: 'Ciclo sem data: cadastre no calendário', nivel: 'warn', acao: true };
     return { txt: `Pagar até ${NG.fmtDiaISO(g.vence_em).slice(0, 5)}`, nivel: 'ok' };
   }
+  // 0550: liberado = o admin liberou na Conciliação e o extrato ainda sustenta (a regra está na view)
+  const liberado = (g) => g.status === 'previsto' && (EXT[g.id] || {}).situacao === 'liberado';
+  const EXT_TXT = { liberado: ['Liberado', 'ok'], a_liberar: ['Veio no extrato, a liberar', 'warn'], nao_veio: ['Não veio no extrato', 'dim'], estornada: ['A Nio estornou', 'bad'],
+    cancelada_na_nio: ['Cancelada na Nio', 'bad'], saiu_do_extrato: ['Saiu do extrato', 'bad'] };
+  const extChip = (g) => { const x = g.status === 'previsto' && EXT_TXT[(EXT[g.id] || {}).situacao]; return x ? ` <span class="chip ${x[1]}">${esc(x[0])}</span>` : ''; };
   // quem é a venda: primeiro nome e dia em que instalou
   const vendaTxt = (g) => { const v = V[g.venda_id]; return v ? `${NG.primeiroNome(v.cliente_nome)}${v.instalado_em ? ` · instalada ${NG.fmtDiaISO(NG.diaSP(v.instalado_em)).slice(0, 5)}` : ''}` : ''; };
 
@@ -187,11 +196,12 @@
   NG.preencherSelect(fTipo, Object.entries(NG.PAGAMENTO_TIPO), 'Todos os tipos');
   let aba = 'sextas';
   const ord = { chave: 'vence', dir: 1 };
-  const ABAS = [['sextas', 'Por sexta'], ['hoje', 'Hoje e atrasados'], ['proximos', 'Próximos'], ['pagos', 'Pagos'], ['todos', 'Todos']];
+  const ABAS = [['liberados', 'Liberados'], ['sextas', 'Por sexta'], ['hoje', 'Hoje e atrasados'], ['proximos', 'Próximos'], ['pagos', 'Pagos'], ['todos', 'Todos']];
   const naAba = (g, a) => {
     const s = situacao(g);
     if (a === 'hoje') return s === 'hoje' || s === 'atrasado';
     if (a === 'proximos') return s === 'proximo' || s === 'confirmar';
+    if (a === 'liberados') return liberado(g);
     if (a === 'sextas') return g.status === 'previsto';
     if (a === 'pagos') return s === 'pago';
     return true;
@@ -228,7 +238,7 @@
     const b = base();
     renderKpis();
     NG.abasPilulas(document.getElementById('abas'), ABAS.map(([id, nome]) => ({ id, nome, n: b.filter((g) => naAba(g, id)).length, alerta: id === 'hoje' })), aba, (id) => { aba = id; render(); });
-    if (aba === 'sextas') return renderSextas(b.filter((g) => naAba(g, 'sextas')));
+    if (aba === 'sextas' || aba === 'liberados') return renderSextas(b.filter((g) => naAba(g, aba)));
     const lista = NG.ordenar(b.filter((g) => naAba(g, aba)), CHAVES, ord);
     tbody.innerHTML = lista.length ? lista.map((g) => {
       const s = situacao(g);
@@ -237,7 +247,7 @@
         <td>${esc(NG.PAGAMENTO_TIPO[g.tipo])}</td>
         <td class="apagado">${esc(diaTxt(g.vence_em))}</td>
         <td class="num">${esc(moeda(g.valor))}</td>
-        <td><span class="pill pg-${s === 'atrasado' ? 'atrasado' : g.status}">${esc(SIT_TXT[s])}</span></td>
+        <td><span class="pill pg-${s === 'atrasado' ? 'atrasado' : g.status}">${esc(SIT_TXT[s])}</span>${extChip(g)}</td>
         <td>${NG.proxPasso(proximo(g))}</td></tr>`;
     }).join('') : `<tr><td colspan="6" class="vazio">Nenhum pagamento neste filtro</td></tr>`;
     cartoesEl.innerHTML = lista.length ? lista.map((g) => `<a class="cartao" href="#pagamento=${g.id}" data-id="${g.id}">
@@ -251,9 +261,11 @@
   function grupos(lista) {
     const m = new Map();
     lista.forEach((g) => {
-      const k = `${g.vence_em || ''}|${g.parceiro_id}`;
+      const k = aba === 'liberados' ? g.parceiro_id : `${g.vence_em || ''}|${g.parceiro_id}`;   // liberados: um Pix por parceiro
       if (!m.has(k)) m.set(k, { k, vence: g.vence_em, parceiro_id: g.parceiro_id, itens: [] });
-      m.get(k).itens.push(g);
+      const gr = m.get(k);
+      gr.itens.push(g);
+      if (g.vence_em && (!gr.vence || g.vence_em < gr.vence)) gr.vence = g.vence_em;   // vale a data limite mais próxima
     });
     return [...m.values()].sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999') || ((P[a.parceiro_id] || {}).nome || '').localeCompare((P[b.parceiro_id] || {}).nome || ''));
   }
@@ -275,17 +287,19 @@
         <td class="cli"><b>${esc((P[gr.parceiro_id] || {}).nome || '—')}</b><small>${NG.fmtNum(gr.itens.length)} ${gr.itens.length === 1 ? 'lançamento' : 'lançamentos'}</small></td>
         <td>${esc(tipos)}</td><td class="apagado">${esc(diaTxt(gr.vence))}</td><td class="num">${esc(moeda(liq))}</td>
         <td><span class="pill pg-${s === 'atrasado' ? 'atrasado' : 'previsto'}">${esc(SIT_TXT[s])}</span></td><td>${NG.proxPasso(prox)}</td></tr>`;
-    }).join('') : '<tr><td colspan="6" class="vazio">Nada a pagar: a comissão aparece aqui quando a Nio confirma a instalação.</td></tr>';
+    }).join('') : `<tr><td colspan="6" class="vazio">${aba === 'liberados' ? 'Nada liberado: libere em Conciliação › Parceiros PAP, com as vendas que vieram no extrato.' : 'Nada a pagar: a comissão aparece aqui quando a Nio confirma a instalação.'}</td></tr>`;
     cartoesEl.innerHTML = GRUPOS.length ? GRUPOS.map((gr, i) => `<a class="cartao" href="#sexta" data-grupo="${i}">
         <div class="cli"><b>${esc((P[gr.parceiro_id] || {}).nome || '—')}</b><small>${gr.vence ? 'até ' + esc(NG.fmtDiaISO(gr.vence).slice(0, 5)) : 'data a confirmar'}</small></div>
         <div class="valor">${esc(moeda(gr.itens.reduce((t, g) => t + Number(g.valor), 0)))}</div></a>`).join('') : '<div class="vazio">Nada a pagar</div>';
-    document.getElementById('contagem').textContent = `${NG.fmtNum(GRUPOS.length)} ${GRUPOS.length === 1 ? 'sexta de parceiro' : 'sextas de parceiro'} a pagar`;
+    document.getElementById('contagem').textContent = `${NG.fmtNum(GRUPOS.length)} ${aba === 'liberados' ? (GRUPOS.length === 1 ? 'parceiro com pagamento liberado' : 'parceiros com pagamento liberado') : `${GRUPOS.length === 1 ? 'sexta de parceiro' : 'sextas de parceiro'} a pagar`}`;
   }
   function abrirGrupo(i) {
     const gr = GRUPOS[i];
     if (!gr) return;
     const p = P[gr.parceiro_id] || {};
     const pp = podePagar(gr.itens[0]);
+    // 0550: havendo liberados no grupo, só eles vêm marcados; sem nenhum, nada vem marcado (pagar antes do extrato é escolha venda a venda)
+    const jaMarcado = (b) => b.some(liberado);
     const liq = gr.itens.reduce((t, g) => t + Number(g.valor), 0);
     document.getElementById('d-titulo').textContent = `${p.nome || '—'} · ${moeda(liq)}`;
     document.getElementById('d-sub').textContent = gr.vence ? `Pagar até ${NG.fmtDiaISO(gr.vence)}` : 'Sem data limite';
@@ -293,18 +307,18 @@
     // cada caixa é uma venda inteira (comissão + abatimento da largada andam juntos); ajuda de custo é caixa própria
     const blocos = [...gr.itens.reduce((m, g) => { const k = g.venda_id || `p${g.id}`; m.set(k, [...(m.get(k) || []), g]); return m; }, new Map()).values()];
     dCorpo.innerHTML = `${blocos.map((b, i) => linha(`${[...new Set(b.map((g) => NG.PAGAMENTO_TIPO[g.tipo]))].join(' + ')}${vendaTxt(b[0]) ? ' · ' + vendaTxt(b[0]) : ''}`,
-        `<span class="mono">${esc(moeda(b.reduce((t, g) => t + Number(g.valor), 0)))}</span>${b[0].venda_id ? ` <a href="#venda=${esc(b[0].venda_id)}">venda</a>` : ''}${ehAdmin ? ` <input type="checkbox" data-bloco="${i}" checked aria-label="Pagar este lançamento agora">` : ''}`)).join('')}
-      ${linha('Total a pagar agora', `<span class="mono" id="liq-escolhido">${esc(moeda(liq))}</span>`)}
+        `<span class="mono">${esc(moeda(b.reduce((t, g) => t + Number(g.valor), 0)))}</span>${b[0].venda_id ? ` <a href="#venda=${esc(b[0].venda_id)}">venda</a>` : ''}${extChip(b[0])}${ehAdmin ? ` <input type="checkbox" data-bloco="${i}" ${jaMarcado(b) ? 'checked' : ''} aria-label="Pagar este lançamento agora">` : ''}`)).join('')}
+      ${linha('Total a pagar agora', `<span class="mono" id="liq-escolhido">${esc(moeda(blocos.filter(jaMarcado).flat().reduce((t, g) => t + Number(g.valor), 0)))}</span>`)}
       ${linha('Chave Pix', `<span class="mono">${esc(p.pix_chave || '—')}</span>`)}
       ${linha('Titular do Pix', p.pix_titular_conferido_em ? '<span class="ok-txt">conferido ✓</span>' : '<span class="bad-txt">não conferido</span>')}
       ${gr.vence && NIO_PAGOU[gr.vence] && !NIO_PAGOU[gr.vence].confirmado ? `<div class="faixa cinza">A Nio ainda não pagou o ciclo ${esc(cic.ciclo)} (previsto ${esc(NG.fmtDiaISO(cic.nio_paga_em))}). A data limite é ${esc(NG.fmtDiaISO(gr.vence))}; pagar antes sai do caixa da Dharma.</div>` : ''}
       ${!gr.vence ? '<div class="faixa amarelo">O ciclo destas instalações ainda não está no calendário (Configurações › Programa Parceiro). Cadastre o ciclo para a data limite aparecer; dá para pagar mesmo assim.</div>' : ''}
       ${ehAdmin ? `<form class="f-formulario" id="form-pagar" novalidate><h3>Marcar como pago</h3>
-          <p>Faça um Pix só, no total acima, e anexe o comprovante. Para deixar alguma venda para depois, desmarque a caixa dela.</p>
+          <p>Faça um Pix só, no total acima, e anexe o comprovante. O que foi liberado na Conciliação já vem marcado; marque ou desmarque a caixa de cada venda para mudar.</p>
           ${pp.ok ? '' : `<div class="faixa amarelo">Barrado: ${esc(pp.motivo)}.</div>`}
           ${liq <= 0 ? '<div class="faixa amarelo">O líquido não é positivo (o abatimento da largada cobre a comissão). Marcar pago registra o abatimento sem Pix.</div>' : ''}
           <label class="campo">Comprovante${liq <= 0 ? ' (opcional)' : ''}<input type="file" name="arquivo" accept="image/*,application/pdf" ${pp.ok ? '' : 'disabled'}></label></form>` : ''}`;
-    dBotoes.innerHTML = `<button type="button" class="btn btn-ghost" data-fechar>Fechar</button>${ehAdmin ? `<button type="button" class="btn btn-acc" id="btn-pagar-grupo" ${pp.ok ? '' : 'disabled'}>Marcar pago</button>` : ''}`;
+    dBotoes.innerHTML = `<button type="button" class="btn btn-ghost" data-fechar>Fechar</button>${ehAdmin ? `<button type="button" class="btn btn-acc" id="btn-pagar-grupo" ${pp.ok && blocos.some(jaMarcado) ? '' : 'disabled'}>Marcar pago</button>` : ''}`;
     NG.gaveta.abrir(gav, { foco: false });
     const bp = document.getElementById('btn-pagar-grupo');
     const escolhidos = () => blocos.filter((b, i) => { const c = dCorpo.querySelector(`[data-bloco="${i}"]`); return c && c.checked; }).flat();
@@ -373,6 +387,8 @@
       ${linha('Situação', `<span class="pill pg-${g.status}">${esc(SIT_TXT[s])}</span>`)}
       ${linha('Chave Pix', `<span class="mono">${esc(g.pix_chave_snapshot || p.pix_chave || '—')}</span>`)}
       ${linha('Titular do Pix', p.pix_titular_conferido_em ? '<span class="ok-txt">conferido ✓</span>' : '<span class="bad-txt">não conferido</span>')}
+      ${EXT[g.id] && g.status === 'previsto' ? linha('Extrato da Nio', extChip(g)) : ''}
+      ${g.liberado_em ? linha('Liberado em', esc(NG.fmtDataHora(g.liberado_em))) : ''}
       ${g.obs ? linha('Observação', esc(g.obs)) : ''}
       ${g.venda_id ? linha('Venda', `<a href="#venda=${esc(g.venda_id)}">abrir a venda</a>`) : ''}
       ${g.status === 'pago' ? `${linha('Pago em', esc(NG.fmtDataHora(g.pago_em)))}${linha('Comprovante', g.comprovante_path ? '<button type="button" class="btn btn-sm" id="ver-comp">Ver comprovante</button>' : 'sem comprovante')}` : ''}
@@ -538,7 +554,10 @@
   const qs = new URLSearchParams(location.search);
   await carregar();
   carregarInd();
-  if (qs.get('parceiro')) { fParceiro.value = qs.get('parceiro'); render(); }
+  if (qs.get('parceiro')) fParceiro.value = qs.get('parceiro');
+  if (ABAS.some(([id]) => id === qs.get('aba'))) aba = qs.get('aba');
+  else if (G.some(liberado)) aba = 'liberados';
+  render();
   NGFicha.iniciar();
 })();
 </script>

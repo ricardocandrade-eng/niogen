@@ -15,7 +15,9 @@
      conferência 23 a usa). A lista virou "Linha a linha": cada venda com plano, data da venda e da instalação, e embaixo uma linha
      por tipo de crédito/débito (comissão, bônus, estorno, multa…), previsto × pago; o exportar sai por tipo.
      06/11 (prompt 25, histórico): bloco "Margem por canal" (v_margem_canal) no fim da tela — comissão Nio prevista/paga × pago e previsto a parceiros.
-     Independe das views da conciliação (que ainda não existem): aparece mesmo com a tela em estado vazio. -->
+     Independe das views da conciliação (que ainda não existem): aparece mesmo com a tela em estado vazio.
+     16/12 (0550): bloco "Parceiros PAP" — as vendas de parceiro que vieram no extrato da quinzena, com caixas e "Liberar pagamento"
+     (só admin, parceiro_liberar). Liberar não paga: o Pix e o comprovante são em Pagamentos a parceiros › Liberados. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -124,6 +126,12 @@
   .cq-ped-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); padding-top: 8px; border-top: 1px solid var(--border); }
   .cq-ped-acoes:empty { display: none; }
   .cq-ped.espera { border-style: dashed; }
+  /* 16/12 (0550): parceiros PAP no extrato */
+  .cq-pap-l { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .cq-pap-l label { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
+  .cq-pap-l input { width: 18px; height: 18px; flex: none; }
+  .cq-pap-l small { color: var(--muted); font-size: 12px; }
+  .cq-pap-l .v { font-family: var(--mono); font-weight: 600; margin-left: auto; }
   @media (max-width: 640px) { .cq-passos { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 8px; } .cq-passo:nth-child(2)::after { display: none; } }
 
   /* 24/11: espaço entre os blocos da tela (o #conteudo era um bloco comum, sem vão) */
@@ -209,6 +217,7 @@
       </section>
 
       <section class="cq-trilha" id="rodape-ciclo" aria-label="Pedido da Nio, NF e pagamento"></section>
+      <section class="cq-trilha" id="pap" aria-label="Parceiros PAP: pagamento das vendas que vieram no extrato" hidden></section>
 
       <div class="cq-lista-cab"><h2>Linha a linha</h2><small>cada venda: o que o NIOGEN previu e o que a Nio pagou, separado por tipo de crédito e débito</small></div>
 
@@ -298,7 +307,7 @@
   const fBusca = document.getElementById('f-busca');
   const fVendedor = document.getElementById('f-vendedor');
   const fCiclo = document.getElementById('f-ciclo');
-  let linhas = [], ciclos = {}, exemplo = false, aba = 'todas', abertaChave = null, emissoes = [];
+  let linhas = [], ciclos = {}, exemplo = false, aba = 'todas', abertaChave = null, emissoes = [], pap = [];
   const souAdmin = eu.perfil === 'admin';
   const ord = { chave: 'dif', dir: 1 };
 
@@ -318,13 +327,16 @@
   // ---------- fontes ----------
   const naoExiste = (e) => ['PGRST205', '42P01'].includes(e.code) || /does not exist|schema cache/i.test(e.message || '');
   async function carregarReal() {
-    const [rl, rc, re] = await Promise.all([
+    const [rl, rc, re, rp] = await Promise.all([
       NG.sb.from('v_conciliacao').select('*').limit(5000),
       NG.sb.from('v_conciliacao_ciclos').select('*').limit(500),
       NG.sb.from('v_nfse_emissoes').select('id, documento_compras, item, ambiente, numero, situacao, n_nfse, chave, erro, email_para, pedida_em').limit(500),
+      NG.sb.from('v_parceiro_extrato').select('*').limit(5000),
     ]);
     for (const r of [rl, rc]) if (r.error && !naoExiste(r.error)) NG.toast(NG.msgErro(r.error), 'bad');
     emissoes = re.error ? [] : (re.data || []);   // 0374: botão Emitir NF (sem a view, o pé fica como antes)
+    pap = rp.error ? [] : (rp.data || []);   // 0550
+    if (rp.error && !naoExiste(rp.error)) NG.toast(NG.msgErro(rp.error), 'bad');
     if (rl.error || rc.error) return { linhas: [], ciclos: [] };
     return { linhas: rl.data || [], ciclos: rc.data || [] };
   }
@@ -364,6 +376,7 @@
   }
 
   async function carregar() {
+    if (exemplo) pap = [];
     const d = exemplo ? await carregarExemplo() : await carregarReal();
     ciclos = Object.fromEntries(d.ciclos.map((c) => [c.ciclo, c]));
     linhas = d.linhas.map((l, i) => Object.assign({ chave: l.chave || `${l.ciclo}|${l.venda_id || l.nio_contrato || i}` }, l));
@@ -753,6 +766,74 @@
     }).join('');
   }
 
+  // ---------- parceiros PAP (0550): o que veio no extrato e pode ser pago a eles ----------
+  // A situação de cada lançamento vem do banco (v_parceiro_extrato); aqui só se agrupa por parceiro e por venda.
+  const PAP_SIT = { a_liberar: ['Veio no extrato', 'warn'], liberado: ['Liberado', 'ok'], pago: ['Pago', 'dim'], nao_veio: ['Não veio neste extrato', 'dim'],
+    estornada: ['A Nio estornou', 'bad'], cancelada_na_nio: ['Cancelada na Nio', 'bad'], saiu_do_extrato: ['Liberada, mas saiu do extrato', 'bad'] };
+  const PAP_ORDEM = ['saiu_do_extrato', 'cancelada_na_nio', 'estornada', 'a_liberar', 'liberado', 'nao_veio', 'pago'];
+  let papSel = [];   // um item por parceiro no período
+  function renderPap() {
+    const el = document.getElementById('pap');
+    const ids = ciclosSel();
+    const comExtrato = ids.filter(temPedido);
+    const cicloInst = (x) => (x.instalado_em ? cicloDe(NG.diaSP(x.instalado_em)).id : null);
+    // do período: veio no extrato da quinzena, ou foi instalada nela e ainda não veio em nenhum
+    const doPer = pap.filter((x) => ids.includes(x.extrato_ciclo || x.liberado_ciclo) || (!x.extrato_ciclo && !x.liberado_ciclo && comExtrato.includes(cicloInst(x))));
+    el.hidden = !doPer.length;
+    if (!doPer.length) { el.innerHTML = ''; papSel = []; return; }
+    const porParc = new Map();
+    doPer.forEach((x) => {
+      if (!porParc.has(x.parceiro_id)) porParc.set(x.parceiro_id, { id: x.parceiro_id, nome: x.parceiro_nome, vendas: new Map() });
+      const vs = porParc.get(x.parceiro_id).vendas;
+      const v = vs.get(x.venda_id) || { id: x.venda_id, lead: x.lead_numero, nome: x.cliente_nome, inst: x.instalado_em, valor: 0, sit: x.situacao, lib: x.liberado_em };
+      v.valor += Number(x.valor);
+      if (PAP_ORDEM.indexOf(x.situacao) < PAP_ORDEM.indexOf(v.sit)) v.sit = x.situacao;   // manda a situação que pede mais atenção
+      v.lib = v.lib || x.liberado_em;
+      vs.set(x.venda_id, v);
+    });
+    papSel = [...porParc.values()].map((p) => ({ ...p, vendas: [...p.vendas.values()].sort((a, b) => PAP_ORDEM.indexOf(a.sit) - PAP_ORDEM.indexOf(b.sit) || (a.lead || 0) - (b.lead || 0)) }));
+    const soma = (l) => l.reduce((s, v) => s + v.valor, 0);
+    el.innerHTML = papSel.map((p, i) => {
+      const de = (s) => p.vendas.filter((v) => v.sit === s);
+      const alib = de('a_liberar'), lib = de('liberado');
+      const resumo = [alib.length && `${NG.fmtNum(alib.length)} a liberar`, lib.length && `${NG.fmtNum(lib.length)} ${lib.length === 1 ? 'liberada' : 'liberadas'}`, de('pago').length && `${NG.fmtNum(de('pago').length)} ${de('pago').length === 1 ? 'paga' : 'pagas'}`,
+        de('nao_veio').length && `${NG.fmtNum(de('nao_veio').length)} ${de('nao_veio').length === 1 ? 'não veio' : 'não vieram'}`].filter(Boolean).join(' · ');
+      const linhasV = p.vendas.map((v) => {
+        const [txt, cls] = PAP_SIT[v.sit] || [v.sit, 'dim'];
+        const marca = v.sit === 'a_liberar' && souAdmin;
+        const desfaz = souAdmin && v.lib && v.sit !== 'pago' ? `<button type="button" class="btn btn-ghost btn-sm" data-pap-desfazer="${esc(v.id)}">Desfazer</button>` : '';
+        return `<div class="cq-pap-l"><label>${marca ? `<input type="checkbox" data-pap="${i}" value="${esc(v.id)}" checked>` : ''}<span><b>${esc(v.nome || '—')}</b> <small>${v.lead ? `L-${esc(v.lead)} · ` : ''}instalada ${esc(v.inst ? NG.fmtDiaISO(NG.diaSP(v.inst)).slice(0, 5) : '—')}</small></span></label>
+          <span class="chip ${cls}">${esc(txt)}${v.sit === 'liberado' ? ` ${esc(NG.fmtDiaISO(NG.diaSP(v.lib)).slice(0, 5))}` : ''}</span>${desfaz}<span class="v">${esc(NG.fmtMoeda(v.valor))}</span></div>`;
+      }).join('');
+      return `<div class="cq-ped"><div class="cq-ped-cab"><h3>Parceiro PAP · ${esc(p.nome)}</h3><small>${esc(resumo)}</small></div>
+        <div>${linhasV}</div>
+        <div class="cq-ped-acoes">${alib.length && souAdmin ? `<button type="button" class="btn btn-acc btn-sm" data-pap-liberar="${i}">Liberar pagamento · ${esc(NG.fmtMoeda(soma(alib)))}</button>` : ''}
+          ${alib.length && !souAdmin ? '<span>Só o admin libera o pagamento.</span>' : ''}
+          ${lib.length ? `<a class="btn ${alib.length ? 'btn-ghost' : 'btn-acc'} btn-sm" href="pagamentos.html?aba=liberados&amp;parceiro=${encodeURIComponent(p.id)}">${souAdmin ? 'Pagar' : 'Ver'} ${esc(NG.fmtMoeda(soma(lib)))} liberados →</a>` : ''}</div></div>`;
+    }).join('');
+  }
+  const papEl = document.getElementById('pap');
+  const papMarcadas = (i) => { const ids = [...papEl.querySelectorAll(`input[data-pap="${i}"]:checked`)].map((c) => c.value); return papSel[i].vendas.filter((v) => ids.includes(v.id)); };
+  papEl.addEventListener('change', (ev) => {
+    const c = ev.target.closest('input[data-pap]');
+    if (!c) return;
+    const b = papEl.querySelector(`[data-pap-liberar="${c.dataset.pap}"]`), l = papMarcadas(Number(c.dataset.pap));
+    b.disabled = !l.length;
+    b.textContent = `Liberar pagamento · ${NG.fmtMoeda(l.reduce((s, v) => s + v.valor, 0))}`;
+  });
+  papEl.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-pap-liberar], button[data-pap-desfazer]');
+    if (!b) return;
+    const desfazer = !!b.dataset.papDesfazer;
+    const vendas = desfazer ? [b.dataset.papDesfazer] : papMarcadas(Number(b.dataset.papLiberar)).map((v) => v.id);
+    if (!vendas.length) return;
+    b.disabled = true;
+    const { data, error } = await NG.sb.rpc(desfazer ? 'parceiro_liberar_desfazer' : 'parceiro_liberar', { p_vendas: vendas });
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); b.disabled = false; return; }
+    NG.toast(desfazer ? 'Liberação desfeita' : `Liberado: ${NG.fmtNum(data.vendas)} ${data.vendas === 1 ? 'venda' : 'vendas'} · ${NG.fmtMoeda(data.total)}`, 'ok');
+    await carregar();
+  });
+
   const vazioTxt = () => (fBusca.value.trim() ? NG.buscaVazio(NG.busca(fBusca.value), 'Nada com essa busca') : 'Nada neste filtro');
   function render() {
     const doC = doCiclo();
@@ -806,6 +887,7 @@
     }).join('') : `<div class="vazio">${vazioTxt()}</div>`;
     document.getElementById('contagem').textContent = `${NG.fmtNum(lista.length)} ${lista.length === 1 ? 'linha' : 'linhas'} no filtro`;
     renderRodape();
+    renderPap();
   }
 
   // ---------- gaveta: composição + contestação ----------
