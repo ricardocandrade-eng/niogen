@@ -73,6 +73,7 @@
     : Promise.resolve(NG.sb.from('config_lead').select('tipo, codigo, nome, ordem, ajuda, volta').order('ordem')).then((r) => { if (!r.error) leadCfgCache = r.data || []; return leadCfgCache || []; }, () => []));
   const opcL = (q) => Promise.resolve(q).then((x) => (x.error ? null : (x.data || [])[0] || null), () => null);
   const ouvintes = [];
+  const temFixo = () => ((d && d.adics) || []).some((a) => /^telefone fixo/i.test((a.config_adicionais || {}).nome || ''));   // 0549
   const ehBO = () => ['admin', 'backoffice'].includes((NG.usuario || {}).perfil);
   // 0449 (L-82, 30/11): depois da OS, nome e CPF do titular só mudam por "Trocar o titular" (venda_trocar_titular: titular anterior,
   // contato, evento, biometria do CPF antigo solta). O "Editar" gravava direto e deixava a conversa e a extensão no nome antigo.
@@ -1174,7 +1175,19 @@
       const id = fd.get('plano');
       const forma = fd.get('forma');
       if (!id || !forma) { NG.toast('Escolha o plano e a forma de pagamento.', 'bad'); return false; }
-      const p = (d.planos || []).find((x) => x.id === id);
+      // 0549: telefone fixo pela porta, antes do plano (a comissão recalcula sozinha e a ficha recarrega já com ele)
+      if (fd.has('fixo') && (fd.get('fixo') === '1') !== temFixo()) {
+        const { data: rFx, error: eFx } = await NG.sb.rpc('venda_adicional_definir', { p_venda: d.v.id, p_codigo: 'FIXO', p_qtd: Number(fd.get('fixo')) });
+        if (eFx) { NG.toast(NG.msgErro(eFx), 'bad'); return false; }
+        if (String(d.v.plano_id) === String(id) && d.v.forma_pagamento === forma) {   // só o fixo mudou: não é troca de plano
+          NG.toast((rFx && rFx.resumo) || 'Telefone fixo gravado', 'ok');
+          formAtivo = null; edicao = null;
+          await recarregar();
+          avisarOuvintes(null);
+          return true;
+        }
+      }
+      const p = (d.planos || []).find((x) => String(x.id) === String(id));
       const antes = `${d.nomeCurto || d.v.plano_nome || '—'} · ${FORMAS[d.v.forma_pagamento] || '—'}`;
       const ok = await gravar({ plano_id: id, forma_pagamento: forma }, `Plano trocado: ${p ? p.nome : 'novo plano'} · ${FORMAS[forma]}`);
       if (ok) {
@@ -2280,6 +2293,7 @@
           return `<form class="f-formulario" data-form="ed_plano" novalidate>
             <label class="campo">Plano (mesma faixa de preço da cidade)<select name="plano">${opcoes.map((x) => `<option value="${esc(x.id)}"${x.id === v.plano_id ? ' selected' : ''}>${esc(x.nome)} — ${esc(preco(x))}</option>`).join('')}</select></label>
             <label class="campo">Forma de pagamento<select name="forma">${Object.entries(FORMAS).map(([k, tx]) => `<option value="${k}"${k === v.forma_pagamento ? ' selected' : ''}>${esc(tx)}</option>`).join('')}</select></label>
+            <label class="campo">Telefone fixo<select name="fixo"><option value="0"${temFixo() ? '' : ' selected'}>Não tem</option><option value="1"${temFixo() ? ' selected' : ''}>Tem</option></select></label>
             <span class="nota-campo">O valor sai da tabela: o preço do cartão só vale com cartão. Prometer o preço do cartão a quem paga no boleto é desconto fora da tabela (contrato).</span>
             ${acoesForm('Trocar')}</form>`;
         } : null,

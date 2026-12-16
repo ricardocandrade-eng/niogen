@@ -592,13 +592,13 @@ Guardar?`)) return;
   }
 
   // 0493: conciliação OSAB × NIOGEN — o que o OSAB corrigiu (snapshot da importação) e o que está aberto agora (osab_conciliacao)
-  const CONC_TIPO = { sem_venda: 'Pedido sem venda', fora_da_osab: 'Venda fora do OSAB', data_venda: 'Dia da venda', pagamento: 'Pagamento' };
-  const CONC_CAMPO = { forma_pagamento: 'pagamento' };
+  const CONC_TIPO = { sem_venda: 'Pedido sem venda', fora_da_osab: 'Venda fora do OSAB', data_venda: 'Dia da venda', pagamento: 'Pagamento', plano: 'Plano' };
+  const CONC_CAMPO = { forma_pagamento: 'pagamento', segmento: 'tipo da empresa' };
   let concResumo = null;
   async function carregarConc() {
     const el = document.getElementById('conc'); if (!el) return;
     const c = (concResumo && concResumo.conciliacao) || null;
-    const { data, error } = await NG.sb.from('osab_conciliacao').select('id, tipo, pedido, texto, ciente_em')
+    const { data, error } = await NG.sb.from('osab_conciliacao').select('id, tipo, pedido, texto, ciente_em, venda_id')
       .is('resolvida_em', null).order('tipo').order('pedido');
     if (error) { el.innerHTML = `<p class="vazio">${esc(NG.msgErro(error))}</p>`; return; }
     const abertas = data || [];
@@ -614,11 +614,20 @@ Guardar?`)) return;
         <ul style="margin:8px 0 0 18px">${corr.map((x) => `<li>Pedido <span class="mono">${esc(x.pedido)}</span>: ${esc(CONC_CAMPO[x.campo] || x.campo)} ${esc(x.de || '—')} → <b>${esc(x.para)}</b></li>`).join('')}</ul></details>` : ''}
       ${abertas.length ? `<table class="tab" style="margin-top:10px"><thead><tr><th>Tipo</th><th>Pedido</th><th>O que fazer</th><th></th></tr></thead><tbody>
         ${abertas.map((x) => `<tr><td>${esc(CONC_TIPO[x.tipo] || x.tipo)}</td><td class="mono">${esc(x.pedido)}</td><td>${esc(x.texto)}</td>
-          <td>${x.ciente_em ? '<span class="pill ativo">ciente</span>' : `<button type="button" class="btn btn-sm" data-conc-ciente="${esc(String(x.id))}">Ciente</button>`}</td></tr>`).join('')}
+          <td>${x.tipo === 'plano' && x.venda_id ? `<button type="button" class="btn btn-sm btn-acc" data-conc-plano="${esc(x.venda_id)}">Usar o plano da Nio</button> ` : ''}${x.ciente_em ? '<span class="pill ativo">ciente</span>' : `<button type="button" class="btn btn-sm" data-conc-ciente="${esc(String(x.id))}">Ciente</button>`}</td></tr>`).join('')}
       </tbody></table>` : '<p class="vazio">Nada aberto: o último OSAB bate com o NIOGEN.</p>'}`;
   }
 
   previa.addEventListener('click', async (ev) => {
+    const bp = ev.target.closest('[data-conc-plano]');   // 0549
+    if (bp) {
+      bp.disabled = true;
+      const { data, error } = await NG.sb.rpc('venda_plano_da_nio', { p_venda: bp.dataset.concPlano });
+      if (error) { NG.toast(NG.msgErro(error), 'bad'); bp.disabled = false; return; }
+      NG.toast((data && data.resumo) || 'Plano corrigido', 'ok');
+      carregarConc();
+      return;
+    }
     const bc = ev.target.closest('[data-conc-ciente]');
     if (bc) {
       bc.disabled = true;

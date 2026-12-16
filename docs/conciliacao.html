@@ -36,7 +36,7 @@
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=141226-convag"></script>
 <script src="assets/conversa.js?v=071226-paginas"></script>
-<script src="assets/ficha.js?v=151226-aviso"></script>
+<script src="assets/ficha.js?v=161226-fixo"></script>
 <style>
   /* 24/11/2026 (Ricardo: "seletor de quinzena com setas laterais", "pegada mais de conciliação financeira", "cards no topo com gráficos").
      Cores das séries = as do Placar (previsto azul, pago verde), validadas no fundo #161A21 (dataviz validate_palette: todas PASS). */
@@ -147,7 +147,7 @@
   /* lista com cara de extrato */
   .cq-tab td.num, .cq-tab tfoot td { font-family: var(--mono); }
   .cq-tab tbody tr td:first-child { box-shadow: inset 3px 0 0 var(--cq-faixa, transparent); }
-  .cq-tab tr.sit-bate { --cq-faixa: var(--ok-fg); } .cq-tab tr.sit-diverge { --cq-faixa: var(--warn-dot); }
+  .cq-tab tr.sit-bate, .cq-tab tr.sit-amais { --cq-faixa: var(--ok-fg); } .cq-tab tr.sit-diverge { --cq-faixa: var(--warn-dot); }
   .cq-tab tr.sit-falta { --cq-faixa: var(--bad-dot); } .cq-tab tr.sit-extra { --cq-faixa: var(--info-fg); }
   .cq-tab tr.sit-contestada, .cq-tab tr.sit-aguardando { --cq-faixa: var(--border-strong); }
   .cq-tab .sit-c { white-space: normal; min-width: 200px; }
@@ -280,8 +280,8 @@
   const ALERTA_PRAZO = 15;
   const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const MESES_LONGO = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-  const SIT = { diverge: 'Divergência', bate: 'Bate', falta: 'Falta na Nio', extra: 'Extra da Nio', contestada: 'Contestada', aguardando: 'Aguardando pedido' };
-  const SIT_CHIP = { bate: 'ok', diverge: 'warn', falta: 'bad', extra: 'info', contestada: 'dim', aguardando: 'dim' };
+  const SIT = { diverge: 'Divergência', bate: 'Bate', amais: 'Pago a mais', falta: 'Falta na Nio', extra: 'Extra da Nio', contestada: 'Contestada', aguardando: 'Aguardando pedido' };
+  const SIT_CHIP = { bate: 'ok', amais: 'ok', diverge: 'warn', falta: 'bad', extra: 'info', contestada: 'dim', aguardando: 'dim' };
   const MOTIVOS_CONTESTACAO = [
     ['valor_tabela', 'Comissão diferente da tabela'], ['bonus_nao_pago', 'Bônus ou transição não pago'],
     ['adicional_nao_pago', 'Adicional não pago'], ['nao_veio', 'Venda ativada não veio no extrato'],
@@ -400,15 +400,23 @@
   const somaEv = (l, f) => (l.linhas || []).filter(f).reduce((s, x) => s + Number(x.comissao || 0), 0);
   const ehComissao = (x) => /^COMISS/i.test(x.evento || '');
   const ehBonus = (x, sub) => /^BONUS/i.test(x.evento || '') && (!sub || new RegExp(sub, 'i').test(x.sub_evento || ''));
+  const ehNmei = (x) => ehBonus(x, 'NMEI|SINERGIA');   // 16/12: no extrato o bônus NMEI vem com o nome SINERGIA (1QDEZ26)
   const ehRecompra = (x) => x.recompra === true || /RECOMPRA/i.test(`${x.evento} ${x.sub_evento}`);
   const ehEstorno = (x) => /^ESTORNO/i.test(x.evento || '');
+  // 16/12 (0549): a Nio pagou a transição acima da tabela e o resto bate (cidades BTU: 30 × 23). Não é divergência a resolver.
+  const soTransicaoAMais = (l) => Number(l.paga) > Number(l.prevista)
+    && Math.abs((Number(l.paga) - Number(l.prevista)) - (somaEv(l, (x) => ehBonus(x, 'TRANSI')) - Number(l.bonus_transicao_previsto || 0))) < 0.005;
   function situacao(l) {
-    if (l.contestacao) return 'contestada';
+    if (l.contestacao && !(l.prevista != null && l.paga != null && Math.abs(Number(l.paga) - Number(l.prevista)) < 0.005)) return 'contestada';
     if (l.prevista == null) return 'extra';
     if (!temPedido(l.ciclo) && !(l.linhas || []).length) return 'aguardando';
     if (l.paga == null) return 'falta';
-    return Math.abs(Number(l.paga) - Number(l.prevista)) < 0.005 ? 'bate' : 'diverge';
+    if (Math.abs(Number(l.paga) - Number(l.prevista)) < 0.005) return 'bate';
+    return soTransicaoAMais(l) ? 'amais' : 'diverge';
   }
+  // 0549: instalada no dia do arquivo da Nio ou depois (arquivo antes do fim da quinzena) → esperada na quinzena seguinte
+  const empurrada = (l) => !!(l.ciclo_ativacao && l.ciclo_ativacao !== l.ciclo);
+  const rotNio = (id) => cicloDe(id.slice(0, 8) + (id.endsWith('1Q') ? '01' : '16')).nio;
   const diferenca = (l) => (situacao(l) === 'aguardando' ? null : Number(l.paga || 0) - Number(l.prevista || 0));
   const prazoDia = (l) => (l.fato_gerador ? NG.somaDias(String(l.fato_gerador).slice(0, 10), PRAZO_CONTESTACAO) : null);
   const diasPrazo = (l) => { const p = prazoDia(l); return p ? NG.diasEntre(`${NG.diaSP()}T12:00:00-03:00`, `${p}T12:00:00-03:00`) : null; };
@@ -419,7 +427,7 @@
   // Motivo provável (hipótese para conferir, nunca conclusão — regra 10).
   function motivo(l) {
     const s = situacao(l);
-    if (s === 'aguardando') return 'O pedido da Nio deste ciclo ainda não saiu';
+    if (s === 'aguardando') return empurrada(l) ? `Instalada depois do fechamento da ${rotNio(l.ciclo_ativacao)}: esperada nesta quinzena` : 'O pedido da Nio deste ciclo ainda não saiu';
     if (s === 'contestada') return `Contestada: ${MOTIVO_TXT[l.contestacao.motivo] || humano(l.contestacao.motivo)}`;
     if (s === 'extra') {
       if (l.venda_id) return 'Lançamento da Nio fora do ciclo da ativação (estorno tardio ou complemento)';
@@ -427,9 +435,13 @@
       if (b && !l.nio_contrato) return `Bônus da Nio sem venda ligada (${humano(b.sub_evento)})`;
       return 'Contrato sem venda no NIOGEN — conferir a chave ou cadastrar';
     }
+    if (s === 'falta' && empurrada(l)) return `Não veio na ${rotNio(l.ciclo_ativacao)} nem nesta quinzena — contestar`;
     if (s === 'falta') return l.nio_contrato ? 'Não veio no extrato — ativação depois do corte? conferir no próximo ciclo' : 'Sem contrato no NIOGEN — conferir a chave do pedido';
-    if (s === 'bate') return 'Bate com a tabela';
+    if (s === 'bate') return empurrada(l) ? `Bate com a tabela · instalada na ${rotNio(l.ciclo_ativacao)}` : 'Bate com a tabela';
+    if (s === 'amais') return `Transição paga a ${NG.fmtMoeda(somaEv(l, (x) => ehBonus(x, 'TRANSI')))}; a tabela diz ${NG.fmtMoeda(l.bonus_transicao_previsto)}`;
     const m = [];
+    if (l.plano_nio) m.push(`na Nio o plano é ${l.plano_nio}`);
+    (l.adicionais_nio || []).forEach((a) => m.push(`${a.nome} não está na venda`));
     if ((l.linhas || []).some(ehRecompra)) m.push('multa de recompra (R$ 500)');
     (l.linhas || []).filter(ehEstorno).forEach((x) => m.push(`estorno: ${humano(x.sub_evento)}`));
     const com = somaEv(l, ehComissao);
@@ -437,7 +449,7 @@
     if (adic > 0 && Math.abs(com - nominal) < 0.005) m.push('adicional não pago');
     else if (Math.abs(com - nominal - adic) >= 0.005) m.push(`comissão ${NG.fmtMoeda(com)} × tabela ${NG.fmtMoeda(nominal + adic)} — conferir oferta`);
     if (Number(l.bonus_transicao_previsto || 0) > 0 && !(l.linhas || []).some((x) => ehBonus(x, 'TRANSI'))) m.push('transição não paga');
-    if (Number(l.bonus_nmei_previsto || 0) > 0 && !(l.linhas || []).some((x) => ehBonus(x, 'NMEI'))) m.push('bônus NMEI não pago');
+    if (Number(l.bonus_nmei_previsto || 0) > 0 && !(l.linhas || []).some(ehNmei)) m.push('bônus NMEI não pago — conferir se a empresa é MEI');
     if (!m.length) m.push(Number(l.paga) > Number(l.prevista) ? 'Nio pagou a mais — conferir antes da NF' : 'valor diferente — conferir linha a linha');
     const t = m.join(' · ');
     return t.charAt(0).toUpperCase() + t.slice(1);
@@ -449,7 +461,7 @@
     if (!p) return { txt: '', nivel: 'dim' };
     const ate = NG.fmtDiaISO(p);
     if (s === 'contestada') return { txt: `contestada em ${NG.fmtDiaISO(l.contestacao.aberta_em).slice(0, 5)}`, nivel: 'dim' };
-    if (!contestavel(l)) return { txt: s === 'bate' || s === 'extra' ? '' : `até ${ate}`, nivel: 'dim' };
+    if (!contestavel(l)) return { txt: s === 'bate' || s === 'amais' || s === 'extra' ? '' : `até ${ate}`, nivel: 'dim' };
     const d = diasPrazo(l);
     if (d < 0) return { txt: `vencido em ${ate.slice(0, 5)}`, nivel: 'bad' };
     if (d <= ALERTA_PRAZO) return { txt: `${d} d · até ${ate.slice(0, 5)}`, nivel: 'bad' };
@@ -467,7 +479,7 @@
   }
   // 04/12: com busca, vale em todos os ciclos (o cliente de outra quinzena aparece)
   const doCiclo = () => { const ids = ciclosSel(), q = !!fBusca.value.trim(); return linhas.filter((l) => (q || ids.includes(l.ciclo)) && filtroBase(l)); };
-  const ABAS = [['todas', 'Todas'], ['diverge', 'Divergências'], ['bate', 'Batem'], ['falta', 'Faltam na Nio'], ['extra', 'Extras da Nio'], ['contestada', 'Contestadas']];
+  const ABAS = [['todas', 'Todas'], ['diverge', 'Divergências'], ['bate', 'Batem'], ['amais', 'Pagas a mais'], ['falta', 'Faltam na Nio'], ['extra', 'Extras da Nio'], ['contestada', 'Contestadas']];
   const naAba = (l, a) => a === 'todas' || situacao(l) === a;
   const CHAVES = {
     cliente: (l) => l.cliente_nome || '',
@@ -498,7 +510,7 @@
       else if (ehEstorno(x)) { k = `estorno_${x.sub_evento || ''}`; rot = `Estorno · ${humano(x.sub_evento) || 'sem detalhe'}`; deb = true; }
       else if (ehComissao(x)) { k = 'comissao'; rot = 'Comissão'; }
       else if (ehBonus(x, 'TRANSI')) { k = 'bonus_transicao'; rot = 'Bônus · transição'; }
-      else if (ehBonus(x, 'NMEI')) { k = 'bonus_nmei'; rot = 'Bônus · NMEI'; }
+      else if (ehNmei(x)) { k = 'bonus_nmei'; rot = 'Bônus · NMEI'; }
       else if (ehBonus(x)) { k = `bonus_${x.sub_evento || ''}`; rot = `Bônus · ${humano(x.sub_evento) || 'outro'}`; }
       else { k = `outro_${x.evento}_${x.sub_evento}`; rot = `${humano(x.evento) || 'Lançamento'} · ${humano(x.sub_evento)}`; }
       const r = pega(k, rot, deb);
@@ -664,17 +676,19 @@
   window.addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (!elConteudo.hidden) renderBarras(); }, 120); });
 
   // ---------- situação das vendas do período ----------
-  const SIT_COR = { bate: 'var(--ok-fg)', diverge: 'var(--warn-dot)', falta: 'var(--bad-dot)', extra: 'var(--info-fg)',
+  const SIT_COR = { bate: 'var(--ok-fg)', amais: 'var(--ok-dot, var(--ok-fg))', diverge: 'var(--warn-dot)', falta: 'var(--bad-dot)', extra: 'var(--info-fg)',
     contestada: 'var(--muted)', aguardando: 'var(--border-strong)' };
-  const SIT_ORDEM = ['bate', 'diverge', 'falta', 'extra', 'contestada', 'aguardando'];
+  const SIT_ORDEM = ['bate', 'amais', 'diverge', 'falta', 'extra', 'contestada', 'aguardando'];
   function renderSituacao(lista) {
     const tot = lista.length;
     const por = Object.fromEntries(SIT_ORDEM.map((k) => [k, lista.filter((l) => situacao(l) === k)]));
     const conferiveis = tot - por.aguardando.length;
+    const certas = por.bate.length + por.amais.length;
+    const ids = ciclosSel(), foram = linhas.filter((l) => empurrada(l) && ids.includes(l.ciclo_ativacao) && !ids.includes(l.ciclo));
     const num = document.getElementById('cq-sit-num');
     if (!conferiveis) num.innerHTML = `<b>—</b><span>${tot ? 'aguardando o pedido da Nio para conferir' : 'nada no período'}</span>`;
-    else num.innerHTML = `<b>${Math.round((por.bate.length / conferiveis) * 100)}%</b><span>conciliado · ${NG.fmtNum(por.bate.length)} de ${NG.fmtNum(conferiveis)} ${conferiveis === 1 ? 'venda conferida' : 'vendas conferidas'} batem</span>`;
-    document.getElementById('cq-sit-sub').textContent = `${NG.fmtNum(tot)} ${tot === 1 ? 'linha' : 'linhas'} no período`;
+    else num.innerHTML = `<b>${Math.round((certas / conferiveis) * 100)}%</b><span>conciliado · ${NG.fmtNum(certas)} de ${NG.fmtNum(conferiveis)} ${conferiveis === 1 ? 'venda conferida' : 'vendas conferidas'}</span>`;
+    document.getElementById('cq-sit-sub').textContent = `${NG.fmtNum(tot)} ${tot === 1 ? 'linha' : 'linhas'} no período${foram.length ? ` · ${NG.fmtNum(foram.length)} ${foram.length === 1 ? 'instalada' : 'instaladas'} depois do fechamento ${foram.length === 1 ? 'foi' : 'foram'} para a próxima quinzena (${NG.fmtMoeda(foram.reduce((s, l) => s + Number(l.prevista || 0), 0))})` : ''}`;
     const seg = document.getElementById('cq-seg');
     seg.innerHTML = SIT_ORDEM.filter((k) => por[k].length).map((k) => `<i style="flex:${por[k].length} 1 0;background:${SIT_COR[k]}" title="${esc(SIT[k])}: ${por[k].length}"></i>`).join('');
     seg.setAttribute('aria-label', SIT_ORDEM.map((k) => `${SIT[k]}: ${por[k].length}`).join(', '));
@@ -801,9 +815,9 @@
     if (ehRecompra(x)) rot = 'Multa de recompra (não é estorno)';
     else if (ehEstorno(x) && /FRAUDE/i.test(x.sub_evento || '')) rot = 'Estorno de fraude (100 %)';
     else if (ehEstorno(x)) rot = `Estorno · ${humano(x.sub_evento)}`;
-    else if (ehComissao(x)) rot = 'Comissão da ativação';
+    else if (ehComissao(x)) rot = x.familia === 'SVA' ? `Adicional · ${x.produto || 'serviço'}` : 'Comissão da ativação';
     else if (ehBonus(x, 'TRANSI')) rot = 'Transição para Performance';
-    else if (ehBonus(x, 'NMEI')) rot = 'Bônus NMEI';
+    else if (ehNmei(x)) rot = 'Bônus NMEI';
     else if (ehBonus(x)) rot = `Bônus · ${humano(x.sub_evento)}`;
     const v = Number(x.comissao || 0);
     return `<tr><td>${esc(rot)}<small>${esc([x.produto, x.oferta].filter(Boolean).join(' · '))}</small></td><td class="num${v < 0 ? ' neg' : ''}">${v < 0 ? '− ' + esc(NG.fmtMoeda(-v)) : esc(NG.fmtMoeda(v))}</td></tr>`;
@@ -816,7 +830,7 @@
     document.getElementById('d-titulo').textContent = nomeLinha(l);
     document.getElementById('d-sub').textContent = [exemplo && 'EXEMPLO — não são dados reais', l.nio_pedido && `Pedido ${l.nio_pedido}`, l.nio_contrato && `contrato ${l.nio_contrato}`,
       l.ativado_em && `ativada ${NG.fmtDiaISO(String(l.ativado_em).slice(0, 10))}`, `ciclo ${ci.nio}`].filter(Boolean).join(' · ');
-    const cor = { diverge: 'amarelo', falta: 'vermelho', extra: 'amarelo', bate: 'verde', contestada: 'cinza', aguardando: 'cinza' }[s];
+    const cor = { diverge: 'amarelo', falta: 'vermelho', extra: 'amarelo', bate: 'verde', amais: 'verde', contestada: 'cinza', aguardando: 'cinza' }[s];
     const pz = prazo(l);
     const prev = l.prevista == null ? '<tr class="vazio"><td>Sem venda no NIOGEN: nada previsto</td><td class="num">—</td></tr>' : [
       ['Comissão nominal (tabela)', l.comissao_nominal], ['Adicionais', l.comissao_adicionais], ['Transição para Performance', l.bonus_transicao_previsto], ['Bônus NMEI', l.bonus_nmei_previsto],
@@ -854,6 +868,9 @@
       ${d != null ? `<table class="comp"><tr class="total"><td>Diferença (paga − prevista)</td><td class="num${difCls(d)}">${difHtml(d)}</td></tr></table>` : ''}
       ${contest}`;
     const bts = [];
+    // 0549: o que se corrige na venda com um clique (a Nio é a fonte do plano e do adicional)
+    if (l.venda_id && !exemplo && l.plano_nio) bts.push(`<button type="button" class="btn btn-acc" data-nio-plano>Usar o plano da Nio</button>`);
+    if (l.venda_id && !exemplo) (l.adicionais_nio || []).forEach((a) => bts.push(`<button type="button" class="btn btn-acc" data-nio-adic="${esc(a.codigo)}">Incluir ${esc(a.nome.replace(/ \(.*/, ''))}</button>`));
     if (l.venda_id && !exemplo) bts.push('<button type="button" class="btn btn-ghost" id="d-ficha">Abrir a ficha da venda</button>');
     const passos = !exemplo && l.contestacao && l.contestacao.id ? ({ aberta: [['enviada', 'Marcar enviada', 'btn-acc'], ['cancelada', 'Cancelar', 'btn-ghost']],
       enviada: [['aceita', 'Nio aceitou', 'btn-acc'], ['recusada', 'Nio recusou', 'btn-ghost'], ['cancelada', 'Cancelar', 'btn-ghost']] }[l.contestacao.status] || []) : [];
@@ -862,6 +879,15 @@
       : '<button type="button" class="btn" data-fechar>Fechar</button>'}</div>`);
     document.getElementById('d-botoes').innerHTML = bts.join('');
     document.querySelectorAll('#d-botoes [data-contestacao]').forEach((b) => b.addEventListener('click', () => mudarContestacao(l, b.dataset.contestacao)));
+    const corrige = (b, fn, args) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const { data, error } = await NG.sb.rpc(fn, args);
+      if (error) { NG.toast(NG.msgErro(error), 'bad'); b.disabled = false; return; }
+      NG.toast((data && data.resumo) || 'Venda corrigida', 'ok');
+      await carregar();
+    });
+    document.querySelectorAll('#d-botoes [data-nio-plano]').forEach((b) => corrige(b, 'venda_plano_da_nio', { p_venda: l.venda_id }));
+    document.querySelectorAll('#d-botoes [data-nio-adic]').forEach((b) => corrige(b, 'venda_adicional_definir', { p_venda: l.venda_id, p_codigo: b.dataset.nioAdic }));
     const bf = document.getElementById('d-ficha');
     if (bf) bf.addEventListener('click', () => { NG.gaveta.fechar(); NG.abrirVenda(l.venda_id); });
     const form = document.getElementById('form-contestacao');
