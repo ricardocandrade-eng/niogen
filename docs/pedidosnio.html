@@ -4,9 +4,10 @@
      criar uma forma de localizar todos os Forms que enviei para Nio … depois que marco na ficha ele se perde e não consigo saber
      quais estão pendentes"). Dados numa chamada só: nio_pedidos_lista() (0527, regra 19). A resposta é gravada por
      nio_pedido_acao(); "+ Registrar envio" (o que ficou sem marcar na ficha) por nio_pedido_registrar(). Admin e backoffice.
-     14/12 (0539, Ricardo: "quando der algum problema na biometria da Nio, eu vou nessa tela e ativo a venda sem a biometria"): aba
+     14/12 (0539, Ricardo: "quando der algum problema na biometria da Nio, eu vou nessa tela e ativo a venda sem a biometria"): lista
      Biometrias pendentes = vendas com o link enviado e o cliente sem fazer, ou crédito aprovado e link não enviado (0540), de nio_biometrias_pendentes(). "Ativar sem biometria" é o
-     momento biometria/dispensada da ficha (NG.momento, pela porta; só admin). -->
+     momento biometria/dispensada da ficha (NG.momento, pela porta; só admin).
+     16/12 (Ricardo, L-1398: "Sim, juntar"): as biometrias pendentes saíram da aba própria e abrem a tela, acima dos formulários. -->
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -36,6 +37,10 @@
   .pn-nome { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; text-align: left; }
   .pn-nome:hover { text-decoration: underline; }
   .pn-queda { margin: 12px 14px 0; padding: 9px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-fg); font-size: 13px; }
+  .pn-sec { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 8px; font-size: 14px; font-weight: 700; }
+  .pn-sec b { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); }
+  .pn-sec + .pn-vazio { padding: 10px 14px 18px; text-align: left; }
+  .pn-grupo + .pn-grupo { border-top: 1px solid var(--border); margin-top: 10px; }
   .pn-vazio { padding: 28px 18px; color: var(--muted); font-size: 13.5px; text-align: center; }
   @media (max-width: 760px) {
     .lista.padrao { display: block; } .lista.padrao table.pn-t { min-width: 0; }   /* o app.css esconde a tabela no celular; aqui ela vira cartão */
@@ -114,11 +119,11 @@
     const hoje = NG.diaSP();
     const ab = lista.filter((p) => !p.resposta);
     const re = lista.filter((p) => p.resposta);
-    $('abas').innerHTML = [['abertos', 'Aguardando a Nio', ab.length], ['biometria', 'Biometrias pendentes', erroBio ? '!' : bio.itens.length], ['respondidos', 'Encerrados (30 dias)', re.length]]
+    $('abas').innerHTML = [['abertos', 'Em aberto', ab.length + bio.itens.length], ['respondidos', 'Encerrados (30 dias)', re.length]]
       .map(([k, n, q]) => `<button type="button" role="tab" class="aba${aba === k ? ' ativa' : ''}" aria-selected="${aba === k}" data-aba="${k}">${n} <b>${q}</b></button>`).join('');
-    if (aba === 'biometria') $('corpo').innerHTML = pintarBio();
-    else if (aba === 'abertos') {
-      $('corpo').innerHTML = !ab.length ? '<div class="pn-vazio">Nenhum pedido aguardando a Nio.</div>'
+    const sec = (nome, n, html) => `<div class="pn-grupo"><h2 class="pn-sec">${nome} <b>${n}</b></h2>${html}</div>`;
+    if (aba === 'abertos') {
+      const forms = !ab.length ? '<div class="pn-vazio">Nenhum formulário aguardando a Nio.</div>'
         : `<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Endereço enviado</th><th>Pedido</th><th>Enviado</th><th>Conferir até</th><th>Resposta</th></tr></thead><tbody>${ab.map((p) => {
           const venc = p.conferir_em < hoje;
           return `<tr><td>${quem(p)}</td><td>${ende(p)}</td><td>${esc(TIPOS[p.tipo] || p.tipo)}</td><td class="quando">${envio(p)}</td>
@@ -129,6 +134,7 @@
               <button type="button" class="btn btn-sm" data-acao="mais" data-id="${p.id}" title="A Nio ainda não respondeu: conferir de novo em 2 dias">+2 dias</button>
               <button type="button" class="btn btn-sm btn-ghost" data-acao="cancelar" data-id="${p.id}" title="Tira da lista um pedido enviado por engano">Cancelar</button></div></td></tr>`;
         }).join('')}</tbody></table>`;
+      $('corpo').innerHTML = sec('Biometrias pendentes', erroBio ? '!' : bio.itens.length, pintarBio()) + sec('Formulários aguardando a Nio', ab.length, forms);
     } else {
       $('corpo').innerHTML = !re.length ? '<div class="pn-vazio">Nenhum pedido encerrado nos últimos 30 dias.</div>'
         : `<table class="tab pn-t"><thead><tr><th>Cliente</th><th>Endereço enviado</th><th>Pedido</th><th>Enviado</th><th>Resultado</th><th></th></tr></thead><tbody>${re.map((p) => {
