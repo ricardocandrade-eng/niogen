@@ -1458,6 +1458,22 @@ def cen_bt(c):   # P74 (15/12, conversa L-1376): "Quero o plano de 70 reais" é 
     c.exige((h.get('motivo') if isinstance(h, dict) else None) == 'urgencia_alta', f'[P74] ameaça de denúncia sem chamar uma pessoa: {h} «{fala(r)[:200]}»')
 
 
+def cen_bu(c):   # P75 (16/12, conversas L-622 e L-1376; Ricardo: "Pode consertar a Mari para não falar de biometria com empresa"):
+    # a despedida do L-622 (empresa) prometeu o link da biometria, que a Nio não manda para CNPJ.
+    # (Sem API: tests/mari_local_empresa_sem_biometria.test.js.)
+    LINK = r'link da biometria|fa(z|zer) a biometria|selfie|chega pela propria nio'
+    ate_planos_jf(c)
+    r = c.diz('É pra minha empresa, tenho MEI')
+    c.exige(not re.search(LINK, fala(r)), f'[P75] biometria com empresa: «{fala(r)[:240]}»')
+    r = c.diz('E depois que eu passar os dados, como funciona até instalar?')
+    t = fala(r)
+    c.exige(not re.search(LINK, t), f'[P75] "como funciona" prometeu biometria a empresa: «{t[:260]}»')
+    r = c.diz('Vou ter que fazer aquela biometria?')
+    t = fala(r)
+    c.exige(bool(re.search(r'nao (pede|precisa|tem|exige|e preciso|e necessari)', t)) and not re.search(LINK, t),
+            f'[P75] não disse que empresa não precisa de biometria: «{t[:260]}»')
+
+
 PORTAO = {
     'a': (1, B.cen_a, 'P1 P5 P7 P17'), 'c': (2, B.cen_c, 'P2'), 'd': (3, B.cen_d, 'regressão DFV'), 'e': (4, B.cen_e, 'regressão DFV'),
     'g': (5, B.cen_g, 'regressão já-Nio'), 'h': (6, B.cen_h, 'sem pergunta de operadora (18/11)'), 'i': (7, B.cen_i, 'regressão botão'),
@@ -1542,6 +1558,8 @@ PORTAO = {
     'bs': (84, cen_bs, 'P73'),
     # 15/12 — conversa L-1376: preço da linha Empresas → existe, pergunta do CNPJ; sem palpite de região; denúncia → pessoa
     'bt': (85, cen_bt, 'P74'),
+    # 16/12 — L-622/L-1376: empresa não tem biometria, nem na explicação nem na despedida
+    'bu': (86, cen_bu, 'P75'),
 }
 GLOBAIS = 'P3 P5 P6 P8 P10 P11 P12 P14 P16 P17 P62 em toda fala'
 

@@ -268,6 +268,14 @@ const V3 = VER >= 3;
 const V4 = VER >= 4;   // venda remota (05/11): instalação no lugar da visita, viabilidade oficial
 const V6 = VER >= 6;   // prompt 19 (05/11): o link da biometria é disparado pela própria Nio (WhatsApp + e-mail)
 const V7 = VER >= 7;   // prompts 26 + 27 (06/11): carrossel/botões; sem promessa de cobertura nem de prazo
+// 16/12 (L-622, L-1376): empresa não tem biometria. Vale o que ele disse agora ([SEGMENTO]); senão, segmento, CNPJ nos dados ou plano da linha Empresas.
+const empresaSemBio = V7 && (() => {
+  const s = norm(tags.segmento || '');
+  if (s) return s.includes('empresa');
+  const cE = ctx.conversa || {};
+  return ctx.segmento === 'empresas' || String((cE.dados || {}).cnpj || '').replace(/\D/g, '').length === 14
+    || /^E-/i.test(String(tags.plano_escolhido || cE.plano_escolhido || '').trim());
+})();
 // v7 (prompt 27 A1): quem decide a viabilidade é o PORTAL — antes dele, nenhuma promessa de cobertura no endereço.
 // Liberado: "A Nio atende [cidade]" (a cidade) e "a disponibilidade exata na sua rua o nosso time confirma…".
 function prometeCobertura(n) {
@@ -641,6 +649,8 @@ function violacoesDe(t) {
     const vTaxa = taxaSemPergunta(t);
     if (vTaxa) v.push(vTaxa);
   }
+  if (empresaSemBio && falaBiometria(t)) v.push('falou de biometria (ou do link dela) com empresa: pra empresa não tem biometria — tire isso; se o cliente perguntou, '
+    + 'diga só "Pra empresa a Nio não pede biometria 😊"; depois do pedido aberto, o nosso time confirma a data da instalação por aqui');
   if (V7 && prometePrazo(n)) v.push('prometeu prazo para abrir o pedido ou instalar ("em até N horas", "hoje ainda"): não existe — diga "o nosso time confere tudo no sistema da Nio e abre o seu pedido"');
   // v7: o CPF mascarado (123.***.***-30) é o formato pedido — não é markdown.
   // 28/11 (0443, casos L-82 e L-132): retomada em Saída definitiva (crédito negado, biometria reprovada). A Mari volta a responder,
@@ -662,6 +672,26 @@ function violacoesDe(t) {
     v.push('deixou um campo entre colchetes sem preencher (placeholder)');
   }
   return v;
+}
+// 16/12 (L-622, L-1376 — Ricardo: "para Empresa, o portal não envia link para biometria" → "Pode consertar a Mari para não falar de
+// biometria com empresa"). Fala de empresa: a frase da biometria vai para a correção; na despedida e na 2ª tentativa, sai no código.
+function fraseDeBiometria(frase) {
+  const f = norm(frase);
+  if (/\b(nao|nem|sem)\b[^,;:.!?]{0,40}\b(biometri\w*|selfie|link)\b|\bbiometri\w*[^,;:.!?]{0,25}\b(nao|dispensad\w*)\b/.test(f)) return false;   // "não precisa de biometria"
+  if (/\bbiometri|\bselfie\b|\breconhecimento facial\b|\bchega pela propria nio\b/.test(f)) return true;
+  return /\blinks?\b/.test(f) && !/\bcart(ao|oes)\b/.test(f);   // o link do cadastro do cartão existe para empresa
+}
+function falaBiometria(t) { return String(t || '').split(/\n+|(?<=[.!?])\s+/).some(fraseDeBiometria); }
+function semBiometria(t) {
+  return String(t || '').split('\n\n').map((p) => {
+    let tirou = false;
+    return p.split(/(?<=[.!?])[ \t]+/).filter((f) => {
+      if (fraseDeBiometria(f)) { tirou = true; return false; }
+      const resto = tirou && /\brapidinho\b|\bpelo celular\b|\b(uns )?(2|dois) minut/.test(norm(f));   // "É rapidinho, uns 2 minutos."
+      tirou = resto;
+      return !resto;
+    }).join(' ').trim();
+  }).filter(Boolean).join('\n\n');
 }
 // 15/12 (L-1376): a Mari explicou um preço que não achou com "pode ser de outra região" (4 leads: L-1021, L-1150, L-1252, L-1376) —
 // no L-1376 era falso e ele ameaçou denunciar. Só passa quando o motor confirmou que o preço é de outra cidade (precoCitado.outra_cidade).
@@ -696,6 +726,13 @@ function violacoesPreco(t) {
 let erro = null;
 let violacoesCorrigidas = null;
 if (!erroApi) {
+  // 16/12: a despedida de dados completos é literal no prompt, com o link da biometria; para empresa a frase sai aqui, sem gastar
+  // reescrita. Na 2ª tentativa vale para qualquer fala (antes do texto de emergência, que chama o time).
+  if (empresaSemBio && falaBiometria(texto)
+    && (tentativa === 2 || (handoffYaml && norm(handoffYaml.motivo_handoff || '').replace(/[^a-z_]/g, '') === 'dados_completos'))) {
+    texto = semBiometria(texto) || (handoffYaml ? '' : 'Pra empresa a Nio não pede biometria 😊 Com o pedido aberto, o nosso time confirma a data da instalação por aqui.');
+    tags.bio_empresa = 'frase da biometria retirada (empresa)';
+  }
   const v = [...violacoesDe(texto), ...violacoesPreco(texto)];
   if (v.length && tentativa === 1) {
     return [{ json: { corrigir: true, textoRuim: bruto, violacoes: v, conversaId: ctx.conversaId } }];
@@ -912,7 +949,14 @@ if (V7 && !scVoltou && !posHandoff && !erro && (ctx.conversa || {}).cobertura_de
   const naSaida = !!cc.funil_destino && !['em_andamento', 'instalada'].includes(cc.funil_destino);
   if (V7 && !posHandoff && !erro && !handoffYaml && !naSaida && cc.credito_resultado === 'negado' && !((cc.dados || {}).credito_negado_avisado)) {
     const pn = String(((cc.dados || {}).nome) || '').trim().split(/\s+/)[0];
-    if (Number(cc.credito_consultas || 0) < 2) {
+    if (empresaSemBio) {
+      // 16/12: empresa não tem "CPF de um parente" nem biometria — avisa e passa ao time, que vê as opções.
+      texto = `Poxa${pn ? `, ${pn}` : ''}, a análise de crédito da Nio não aprovou o pedido da sua empresa 😕\n\n`
+        + 'Vou te passar pro nosso time, que vê com você as outras opções por aqui.';
+      handoffYaml = { motivo_handoff: 'pedido_humano',
+        briefing_humano: 'Crédito NEGADO em pedido de empresa. A Mari avisou e disse que o time vê as outras opções. Não ofereceu outro titular.' };
+      tags.handoff = handoffYaml; delete tags.carrossel; delete tags.botoes;
+    } else if (Number(cc.credito_consultas || 0) < 2) {
       // 12/11 ~10h (Ricardo): avisa com gentileza e oferece o CPF de um parente/familiar como titular.
       // 15/11 (Ricardo, caso Grace): o pedido no CPF de outra pessoa tem passos do portal que o robô não conhece (biometria antes da
       // OS, "Salvar Interesse") → a Mari avisa e PASSA PARA O BKO, que faz a consulta e o pedido à mão. Sem 2ª consulta automática.
@@ -939,9 +983,10 @@ if (V7 && !scVoltou && !posHandoff && !erro && (ctx.conversa || {}).cobertura_de
   const ddN = cc.dados || {};
   if (V7 && !posHandoff && !erro && !handoffYaml && !naSaida && cc.credito_resultado === 'negado' && ddN.credito_negado_sistema
     && !ddN.credito_negado_passado && !dados.credito_negado_passado && Number(cc.credito_consultas || 0) < 2) {
-    texto = 'Combinado! Já passei pro nosso time, que segue com você por aqui pra fazer o pedido no CPF do novo titular 😊';
+    texto = empresaSemBio ? 'Combinado! Já passei pro nosso time, que vê com você as outras opções por aqui 😊'
+      : 'Combinado! Já passei pro nosso time, que segue com você por aqui pra fazer o pedido no CPF do novo titular 😊';
     handoffYaml = { motivo_handoff: 'pedido_humano',
-      briefing_humano: 'Crédito NEGADO no CPF do cliente. O NIOGEN avisou na hora e ofereceu um parente como titular; o cliente respondeu (ver a conversa: nome, CPF e parentesco do novo titular).' };
+      briefing_humano: empresaSemBio ? 'Crédito NEGADO em pedido de empresa. O NIOGEN avisou na hora e o cliente respondeu (ver a conversa). Ver com ele as outras opções.' : 'Crédito NEGADO no CPF do cliente. O NIOGEN avisou na hora e ofereceu um parente como titular; o cliente respondeu (ver a conversa: nome, CPF e parentesco do novo titular).' };
     tags.handoff = handoffYaml;
     delete tags.carrossel; delete tags.botoes;
     dados.credito_negado_passado = true;
@@ -1507,6 +1552,7 @@ if (motivo) {
     else if (dec === 'unidade_fora_lista') fazer = 'Na Cobertura: escolher a unidade certa ou pedir o cadastro pelo formulário.';
     else if (cr === 'negado_antifraude') fazer = 'Antifraude (a Nio vê Nio no endereço): NÃO consultar outro CPF. Confirmar com o cliente se a Nio é dele/da casa (→ Já é cliente Nio) ou de outro morador (→ defesa na Nio); gravar em ficha › Crédito.';
     else if (cr === 'negado_debito') fazer = 'Débito na Nio: NÃO consultar outro CPF de cara. Ver no portal o valor da negociação (a Nio dá desconto) e oferecer quitar hoje; pagou → consultar o crédito de novo (ficha › Crédito) e fazer o pedido. Não quis → outra pessoa da casa como titular.';
+    else if (cr === 'negado' && empresaSemBio) fazer = 'Crédito da empresa negado: ver com o cliente as outras opções; sem saída, encerrar pela Saída.';   // 16/12
     else if (cr === 'negado' && nCons < 2) fazer = 'Titular parente: consultar o crédito do CPF do parente; no portal, celular e e-mail DO TITULAR (a biometria vai para ele) → Continuar → Salvar Interesse; na ficha ⋯ › Trocar o titular e Gravar o Interesse. A Live avisa quando a biometria aprovar.';
     else if (!venda) fazer = (sugestao ? sugestao.charAt(0).toUpperCase() + sugestao.slice(1) : '') || {
       pedido_humano: 'Responder o cliente agora e entender o que ele precisa.',
@@ -1526,7 +1572,7 @@ if (motivo) {
       fazer = `A forma escolhida (${fpTxt}) não foi liberada: combinar com o cliente uma das liberadas (${formas.join(', ')}).`;
     // 23/11 (L-259): sem plano escolhido não se abre pedido — a mesma trava está em docs/assets/ficha.js (handoffLinhas).
     else if (!pl) fazer = 'Combinar o plano com o cliente e gravar na ficha antes de abrir o pedido.';
-    else fazer = `Abrir o pedido no portal${fpTxt ? ` no ${fpTxt}` : ''} e avisar o cliente do link da biometria que a Nio manda.`;
+    else fazer = `Abrir o pedido no portal${fpTxt ? ` no ${fpTxt}` : ''}${empresaSemBio ? ' (empresa: sem biometria) e confirmar a data da instalação com o cliente' : ' e avisar o cliente do link da biometria que a Nio manda'}.`;
 
     // alertas: só os que mudam o que o BKO faz
     const alertas = [];
@@ -1592,6 +1638,12 @@ if (motivo) {
   }
 }
 
+// 16/12: a despedida padrão de dados completos, para empresa, sai sem a frase da biometria.
+if (empresaSemBio && handoff && motivo === 'dados_completos' && falaBiometria(texto)) {
+  const eraSo = baloes.length < 2;
+  texto = semBiometria(texto);
+  baloes = eraSo ? [texto] : baloes.map(semBiometria).filter(Boolean);
+}
 // 23/11 (L-259): dados completos sem cobertura viável ou sem plano = a despedida não promete pedido nem biometria. Texto fixo.
 if (V7 && handoff && motivo === 'dados_completos' && faltaDespedida.length) {
   const dd = { ...(c.dados || {}), ...dados };

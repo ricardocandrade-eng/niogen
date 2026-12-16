@@ -42,11 +42,13 @@ const NOME = {
 // Prompt 18 (C8): a revenda não cobra nem manda link de pagamento.
 // Prompt 19: o link da biometria também não é nosso — a própria Nio dispara (WhatsApp + e-mail) na hora do pedido.
 // O briefing vem do modelo; o prompt v6 já proíbe, e isto tira o resto ("enviar o link de biometria e de pagamento").
+// 16/12: empresa (segmento, CNPJ ou plano E-) não tem biometria — a troca não põe esse link na nota dela.
+const semBio = b.segmento === 'empresas' || String((b.dados || {}).cnpj || '').replace(/\D/g, '').length === 14 || /^E-/i.test(String(b.plano_escolhido || ''));
 const semPagamento = (t) => String(t || '')
   .replace(/\s*(?:,|\be\b|\bou\b)\s*(?:o\s+|um\s+)?(?:link\s+)?(?:de|do)\s+pagamento(?:\s+seguro)?/gi, '')
   .replace(/\b(?:enviar|mandar|encaminhar)\s+(?:ao\s+cliente\s+|para\s+o\s+cliente\s+|pro\s+cliente\s+)?(?:o\s+)?links?\s+(?:de|da|do)\s+(?:biometria|pagamento)(?:\s+seguro)?/gi,
-    'avisar o cliente do link da biometria que a Nio dispara')
-  .replace(/\blinks?\s+de\s+pagamento(?:\s+seguro)?/gi, 'link da biometria (da Nio)');
+    semBio ? 'avisar o cliente que o pedido foi aberto' : 'avisar o cliente do link da biometria que a Nio dispara')
+  .replace(/\blinks?\s+de\s+pagamento(?:\s+seguro)?/gi, semBio ? 'pedido aberto' : 'link da biometria (da Nio)');
 
 // Prompt 18 (B4): dados completos e venda NÃO criada (duplicidade ou outro erro) → a nota começa com o aviso e traz o
 // link da venda que já existe, para o backoffice decidir.

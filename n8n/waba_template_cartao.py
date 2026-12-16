@@ -15,7 +15,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import waba_template_oportunidade as w   # noqa: E402  (sql, graph, WABA_NIO)
 
-NOME = 'nio_cartao_cadastro'
+# 16/12 (0552): --empresa = o mesmo aviso sem falar de biometria (empresa não tem).
+NOME = 'nio_cartao_cadastro_empresa' if '--empresa' in sys.argv else 'nio_cartao_cadastro'
 EXEMPLO = ['Ana', 'segunda-feira, 16/11', 'tarde, 13h às 17h']
 
 

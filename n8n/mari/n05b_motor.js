@@ -489,6 +489,12 @@ if (V7 && !posVenda && temFoto) {
     + 'Achou em Empresas → o plano existe aqui: diga isso e pergunte "Você tem CNPJ ou MEI?". Não achou → diga só que não está na tabela daqui, sem palpite de região, época ou promoção.');
 }
 L.push(`segmento: ${seg}${seg === 'empresas' ? ` | mei: ${conv.mei === true ? 'sim' : conv.mei === false ? 'nao' : 'não perguntado'}` : ''}`);
+// 16/12 (L-622, L-1376 — Ricardo: "para Empresa, o portal não envia link para biometria"): empresa não faz biometria.
+// Mesma conta do 7 · Extrair (empresaSemBio): segmento, CNPJ nos dados ou plano da linha Empresas.
+if (V7 && (seg === 'empresas' || String(((conv.dados || {}).cnpj) || '').replace(/\D/g, '').length === 14 || /^E-/i.test(String(conv.plano_escolhido || '')))) {
+  L.push('biometria_empresa: NÃO TEM — a Nio não pede biometria nem manda link de biometria para empresa (CNPJ/MEI). Não toque no assunto, nem na despedida. '
+    + 'Só se o cliente perguntar: "Pra empresa a Nio não pede biometria 😊". Depois dos dados, o nosso time abre o pedido e confirma a data da instalação por aqui.');
+}
 L.push(`plano_escolhido: ${planoSel ? `${planoSel.codigo} — ${nomeCurto(planoSel.nome)} — ${R(planoSel.preco)}${!btu && planoSel.preco_cartao != null ? ` (cartão ${R(planoSel.preco_cartao)})` : ''}` : '—'}`);
 if (planoSel && conv.forma_pagamento) {
   // Preço da forma já escolhida (cartão em cidade Regular = preco_cartao), calculado aqui — o modelo só copia.
