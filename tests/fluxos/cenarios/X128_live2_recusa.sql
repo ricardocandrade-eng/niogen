@@ -22,6 +22,9 @@ select sim.confere('recusa sem resposta do time ainda é Responder', (:'l1')::js
 select public.backoffice_responder(:'c', 'Que pena! Se mudar de ideia, pode contar comigo.');
 select sim.fila_rodar();
 select sim.como('servico');
+-- 16/12: a cutucada (3 h) conta só o horário do time; sem isto o cenário ficava vermelho rodando antes das 9h
+delete from public.config_regras where chave = 'time_horario';
+insert into public.config_regras (chave, valor, descricao) values ('time_horario', '{"1":[0,24],"2":[0,24],"3":[0,24],"4":[0,24],"5":[0,24],"6":[0,24],"7":[0,24]}', 'X128');
 select sim.passa(:'c', '14 hours');
 select sim.tique();
 select sim.como('backoffice');

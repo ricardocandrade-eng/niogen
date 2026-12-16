@@ -712,7 +712,12 @@
     // portal pedindo nascimento ou nome da mãe vazio = para (não coletamos)
     const pede = [...document.querySelectorAll('input')].filter(visivelBox).find((i) => /nascimento|m[aã]e/i.test(`${i.name} ${i.placeholder} ${[...nomesDoCampo(i)].join(' ')}`) && !i.value.trim() && !i.disabled);
     if (pede) throw new Parada('popup', 'O portal pede nascimento ou nome da mãe — pergunte ao cliente e preencha você.');
-    await avancar();
+    if (v.cliente.empresa || digitos(v.cliente.documento).length === 14) {
+      // 0.14.0 (0548, Ricardo 15/12): empresa tem campos próprios (CPF do sócio, Inscrição Estadual) que a condução não conhece — a pessoa
+      // preenche e avança; a condução só espera a Etapa 4 (ou um aviso do portal). Nenhum clique novo.
+      await pausaHumano('cadastro', 'Empresa: preencha o CPF do sócio e o que o portal pedir da empresa, e clique Avançar você. Eu sigo quando a Etapa 4 abrir.',
+        () => popupAtual() || porNome('contato'), 15 * 60000);
+    } else await avancar();
     progresso('Etapa 3 · verificando duplicidade de pedido (25–30 s).');
     const r = await esperaAte(() => { const pp = popupAtual(); if (pp) return { pp }; return porNome('contato') ? { ok: true } : null; }, 60000, 'duplicidade');
     if (r.pp) pararPorPopup(r.pp);
@@ -757,7 +762,9 @@
     const forma = T.formaDaVenda(v.oferta.forma_pagamento);
     if (cls === 'aprovado_cartao' && forma.valor !== 'CREDITO') throw new Parada('credito', 'Crédito aprovado só para cartão, e a venda é em boleto. Combine com o cliente (troque a forma na ficha) antes de seguir.', { classe: cls });
     // O Continuar deste popup manda a biometria ao cliente: o clique é do humano. Retoma quando a Etapa 5 aparecer.
-    await pausaHumano('biometria', 'Crédito aprovado (já gravado no NIOGEN). O próximo clique (Continuar) manda a biometria ao cliente — clique você. Eu sigo quando a Etapa 5 abrir.',
+    await pausaHumano('biometria', v.cliente.empresa || digitos(v.cliente.documento).length === 14
+      ? 'Crédito aprovado (já gravado no NIOGEN). Empresa não tem biometria: confira o aviso do portal e clique Continuar você. Eu sigo quando a Etapa 5 abrir.'
+      : 'Crédito aprovado (já gravado no NIOGEN). O próximo clique (Continuar) manda a biometria ao cliente — clique você. Eu sigo quando a Etapa 5 abrir.',
       () => !popupAtual() && document.querySelector('input[name="radio-group"]'), 15 * 60000);
   }
   // 20/11: o crédito pelas formas de pagamento que o portal liberou na Etapa 5 (só lê — o c5 usa o mesmo teste). Só cartão → so_cartao;

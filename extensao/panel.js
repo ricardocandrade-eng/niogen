@@ -58,7 +58,7 @@
   const PDV = { uf: 'MG', codigo: '1069521', nome: 'DHARMA TELECOM LTDA' };
   const ETAPA_MARI = { abertura: 'abertura', endereco: 'endereço', elegibilidade: 'elegibilidade', planos: 'planos', coleta: 'coletando dados',
     resumo: 'resumo', handoff: 'handoff', retomada: 'retomada' };
-  const COLS_CONV = 'id,telefone,nome_contato,status,etapa,cep,numero,complemento,endereco_cep,cidade,uf,cluster,plano_escolhido,forma_pagamento,'
+  const COLS_CONV = 'id,telefone,nome_contato,status,etapa,segmento,mei,cep,numero,complemento,endereco_cep,cidade,uf,cluster,plano_escolhido,forma_pagamento,'
     + 'visita_preferencia,instalacao_preferencia,dados,venda_id,chatwoot_conversation_id,chatwoot_status,handoff_motivo,updated_at,ultima_msg_lead_at,'
     + 'venda:vendas(status,nio_pedido,cliente_nome)';
 
@@ -229,10 +229,19 @@
   const ehVendaAntesDaOS = () => !!S.venda && !!S.dados && !!S.dados.venda_id && S.dados.status === '0_qualificado' && ['admin', 'backoffice'].includes(S.perfil);
   const podeSincronizar = () => ehLeadSemVenda() || ehVendaAntesDaOS();
   let planosCache = null, lidoOcupado = false, lidoUltimo = '';
+  // 0.14.0: o portal está com um CNPJ e a ficha (de empresa) ainda com CPF → o número lido entra no campo do CNPJ, à espera do clique
+  function cnpjDoPortal(L) {
+    const x = so(L && L.documento);
+    if (x.length !== 14 || !faltaCnpj()) return false;
+    const f = formEmpresa();
+    if (!f.cnpj) { f.cnpj = fmtDoc(x); f.doPortal = true; desenha(); }
+    return true;
+  }
   async function sincronizaVenda() {
     const d = S.dados, vid = d.venda_id;
     const r = await mandar({ tipo: 'lidos?' });
     const L = (r && r.lidos) || {};
+    if (cnpjDoPortal(L)) return null;   // 0.14.0: grava depois que o CNPJ entrar na ficha
     const vazio = (x) => !String(x == null ? '' : x).trim();
     const v = d.viabilidade || {}, k = d.contato || {}, o = d.oferta || {};
     const campos = {};
@@ -274,6 +283,7 @@
       const c = S.conversa, d = c.dados || {};
       const r = await mandar({ tipo: 'lidos?' });
       const L = (r && r.lidos) || {};
+      if (cnpjDoPortal(L)) return null;
       const vazio = (x) => !String(x == null ? '' : x).trim();
       const campos = {};
       if (L.nome && vazio(d.nome)) campos.nome = L.nome;
@@ -435,6 +445,9 @@
   const matriculaDaVenda = () => MATRICULA_PAP;
   const faltaDe = (d) => ({ falta: true, rot: d });
 
+  // 0.14.0 (0548, Ricardo 15/12, L-1376): venda de empresa = CNPJ, plano da linha Empresas ou segmento MEI/NMEI (quem decide é o banco)
+  const ehEmpresa = () => !!(S.dados && S.dados.cliente && (S.dados.cliente.empresa || S.dados.cliente.tipo === 'CNPJ'));
+  const faltaCnpj = () => ehEmpresa() && so(S.dados.cliente.documento).length !== 14;
   // linhas de exibição: [rótulo, valor, obrigatório, só conferência]
   function linhasEtapa(n) {
     const d = S.dados; if (!d) return [];
@@ -447,7 +460,10 @@
       case 2: { const end = [v.logradouro, v.bairro, [v.cidade, v.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ');
         return [['CEP', fmtCep(v.cep), true], ['Número', v.numero || '', true], ...(v.complemento ? [['Complemento', v.complemento, false]] : []),
           ['Referência', v.referencia || '', true], ...(end ? [['Conferir', end, false, true]] : [])]; }
-      case 3: return [[c.tipo, c.documento ? fmtDoc(c.documento) : '', true], ['Nome (Receita)', c.nome || '', true, true]];
+      // 0.14.0 (0548, L-1376): empresa pede CNPJ e o CPF do sócio; o CPF de quem falou não serve no lugar do CNPJ
+      case 3: return [faltaCnpj() ? ['CNPJ', '', true] : [c.tipo, c.documento ? fmtDoc(c.documento) : '', true],
+        ...(ehEmpresa() ? [['CPF do sócio', c.cpf_socio ? fmtDoc(c.cpf_socio) : faltaCnpj() && c.documento ? fmtDoc(c.documento) : '', true]] : []),
+        ['Nome (Receita)', c.nome || '', true, true]];
       case 4: return [['Celular', k.celular ? fmtCel(k.celular) : '', true], ['E-mail', k.email || '', true]];
       case 5: case 6: { const ad = (o.adicionais || []).map((a) => `${a.nome} × ${a.qtd}`).join(', ');
         return [['Plano', o.plano || '', true], ...(ad ? [['Adicionais', ad, false]] : []),
@@ -483,7 +499,7 @@
       } else lista.push({ id: 'compl_op', modo: 'opcao', textos: ['Sem complemento'] });
       return lista;
     }
-    if (n === 3) return [{ id: 'doc', ph: ['CPF', 'CPF/CNPJ', 'CNPJ'], valor: c.documento || '', numerico: true }];
+    if (n === 3) return [{ id: 'doc', ph: ['CPF', 'CPF/CNPJ', 'CNPJ'], valor: faltaCnpj() ? '' : c.documento || '', numerico: true }];
     if (n === 4) {
       const cel = celular(k.celular);
       return [
@@ -557,7 +573,9 @@
       pdv: { ...PDV, matricula: MATRICULA_PAP, vendedor: MATRICULA_NOME },
       viabilidade: { cep: vazio(c.cep), numero: vazio(c.numero), complemento: vazio(c.complemento), referencia: vazio(d.referencia),
         logradouro: ec.logradouro || null, bairro: ec.bairro || null, cidade: c.cidade || ec.localidade || null, uf: c.uf || ec.uf || null },
-      cliente: { tipo: doc.length === 14 ? 'CNPJ' : 'CPF', documento: doc || null, nome: d.nome || c.nome_contato || null },
+      cliente: { tipo: doc.length === 14 ? 'CNPJ' : 'CPF', documento: doc || null, nome: d.nome || c.nome_contato || null,
+        empresa: doc.length === 14 || c.segmento === 'empresas' || /^E-/.test(c.plano_escolhido || ''), cpf_socio: so(d.cpf_socio) || null,
+        segmento: c.mei === true ? 'MEI' : c.segmento === 'empresas' ? 'NMEI' : 'PF' },
       contato: { celular: so(d.telefone || c.telefone) || null, email: vazio(d.email) },
       oferta: { plano: plano || null, adicionais: [], forma_pagamento: c.forma_pagamento || null },
       agendamento: { preferencia: vazio(c.instalacao_preferencia || c.visita_preferencia) },
@@ -745,6 +763,7 @@
       if (mesma) {
         S.registro = { ...(S.registro || {}), [qual]: resultado };
         S.feitas[qual === 'viabilidade' ? 2 : 3] = true; salvaJornada();
+        S.fech = null;   // 0.14.0: o fechamento relê crédito e biometria
         await carregaPorta();
       }
       aviso(`${(r && r.resumo) || 'Registrado no NIOGEN'}${r && r.aviso ? ` · ${r.aviso}` : ''}`, r && r.aviso ? 'bad' : 'ok');
@@ -768,7 +787,7 @@
     const v = d.viabilidade, f = [];
     if (!v.cep) f.push('CEP');
     if (!v.numero) f.push('número (ou "sem número")');
-    if (!d.cliente.documento) f.push('CPF');
+    if (faltaCnpj()) f.push('CNPJ (etapa 3)'); else if (!d.cliente.documento) f.push('CPF');
     if (!d.contato.celular) f.push('celular');
     if (!d.contato.email) f.push('e-mail');
     if (!d.oferta.plano) f.push('plano');
@@ -1195,8 +1214,61 @@
         h('ul', { class: 'lista' }, CHECKLIST.map((x) => h('li', {}, x)))) : null,
       // 0.13.0: a etapa 7 é a tela única de fechamento — plano, forma, OS, data e período, já preenchidos com o que a ficha e o
       // portal têm. Nada é clicado no portal por este bloco.
+      n === 3 || (n === 7 && faltaCnpj()) ? blocoEmpresa() : null,
       n === 7 ? fechamento(idVenda) : null,
       acao, resultados, registroNiogen(n));
+  }
+  // 0.14.0 (0548, Ricardo 15/12, L-1376: "ao ativar pela extensão, também não existe campo para o CNPJ"): CNPJ, CPF do sócio e tipo,
+  // gravados no NIOGEN (venda: venda_empresa_gravar, antes ou depois da OS; lead: lead_corrigir). Nada é escrito no portal por aqui.
+  function formEmpresa() {
+    const c = (S.dados && S.dados.cliente) || {}, chave = (S.dados && (S.dados.venda_id || S.dados.conversa_id)) || '';
+    if (!S.empForm || S.empForm.chave !== chave) {
+      const doc = so(c.documento);
+      S.empForm = { chave, aberto: false, cnpj: doc.length === 14 ? fmtDoc(doc) : '', socio: fmtDoc(c.cpf_socio || (doc.length === 11 ? doc : '')),
+        tipo: c.segmento === 'MEI' ? 'MEI' : c.segmento === 'NMEI' && doc.length === 14 ? 'NMEI' : '' };
+    }
+    return S.empForm;
+  }
+  function blocoEmpresa() {
+    if (!S.dados || !(S.dados.venda_id || ehLeadSemVenda()) || !['admin', 'backoffice'].includes(S.perfil)) return null;
+    const f = formEmpresa(), completa = ehEmpresa() && !faltaCnpj() && S.dados.cliente.cpf_socio;
+    if (!f.aberto && (completa || !ehEmpresa())) {
+      return h('div', { class: 'registro' }, h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { f.aberto = true; desenha(); } }, completa ? 'Corrigir dados da empresa' : 'É empresa: gravar CNPJ'));
+    }
+    const campo = (rot, el, chip) => h('label', { class: 'fech-campo' }, h('span', { class: 'fech-rot' }, rot, ' ', chip || null), el);
+    return h('div', { class: 'registro fech' },
+      campo('CNPJ', h('input', { id: 'em-cnpj', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '14 números', value: f.cnpj, oninput: (ev) => { f.cnpj = ev.target.value; f.doPortal = false; } }),
+        f.doPortal ? h('span', { class: 'chip ok' }, 'do portal') : null),
+      campo('CPF do sócio', h('input', { id: 'em-socio', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '11 números', value: f.socio, oninput: (ev) => { f.socio = ev.target.value; } })),
+      campo('Tipo', h('select', { id: 'em-tipo', onchange: (ev) => { f.tipo = ev.target.value; } },
+        [['', 'Escolher…'], ['MEI', 'MEI'], ['NMEI', 'Empresa (ME, LTDA e outras)']].map(([v, t]) => h('option', { value: v, selected: f.tipo === v }, t)))),
+      h('span', { class: 'sub' }, 'Empresa não faz biometria: o NIOGEN pula essa etapa.'),
+      h('div', { class: 'acoes' }, h('button', { class: 'btn btn-acc grow', type: 'button', disabled: S.ocupado, onclick: gravaEmpresa }, 'Gravar CNPJ no NIOGEN')));
+  }
+  async function gravaEmpresa() {
+    const f = formEmpresa(), cnpj = so(f.cnpj), socio = so(f.socio);
+    const para = (t) => { aviso(t, 'bad'); desenha(); };
+    if (cnpj.length !== 14) return para('Informe o CNPJ com 14 números.');
+    if (socio && socio.length !== 11) return para('O CPF do sócio tem 11 números.');
+    if (!f.tipo) return para('Escolha o tipo: MEI ou Empresa.');
+    const vendaId = S.dados.venda_id, c = S.conversa;
+    S.ocupado = true; aviso(''); desenha();
+    try {
+      let r;
+      if (vendaId) {
+        r = await rpc('venda_empresa_gravar', { p_venda: vendaId, p_cnpj: cnpj, p_cpf_socio: socio || null, p_mei: f.tipo === 'MEI' });
+        const nd = await rpc('dados_portal', { p_venda_id: vendaId });
+        if (nd && S.dados && S.dados.venda_id === vendaId) S.dados = nd;
+      } else {
+        r = await rpc('lead_corrigir', { p_conversa: c.id, p_campos: { cpf: cnpj, mei: f.tipo === 'MEI', ...(socio ? { cpf_socio: socio } : {}) } });
+        const q = await api(`/rest/v1/mari_conversas?select=${encodeURIComponent(COLS_CONV)}&id=eq.${encodeURIComponent(c.id)}`);
+        if (q && q[0] && S.conversa && S.conversa.id === c.id && !S.venda) { S.conversa = q[0]; S.dados = dadosDaConversa(q[0], await planoDaConversa(q[0])); }
+      }
+      S.empForm = null; lidoUltimo = '';
+      await carregaPorta();
+      aviso(`${(r && r.resumo) || 'CNPJ gravado'}${r && r.aviso ? ` · ${r.aviso}` : ''}`, r && r.aviso ? 'bad' : 'ok');
+    } catch (e) { aviso(`O NIOGEN não gravou o CNPJ: ${e.message}`, 'bad'); }
+    S.ocupado = false; desenha();
   }
   // 0092: botões "registrar no NIOGEN" das etapas 2 (viabilidade) e 3 (crédito). Só com venda aberta no painel.
   function registroNiogen(n) {
@@ -1256,7 +1328,8 @@
         const planos = (await api('/rest/v1/config_planos?select=id,codigo,nome,preco,preco_cartao,cluster&ativo=eq.true&order=preco.asc').catch(() => null)) || [];
         let vendaPlano = null;
         if (S.dados && S.dados.venda_id) {
-          const v = await api(`/rest/v1/vendas?id=eq.${encodeURIComponent(S.dados.venda_id)}&select=plano_id`).catch(() => null);
+          const v = await api(`/rest/v1/vendas?id=eq.${encodeURIComponent(S.dados.venda_id)}&select=plano_id,status,nio_os,instalacao_agendada_para,instalacao_turno,forma_pagamento,credito_resultado,biometria_status`).catch(() => null);
+          fe.venda = (v && v[0]) || null;
           const pid = v && v[0] && v[0].plano_id;
           vendaPlano = (planos.find((p) => p.id === pid) || {}).codigo || null;
         }
@@ -1270,6 +1343,14 @@
         fe.todos = planos; fe.vendaPlano = vendaPlano; fe.lido = lido;
         const f = formFech();
         if (!f.plano) { f.plano = atual || lido || ''; f.de.plano = atual ? 'ficha' : lido ? 'portal' : ''; }
+        // 0.14.0: o que a venda já tem gravado aparece nos campos (antes a tela escondia tudo)
+        const vg = fe.venda || {};
+        if (vg.nio_os && !f.os) { f.os = String(vg.nio_os); f.de.os = 'ficha'; }
+        if (vg.forma_pagamento && !f.forma) { f.forma = vg.forma_pagamento; f.de.forma = 'ficha'; }
+        if (vg.instalacao_agendada_para && !f.dia) {
+          f.dia = new Date(vg.instalacao_agendada_para).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); f.de.dia = 'ficha';
+          f.periodo = vg.instalacao_turno === 'tarde' ? '13:00' : '08:00'; f.de.periodo = 'ficha';
+        }
       } catch (e) { /* a tela abre mesmo sem a lista: o plano fica para escolher */ }
       if (S.fech === fe) { fe.pronto = true; desenha(); }
     })();
@@ -1280,12 +1361,19 @@
     const linkFicha = idVenda ? h('a', { class: 'btn btn-sm', target: '_blank', rel: 'noopener', href: `${NIOGEN_URL}/vendas.html#venda=${encodeURIComponent(idVenda)}` }, 'Abrir a ficha') : null;
     const lead = ehLeadSemVenda();   // 0.10.0: lead sem venda — o botão vira a venda e grava tudo de uma vez
     if ((!S.venda || !idVenda) && !lead) return h('div', { class: 'dica' }, h('div', {}, 'Abra a venda no painel para fechar o pedido aqui.'), linkFicha);
+    // 0.14.0 (Ricardo, 15/12: "a extensão deve sempre abrir os campos para gravar a OS, Forma de Pagamento e agendamento"): os campos
+    // ficam sempre abertos. O que falta no NIOGEN vira nota com o botão que resolve; quem aceita ou recusa é o banco, no clique.
     const feito = (S.registro || {}).os_agendar;
-    if (feito) return h('div', { class: 'registro' }, h('span', { class: 'sub ok' }, `✓ ${feito}`), linkFicha);
-    const pOs = lead ? null : porta('momento:os_agendar');   // lead: a situação muda ao virar venda — quem responde é o banco, no clique
-    if (pOs && !pOs.ok) return h('div', { class: 'registro' }, h('div', { class: 'aviso bad' }, `Ainda não dá para fechar: ${pOs.frase || 'não vale nesta situação'}`), linkFicha);
     carregaFechamento();
-    const f = formFech(), fe = S.fech || {};
+    const f = formFech(), fe = S.fech || {}, vg = fe.venda || {};
+    const temOs = !lead && !!vg.nio_os;   // já tem OS: aqui só a data e o período mudam (Reagendar)
+    const pOs = lead ? null : porta(temOs ? 'momento:agendar' : 'momento:os_agendar');   // lead: quem responde é o banco, no clique
+    const nota = pOs && !pOs.ok ? h('div', { class: 'aviso bad' }, `Falta no NIOGEN: ${pOs.frase || 'não vale nesta situação'}`) : null;
+    const semCredito = !!nota && !temOs && fe.pronto && !['aprovado', 'so_cartao'].includes(vg.credito_resultado);
+    const bio = (res, rot, dica) => { const p = porta(`momento:biometria:${res}`); return p && !p.ok ? null
+      : h('button', { class: 'btn btn-sm', type: 'button', disabled: S.ocupado, title: dica, onclick: () => registraBio(res) }, S.bioConf === res ? 'Confirmar' : rot); };
+    const faltaBio = !!nota && !temOs && !semCredito && fe.pronto && !ehEmpresa() && vg.biometria_status !== 'validada'
+      ? h('div', { class: 'acoes' }, bio('validada', 'Biometria aprovada', 'O portal ou o GED360 mostra a biometria aprovada'), bio('dispensada', 'Nio liberou sem biometria', 'Sistema de biometria da Nio fora do ar')) : null;
     const de = (k) => (f.de[k] === 'portal' ? h('span', { class: 'chip ok' }, 'do portal') : f.de[k] === 'ficha' ? h('span', { class: 'chip' }, 'da ficha') : null);
     const mudou = (k) => (ev) => { f[k] = ev.target.value; f.de[k] = ''; };
     const campo = (rot, k, el) => h('label', { class: 'fech-campo' }, h('span', { class: 'fech-rot' }, rot, ' ', de(k)), el);
@@ -1294,10 +1382,13 @@
     const planoEl = travado ? h('input', { type: 'text', value: nomePlano(fe.vendaPlano), disabled: true })
       : sel('plano', [['', fe.pronto ? 'Escolher…' : 'Carregando…'], ...(fe.planos || []).map((p) => [p.codigo, `${p.nome} — R$ ${brl(p.preco)}`])], 'fe-plano');
     return h('div', { class: 'registro fech' },
+      feito ? h('span', { class: 'sub ok' }, `✓ ${feito}`) : temOs ? h('span', { class: 'sub ok' }, `✓ OS ${vg.nio_os} já gravada${vg.instalacao_agendada_para ? '' : ' · falta a data da instalação'}`) : null,
+      nota, semCredito ? registroNiogen(3) : null, faltaBio,
       campo('Plano', travado ? '_' : 'plano', planoEl),
       travado && fe.lido && fe.lido !== fe.vendaPlano ? h('div', { class: 'aviso bad' }, `O portal está com ${nomePlano(fe.lido)}; a venda está com ${nomePlano(fe.vendaPlano)}. Confira antes de gravar — trocar o plano da venda é na ficha.`) : null,
-      campo('Forma de pagamento', 'forma', sel('forma', [['', 'Escolher…'], ...Object.entries(FORMAS).map(([k, x]) => [k, x[0]])], 'fe-forma')),
-      campo('Nº da OS', 'os', h('input', { id: 'fe-os', type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '8 dígitos', value: f.os || '', oninput: mudou('os') })),
+      campo('Forma de pagamento', 'forma', temOs ? h('input', { type: 'text', value: (FORMAS[vg.forma_pagamento] || ['—'])[0], disabled: true })
+        : sel('forma', [['', 'Escolher…'], ...Object.entries(FORMAS).map(([k, x]) => [k, x[0]])], 'fe-forma')),
+      campo('Nº da OS', 'os', h('input', { id: 'fe-os', type: 'text', disabled: temOs, inputmode: 'numeric', autocomplete: 'off', placeholder: '8 dígitos', value: f.os || '', oninput: mudou('os') })),
       h('div', { class: 'fech-2' },
         campo('Data da instalação', 'dia', h('input', { id: 'fe-dia', type: 'date', value: f.dia || '', oninput: mudou('dia') })),
         campo('Período', 'periodo', sel('periodo', PERIODOS, 'fe-periodo'))),
@@ -1305,9 +1396,32 @@
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!f.semAviso, onchange: (ev) => { f.semAviso = ev.target.checked; } }),
         ' Já avisei o cliente (o NIOGEN não manda aviso)'),
       h('div', { class: 'acoes' },
-        h('button', { class: 'btn btn-acc grow', type: 'button', disabled: S.ocupado, title: pOs && pOs.efeito ? `Vai acontecer: ${pOs.efeito}` : null, onclick: () => gravaFechamento() }, lead ? 'Virar venda e gravar' : 'Gravar no NIOGEN'),
-        lead ? null : h('button', { class: 'btn btn-sm', type: 'button', disabled: S.ocupado, title: 'Grava só o nº da OS; a data e o período entram depois', onclick: () => gravaFechamento({ soOS: true }) }, 'Só a OS'),
+        h('button', { class: 'btn btn-acc grow', type: 'button', disabled: S.ocupado, title: pOs && pOs.efeito ? `Vai acontecer: ${pOs.efeito}` : null, onclick: () => (temOs ? gravaAgenda() : gravaFechamento()) }, lead ? 'Virar venda e gravar' : temOs ? 'Gravar a data' : 'Gravar no NIOGEN'),
+        lead || temOs ? null : h('button', { class: 'btn btn-sm', type: 'button', disabled: S.ocupado, title: 'Grava só o nº da OS; a data e o período entram depois', onclick: () => gravaFechamento({ soOS: true }) }, 'Só a OS'),
         linkFicha));
+  }
+  // 0.14.0: venda que já tem OS — grava só a data e o período (momento agendar, o mesmo Reagendar da ficha)
+  async function gravaAgenda() {
+    const f = formFech(), vendaId = S.dados.venda_id;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.dia || '')) { aviso('Informe a data da instalação.', 'bad'); desenha(); return; }
+    S.ocupado = true; aviso(''); desenha();
+    try {
+      const r = await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'agendar', p_dados: { dia: f.dia, periodo: f.periodo || '08:00', origem: 'extensao', sem_aviso: !!f.semAviso } });
+      S.fech = null; await carregaPorta();
+      aviso(`Gravado no NIOGEN${r && r.resumo ? ` · ${r.resumo}` : ''}${r && r.aviso ? ` · ${r.aviso}` : ''}`, r && r.aviso ? 'bad' : 'ok');
+    } catch (e) { aviso(`O NIOGEN não gravou: ${e.message}`, 'bad'); }
+    S.ocupado = false; desenha();
+  }
+  // 0.14.0: biometria pelo fechamento, em dois cliques (o mesmo momento da ficha)
+  async function registraBio(res) {
+    if (S.bioConf !== res) { S.bioConf = res; desenha(); return; }
+    S.bioConf = null; S.ocupado = true; aviso(''); desenha();
+    try {
+      const r = await rpc('backoffice_momento', { p_venda: S.dados.venda_id, p_momento: 'biometria', p_dados: { resultado: res, origem: 'extensao' } });
+      S.fech = null; await carregaPorta();
+      aviso((r && r.resumo) || 'Biometria gravada no NIOGEN', 'ok');
+    } catch (e) { aviso(`O NIOGEN não gravou: ${e.message}`, 'bad'); }
+    S.ocupado = false; desenha();
   }
   // Devolve true quando gravou. opts.soOS: só o nº da OS (a agenda entra depois) · opts.auto: chamado pela leitura do portal.
   async function gravaFechamento(opts = {}) {
@@ -1348,7 +1462,7 @@
         : await rpc('backoffice_momento', { p_venda: vendaId, p_momento: 'os', p_dados: { os, forma: f.forma, origem: 'extensao' } });
       const quando = comAgenda ? `${f.dia.split('-').reverse().slice(0, 2).join('/')} ${f.periodo === '13:00' ? 'tarde' : 'manhã'}` : 'agenda pendente';
       S.registro = { ...(S.registro || {}), os_agendar: `Pedido gravado · OS ${os} · ${nomePlano(fe.vendaPlano || f.plano)} · ${FORMAS[f.forma][0]} · ${quando}` };
-      S.feitas[7] = true; salvaJornada();
+      S.feitas[7] = true; salvaJornada(); S.fech = null;   // relê a venda: a tela passa a mostrar a OS gravada
       await carregaPorta();
       // o que acabou de ser gravado volta do banco: as outras etapas deixam de acusar "falta"
       try { const nd = await rpc('dados_portal', { p_venda_id: vendaId }); if (nd && S.dados && S.dados.venda_id === vendaId) S.dados = nd; } catch (e) { /* fica como está */ }
@@ -1390,7 +1504,7 @@
       [1, [L('UF', d.pdv.uf, true), L('PDV', d.pdv.codigo, true), L('Matrícula do vendedor', MATRICULA_PAP, true)]],
       [2, [L('CEP', fmtCep(v.cep), true), L('Número', v.numero, true), L('Complemento', v.complemento, false), L('Referência', v.referencia, true),
         L('Rua', v.logradouro, false), L('Bairro', v.bairro, false), L('Cidade', [v.cidade, v.uf].filter(Boolean).join('/'), false)]],
-      [3, [L(c.tipo, so(c.documento), true), L('Nome', c.nome, false)]],
+      [3, [faltaCnpj() ? L('CNPJ', '', true) : L(c.tipo, so(c.documento), true), ...(ehEmpresa() ? [L('CPF do sócio', so(c.cpf_socio), true)] : []), L('Nome', c.nome, false)]],
       [4, [L('Celular', celular(k.celular), true), L('E-mail', k.email, true)]],
       [5, [L('Plano', o.plano, true), L('Adicionais', (o.adicionais || []).map((a) => `${a.nome} × ${a.qtd}`).join(', '), false),
         L('Forma de pagamento', o.forma_pagamento ? FORMAS[o.forma_pagamento][0] : '', true)]],
@@ -1448,8 +1562,9 @@
     const c = S.conversa;
     let linha, fim;
     if (S.venda) {
-      const ok = ['aprovado', 'so_cartao'].includes((S.registro || {}).credito);
-      linha = (S.registro || {}).os_agendar ? 'Pedido gravado no NIOGEN.' : ok ? 'Crédito ok. Feche o pedido na etapa 7.' : 'Falta registrar o crédito (etapa 3).';
+      const vg = (S.fech && S.dados && S.fech.chave === S.dados.venda_id && S.fech.venda) || {};
+      const ok = ['aprovado', 'so_cartao'].includes((S.registro || {}).credito || vg.credito_resultado);
+      linha = (S.registro || {}).os_agendar || vg.nio_os ? 'Pedido gravado no NIOGEN.' : ok ? 'Crédito ok. Feche o pedido na etapa 7.' : 'Falta registrar o crédito (etapa 3).';
       fim = h('button', { class: 'btn', type: 'button', disabled: S.ocupado, onclick: concluiVenda }, 'Concluir');
     } else {
       const pV = porta('virar_venda');

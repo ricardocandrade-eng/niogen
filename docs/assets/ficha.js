@@ -77,7 +77,11 @@
   // 0449 (L-82, 30/11): depois da OS, nome e CPF do titular só mudam por "Trocar o titular" (venda_trocar_titular: titular anterior,
   // contato, evento, biometria do CPF antigo solta). O "Editar" gravava direto e deixava a conversa e a extensão no nome antigo.
   // 0525/0526: empresa leva o CPF do sócio. Só vale se a leitura trouxe a coluna: sem ela, a tela não diz "falta" nem grava por cima.
-  const ehEmpresa = (v) => !!v && 'cliente_cpf_socio' in v && (v.segmento === 'MEI' || v.segmento === 'NMEI');
+  // 0548 (L-1376): empresa também pelo plano da linha Empresas ou pelo CNPJ — a venda do L-1376 nasceu "pessoa" e a ficha escondia os campos.
+  const docTam = (v) => NG.soDigitos((v && v.cliente_cpf_cnpj) || '').length;
+  const ehEmpresa = (v) => !!v && 'cliente_cpf_socio' in v && (v.segmento === 'MEI' || v.segmento === 'NMEI' || docTam(v) === 14 || /empresas/i.test(v.plano_nome || ''));
+  const faltaCnpj = (v) => ehEmpresa(v) && docTam(v) !== 14;
+  const btCnpj = (v) => (ehBO() && v && v.status !== 'saida' && ehEmpresa(v) ? `<button type="button" class="btn btn-sm${faltaCnpj(v) ? ' btn-acc' : ''}" data-f="gravar-cnpj">${faltaCnpj(v) ? 'Gravar CNPJ' : 'Corrigir empresa'}</button>` : '');
   const titularTravado = (v) => !!(v && String(v.nio_os || v.nio_pedido || '').trim());
   const MSG_TITULAR = 'Depois da OS, nome e CPF do titular mudam só pelo botão "Trocar o titular" (bloco Cliente e contato).';
 
@@ -890,7 +894,7 @@
     const lead = () => !!(d && d.soConversa);
     return {
       campos: lead() ? ['nome', 'cpf', 'email', 'cep', 'rua', 'numero', 'complemento', 'referencia']
-        : ['nome', 'cpf', 'email', 'rua', 'numero', 'complemento', 'referencia'].filter((k) => !(titularTravado(d && d.v) && (k === 'nome' || k === 'cpf'))),
+        : ['nome', 'cpf', 'email', 'rua', 'numero', 'complemento', 'referencia'].filter((k) => !(titularTravado(d && d.v) && (k === 'nome' || (k === 'cpf' && !faltaCnpj(d.v))))),
       atual() {
         if (!d) return {};
         if (lead()) {
@@ -905,6 +909,7 @@
         if (!d) return false;
         if (campo === 'cpf' && !NG.documentoValido(valor)) { NG.toast('CPF inválido — confira os números.', 'bad'); return false; }
         if (campo === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(valor)) { NG.toast('E-mail inválido.', 'bad'); return false; }
+        if (campo === 'cpf' && NG.soDigitos(valor).length === 14) return gravarCnpj(valor);   // 0548: CNPJ vai com o sócio e o tipo
         if (lead()) {
           const campos = { [campo]: valor };
           if (campo === 'cep') {
@@ -1184,8 +1189,11 @@
       if (!nome) { NG.toast('O nome do cliente é obrigatório.', 'bad'); return false; }
       const doc = trava ? NG.soDigitos(d.v.cliente_cpf_cnpj) : NG.soDigitos(fd.get('doc'));
       if (doc && !NG.documentoValido(doc)) { NG.toast('CPF/CNPJ inválido (dígito não confere).', 'bad'); return false; }
+      // 0548: CNPJ novo passa pela função do banco (sócio, tipo e biometria de empresa); o resto do formulário grava em seguida
+      const cnpjNovo = !trava && doc.length === 14 && doc !== NG.soDigitos(d.v.cliente_cpf_cnpj);
+      if (cnpjNovo && !(await gravarCnpj(doc, true))) return false;
       // 0525: o campo só existe em empresa; vazio pode (não segura a correção de outro dado), errado não
-      const temSocio = fd.has('cpf_socio');
+      const temSocio = fd.has('cpf_socio') && !cnpjNovo;
       const socio = NG.soDigitos(fd.get('cpf_socio') || '');
       if (socio && !(socio.length === 11 && NG.documentoValido(socio))) { NG.toast('CPF do sócio inválido: confira os 11 números.', 'bad'); return false; }
       return gravar({
@@ -1649,7 +1657,8 @@
     const ag = (d && !d.soConversa && d.andamento) || {};
     const bioEnv = ag.bio_envio || v.biometria_link_enviado_em;
     const gedTxt = ag.bio_resultado ? ` · GED360: ${String(ag.bio_rotulo || ag.bio_resultado).toLowerCase()}` : '';
-    const pBio = bio === 'validada' && v.biometria_dispensada_em ? { s: 'ok', d: `dispensada pela Nio ${NG.fmtData(v.biometria_dispensada_em)}` }
+    const pBio = bio === 'validada' && /^empresa/.test(v.biometria_dispensa_motivo || '') ? { s: 'ok', d: 'empresa não faz biometria' }
+      : bio === 'validada' && v.biometria_dispensada_em ? { s: 'ok', d: `dispensada pela Nio ${NG.fmtData(v.biometria_dispensada_em)}` }
       : bio === 'validada' ? { s: 'ok', d: v.biometria_validada_em ? `validada ${NG.fmtData(v.biometria_validada_em)}` : 'validada' }
       : bio === 'com_risco' ? { s: 'wa', d: `com risco${gedTxt}` }
       : bioEnv ? { s: 'no', d: `link enviado ${NG.fmtDataHora(bioEnv)}${gedTxt || ' · aguardando o cliente'}`, azul: true }
@@ -2207,7 +2216,8 @@
           ${linha('Segmento', esc(SEGMENTOS[v.segmento] || '—'))}
           ${linha('Contato confirmado', v.trava_contato_confirmado === true ? '<span class="ok-txt">sim ✓</span>' : v.trava_contato_confirmado === false ? '<span class="bad-txt">não</span>' : 'não verificado')}
           ${v.contato_nome ? linha('Conversa com', `${esc(v.contato_nome)}${v.contato_relacao ? ` (${esc(v.contato_relacao)})` : ''}`) : ''}
-          ${ehBO() && v.status !== 'saida' && !v.instalado_em ? '<div class="fc-op-bts"><button type="button" class="btn btn-sm" data-f="trocar-titular">Trocar o titular</button></div>' : ''}`,
+          ${ehBO() && v.status !== 'saida' && !v.instalado_em ? '<div class="fc-op-bts"><button type="button" class="btn btn-sm" data-f="trocar-titular">Trocar o titular</button></div>' : ''}
+          ${btCnpj(v) ? `<div class="fc-op-bts">${btCnpj(v)}</div>` : ''}`,
         editar: () => `<form class="f-formulario" data-form="ed_cliente" novalidate>
           <label class="campo">Nome<input type="text" name="nome" value="${esc(v.cliente_nome || '')}" required${titularTravado(v) ? ' readonly' : ''}></label>
           <div class="grade2"><label class="campo">CPF / CNPJ<input type="text" name="doc" inputmode="numeric" value="${esc(fmtDoc(v.cliente_cpf_cnpj) === '—' ? '' : fmtDoc(v.cliente_cpf_cnpj))}"${titularTravado(v) ? ' readonly' : ''}></label>
@@ -2216,7 +2226,8 @@
           <label class="campo">E-mail<input type="email" name="email" value="${esc(v.cliente_email || '')}"></label>
           <label class="check"><input type="checkbox" name="contato_ok" ${v.trava_contato_confirmado ? 'checked' : ''}> Endereço e telefone confirmados com o cliente</label>
           ${titularTravado(v) ? `<span class="nota-campo">${esc(MSG_TITULAR)}</span>` : ''}
-          <span class="nota-campo">O segmento (PF/MEI/NMEI) muda o plano e a comissão: não se edita aqui.</span>
+          ${faltaCnpj(v) ? `<div class="fc-op-bts">${btCnpj(v)}<span class="nota-campo">venda de empresa sem CNPJ: grave aqui, mesmo depois da OS</span></div>` : ''}
+          <span class="nota-campo">Empresa (CNPJ, CPF do sócio, MEI ou Empresa): menu ⋯ › Gravar CNPJ.</span>
           ${acoesForm('Salvar')}</form>`,
       },
       {
@@ -2597,7 +2608,7 @@
       .then((r) => (r && !r.error && r.data && r.data[0]) || null, () => null);
     const pedP = pedidoNioAberto('conversa_id', cid);   // 0527: o pedido à Nio em aberto (não some quando o cliente escreve)
     const [rc, jo, rq, rk, rn, rt, rb, ultFala, fnome, lead, lcfg] = await Promise.all([
-      NG.sb.from('mari_conversas').select('id, lead_numero, venda_id, telefone, cidade, cep, numero, complemento, endereco_cep, rua_conferir, rua_conferir_em, nio_viab_em, nio_viab_velocidade, cobertura_decisao, cobertura_em, cobertura_detalhe, forma_pagamento, instalacao_preferencia, cluster, segmento, uf, origem, nome_contato, dados, plano_escolhido, chatwoot_conversation_id, chatwoot_status, chatwoot_agente, chatwoot_time, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, nio_viab_resultado, credito_resultado, credito_em, credito_origem, credito_endereco, credito_formas, credito_consultas, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, status, handoff_motivo, handoff_briefing, handoff_em, quadro_encerrada_motivo, espera_ate, espera_motivo, espera_em, funil_etapa, funil_destino, funil_detalhe, funil_alerta, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim, retomada_ligacao_em, janela_acao, janela_acao_em').eq('id', cid).maybeSingle(),
+      NG.sb.from('mari_conversas').select('id, lead_numero, venda_id, telefone, cidade, cep, numero, complemento, endereco_cep, rua_conferir, rua_conferir_em, nio_viab_em, nio_viab_velocidade, cobertura_decisao, cobertura_em, cobertura_detalhe, forma_pagamento, instalacao_preferencia, cluster, segmento, mei, uf, origem, nome_contato, dados, plano_escolhido, chatwoot_conversation_id, chatwoot_status, chatwoot_agente, chatwoot_time, chatwoot_etiquetas, humano_atribuido, nao_contatar, ultima_msg_lead_at, nio_viab_resultado, credito_resultado, credito_em, credito_origem, credito_endereco, credito_formas, credito_consultas, nio_pedido_aberto, antifraude_situacao, antifraude_em, antifraude_hist, status, handoff_motivo, handoff_briefing, handoff_em, quadro_encerrada_motivo, espera_ate, espera_motivo, espera_em, funil_etapa, funil_destino, funil_detalhe, funil_alerta, created_at, cadencia_passo, cadencia_retorno_em, agendamento_retorno, chatwoot_resolvida, time_atribuido, retomada_desde, retomada_passo, retomada_passo_em, retomada_fim_em, retomada_fim, retomada_ligacao_em, janela_acao, janela_acao_em').eq('id', cid).maybeSingle(),
       NG.jornadaLinha({ conversa: cid }),
       NG.sb.from('v_mari_quadro_jornada').select('coluna, itens, itens_total, itens_validados, faltam, plano_nome, trava_cliente_nio, trava_endereco_nio, trava_viabilidade').eq('id', cid).maybeSingle(),
       NG.sb.rpc('mari_cadencia_avaliar', { p_conversa: cid }).maybeSingle(),   // 13/11: só esta conversa (60 ms; a view avalia todas)
@@ -2960,6 +2971,7 @@
       }
       if (acao === 'voltar-lista') { if (voltarFn) voltarFn(); return; }
       if (acao === 'bio-ler') { abrirBioModal(); return; }   // 0194: biometria no GED360, agora
+      if (acao === 'gravar-cnpj') { gravarCnpj(); return; }   // 0548
       if (acao === 'trocar-titular') { trocarTitular(); return; }   // 0210: titular diferente de quem conversa
       if (acao === 'gravar-interesse') { gravarInteresse(); return; }   // 0210: nº do Interesse do portal
       if (acao === 'os-ler') { abrirOsModal(); return; }
@@ -3893,6 +3905,36 @@ Registrar?`)) return;
     NG.limparCache();
     await recarregar();
   }
+  // 15/12 (0548, L-1376 — Ricardo: "Não consegui gravar o CNPJ na ficha"): CNPJ, CPF do sócio e tipo da empresa. Venda → venda_empresa_gravar
+  // (antes ou depois da OS); lead sem venda → lead_corrigir. Empresa não faz biometria: o banco pula a etapa. Devolve true se gravou.
+  async function gravarCnpj(inicial, semRecarregar) {
+    if (!d || !ehBO()) return false;
+    const lead = !!d.soConversa, v = d.v || {}, c = d.conv || {}, x = lead ? convDados(c) : {};
+    const doc = NG.soDigitos(lead ? x.cpf : v.cliente_cpf_cnpj);
+    const cnpj = NG.soDigitos(inicial || (doc.length === 14 ? doc : ''));
+    const socio = NG.soDigitos((lead ? x.cpf_socio : v.cliente_cpf_socio) || (doc.length === 11 ? doc : ''));
+    const tipo = lead ? (c.mei === true ? 'MEI' : '') : (docTam(v) === 14 && v.segmento !== 'PF' ? v.segmento : v.segmento === 'MEI' ? 'MEI' : '');
+    const fd = await NG.modal(`<h3>Dados da empresa</h3>
+      <label class="campo">CNPJ<input name="cnpj" required inputmode="numeric" autocomplete="off" value="${esc(cnpj ? fmtDoc(cnpj) : '')}"></label>
+      <label class="campo">CPF do sócio<input name="socio" inputmode="numeric" autocomplete="off" value="${esc(socio ? fmtDoc(socio) : '')}"></label>
+      <label class="campo">Tipo<select name="tipo" required><option value="">Escolher…</option><option value="MEI"${tipo === 'MEI' ? ' selected' : ''}>MEI</option><option value="NMEI"${tipo === 'NMEI' ? ' selected' : ''}>Empresa (ME, LTDA e outras)</option></select></label>
+      <label class="campo">Razão social (opcional)<input name="razao" maxlength="120" autocomplete="off" placeholder="vazio: mantém o nome atual"></label>
+      <p class="nota-campo">O tipo muda a comissão. Empresa não faz biometria: essa etapa é pulada.</p>`);
+    if (!fd) return false;
+    const novo = NG.soDigitos(fd.get('cnpj')), s = NG.soDigitos(fd.get('socio')), mei = fd.get('tipo') === 'MEI', razao = String(fd.get('razao') || '').trim();
+    if (novo.length !== 14 || !NG.documentoValido(novo)) { NG.toast('CNPJ inválido: confira os 14 números.', 'bad'); return false; }
+    if (s && !(s.length === 11 && NG.documentoValido(s))) { NG.toast('CPF do sócio inválido: confira os 11 números.', 'bad'); return false; }
+    const { data, error } = lead
+      ? await NG.sb.rpc('lead_corrigir', { p_conversa: d.conversaId, p_campos: { cpf: novo, mei, ...(s ? { cpf_socio: s } : {}), ...(razao ? { nome: razao } : {}) } })
+      : await NG.sb.rpc('venda_empresa_gravar', { p_venda: v.id, p_cnpj: novo, p_cpf_socio: s || null, p_mei: mei, p_razao: razao || null });
+    if (error) { NG.toast(NG.msgErro(error), 'bad'); return false; }
+    NG.toast([(data && data.resumo) || 'CNPJ gravado', data && data.aviso].filter(Boolean).join(' · '), data && data.aviso ? 'bad' : 'ok');
+    if (semRecarregar) return true;
+    NG.limparCache();
+    await recarregar();
+    avisarOuvintes(data);
+    return true;
+  }
   // 30/11 (0451, caso L-596 — Ricardo: "preciso trocar o titular, mas não encontro esse botão na ficha"): lead sem venda, crédito
   // negado no CPF de quem conversa e o de um parente aprovado. Vira venda e troca o titular num passo só (lead_trocar_titular).
   async function trocarTitularLead() {
@@ -4120,7 +4162,7 @@ Registrar?`)) return;
         ${v.nio_interesse && !v.nio_pedido ? linhaDet('Interesse no portal', `<span class="mono">${esc(v.nio_interesse)}</span> · aprovada a biometria, abrir em Histórico de Pedidos › Interesse e gerar a OS`) : ''}
         ${v.biometria_link_enviado_em ? linhaDet('Link da Nio', esc(NG.fmtDataHora(v.biometria_link_enviado_em))) : ''}
         ${v.biometria_validada_em ? linhaDet('Validada', esc(NG.fmtDataHora(v.biometria_validada_em))) : ''}
-        ${v.biometria_dispensada_em ? linhaDet('Dispensada pela Nio', esc(`${NG.fmtDataHora(v.biometria_dispensada_em)} · ${v.biometria_dispensa_motivo || 'sistema fora do ar'}`)) : ''}
+        ${v.biometria_dispensada_em ? linhaDet('Dispensada', esc(`${NG.fmtDataHora(v.biometria_dispensada_em)} · ${v.biometria_dispensa_motivo || 'sistema fora do ar'}`)) : ''}
         ${a.bio_resultado ? linhaDet('GED360', `${esc(a.bio_rotulo || a.bio_resultado)} · protocolo ${esc(a.bio_protocolo)} · lido ${esc(NG.fmtDataHora(a.bio_lido_em))}`) : ''}
         ${a.bio_alerta ? `<div class="fc-op-bts"><span class="fc-pill warn">${esc(a.bio_alerta)}</span>${visto('ged360', a.bio_protocolo)}</div>` : ''}
         ${fonte(a.bio_resultado ? 'GED360' : 'portal PAP (Consulta OS)')}
@@ -4368,7 +4410,8 @@ Registrar?`)) return;
     // 16/11 (0236): lead sem venda, em andamento → "Virar venda" (pedido aberto pelo time no portal)
     const btVirar = d && d.soConversa && ehBO() && !(d.lead && d.lead.destino && d.lead.destino !== 'em_andamento')
       ? '<button type="button" class="fc-mitem fc-mi-ok" data-f="virar-venda" title="Lead conduzido pelo time: abre a venda para gravar o nº do pedido / OS e a agenda">Virar venda</button>'
-        + '<button type="button" class="fc-mitem" data-f="trocar-titular" title="Crédito negado e o pedido vai sair no CPF de um parente: vira venda já no nome do novo titular (0451)">Trocar o titular (vira venda)</button>' : '';
+        + '<button type="button" class="fc-mitem" data-f="trocar-titular" title="Crédito negado e o pedido vai sair no CPF de um parente: vira venda já no nome do novo titular (0451)">Trocar o titular (vira venda)</button>'
+        + '<button type="button" class="fc-mitem" data-f="gravar-cnpj" title="Pedido de empresa: CNPJ, CPF do sócio e tipo">Gravar CNPJ (empresa)</button>' : '';
     const menuT = menu.replace('<!--MENU-AG-->', `<div class="fc-mlab">Agir</div><!--AG-ITENS-->${btNada}${btRet}${btInd}${btReabrir}${btVirar}${extraM}${btSaida}`);
     return `<header class="fc-top">
       <button type="button" class="btn" data-f="fc-voltar" title="${naFila ? 'Volta para a fila (Esc)' : 'Fecha a ficha (Esc)'}">${IC.voltar}${naFila ? 'Fila' : 'Voltar'}</button>
@@ -5370,7 +5413,8 @@ Registrar?`)) return;
     // fosse o nome do titular já gravado ("nome salvo" na tela, vazio no banco). Agora: sem nome gravado = "falta", com o do
     // WhatsApp ao lado só como pista; o campo do formulário nasce vazio (a pista vai no placeholder).
     const nomeFalta = c.nome_contato ? `falta — no WhatsApp: ${c.nome_contato}` : 'falta — nome completo do titular';
-    const contato = g('contato', 'Contato', dl('Nome do titular', conta(x.nome), { falta: nomeFalta }) + dl('CPF', conta(x.cpf ? fmtDoc(x.cpf) : null), { mono: true, falta: 'falta — a Mari ainda não pediu', cpv: x.cpf })
+    const contato = g('contato', 'Contato', dl('Nome do titular', conta(x.nome), { falta: nomeFalta }) + dl(NG.soDigitos(x.cpf || '').length === 14 ? 'CNPJ' : 'CPF', conta(x.cpf ? fmtDoc(x.cpf) : null), { mono: true, falta: 'falta — a Mari ainda não pediu', cpv: x.cpf })
+      + (x.cpf_socio ? dl('CPF do sócio', fmtDoc(x.cpf_socio), { mono: true, cpv: x.cpf_socio }) : '')
       + dl('WhatsApp', c.telefone ? fmtTel(c.telefone) : null, { mono: true }) + dl('E-mail', conta(x.email)),
       `<form class="fc2-form" data-form="lead_corr" data-g="contato" novalidate>${inp('Nome completo do titular (como na Receita)', 'nome', x.nome, { full: true, auto: true, ph: c.nome_contato ? `no WhatsApp: ${c.nome_contato}` : '' })}${inp('CPF ou CNPJ', 'cpf', x.cpf ? fmtDoc(x.cpf) : '', { mode: 'numeric' })}${inp('E-mail', 'email', x.email, { tipo: 'email' })}
         <span class="fc2-nota">O WhatsApp é a própria conversa: não se troca aqui.</span>${formBts('Salvar')}</form>`);
@@ -5411,7 +5455,7 @@ Registrar?`)) return;
     const inst = v.instalado_em ? `instalada ${NG.fmtData(v.instalado_em)}` : v.instalacao_agendada_para ? `${dataCurta(v.instalacao_agendada_para)} · ${periodoTxt(v)}` : (v.instalacao_preferencia ? `prefere ${v.instalacao_preferencia}` : null);
     let n = 0;
     const conta = (x) => { if (!x) n += 1; return x; };
-    const contato = `${grupoH('contato', 'Contato', editavel)}${v.contato_nome ? `${dl('Titular', v.cliente_nome, { trava })}${dl('Contato', `${v.contato_nome}${v.contato_relacao ? ` · ${v.contato_relacao} do titular` : ''}`, { cp: false })}` : dl('Nome', v.cliente_nome, { trava })}${dl('CPF/CNPJ', conta(v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : null), { mono: true, trava, cpv: v.cliente_cpf_cnpj })}${ehEmpresa(v) ? dl('CPF do sócio', conta(v.cliente_cpf_socio ? fmtDoc(v.cliente_cpf_socio) : null), { mono: true, falta: 'falta (o portal pede)', cpv: v.cliente_cpf_socio }) : ''}
+    const contato = `${grupoH('contato', 'Contato', editavel)}${v.contato_nome ? `${dl('Titular', v.cliente_nome, { trava })}${dl('Contato', `${v.contato_nome}${v.contato_relacao ? ` · ${v.contato_relacao} do titular` : ''}`, { cp: false })}` : dl('Nome', v.cliente_nome, { trava })}${dl('CPF/CNPJ', conta(v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : null), { mono: true, trava, cpv: v.cliente_cpf_cnpj })}${ehEmpresa(v) ? dl('CPF do sócio', conta(v.cliente_cpf_socio ? fmtDoc(v.cliente_cpf_socio) : null), { mono: true, falta: 'falta (o portal pede)', cpv: v.cliente_cpf_socio }) : ''}${faltaCnpj(v) && editavel ? btCnpj(v) : ''}
       ${dl('WhatsApp', v.cliente_whatsapp ? fmtTel(v.cliente_whatsapp) : null, { mono: true })}${dl('E-mail', conta(v.cliente_email))}`;
     const endLinhas = `${dl('CEP', v.cep ? `${NG.fmtCep(v.cep)}${v.cidade ? ` · ${v.cidade}${v.uf ? `/${v.uf}` : ''}` : ''}` : conta(null), { mono: true, trava, cpv: v.cep })}${dl('Rua e número', conta([v.logradouro, v.numero].filter(Boolean).join(', ')), { trava })}
       ${dl('Complemento', v.complemento, { falta: 'não informado', trava })}${dl('Bairro', v.bairro, { falta: '—' })}${dl('Referência', conta(v.ponto_referencia), { falta: 'falta (o portal exige)' })}${dlNio()}`;
@@ -5453,7 +5497,7 @@ Registrar?`)) return;
       const atual = NG.etapaDe(v).id;
       // 15/11 noite (Ricardo: "organize os itens dos 3 pontinhos"): Agir (vem do AGORA e do topo) · Mover para · Ver em · Copiar e conferir
       const menu = `<!--MENU-AG-->${ehAdmin ? `<div class="fc-mlab">Mover para</div><div class="fc-mrow">${DESTINOS.filter(([st]) => NG.etapaDe(st).id !== atual).map(([st, n]) => `<button type="button" class="fc-mchip" data-f="mover" data-st="${st}">${esc(n)}</button>`).join('')}</div>` : ''}
-        ${ehBO() && v.status !== 'saida' && !v.instalado_em ? `<div class="fc-mlab">Titular e portal</div><button type="button" class="fc-mitem" data-f="trocar-titular">Trocar o titular (CPF de parente)</button><button type="button" class="fc-mitem" data-f="gravar-interesse">${v.nio_interesse ? `Interesse do portal · ${esc(v.nio_interesse)}` : 'Gravar o Interesse do portal'}</button><button type="button" class="fc-mitem" data-f="bio-ler">Consultar a biometria no GED360</button>` : ''}
+        ${ehBO() && v.status !== 'saida' && !v.instalado_em ? `<div class="fc-mlab">Titular e portal</div><button type="button" class="fc-mitem" data-f="trocar-titular">Trocar o titular (CPF de parente)</button><button type="button" class="fc-mitem" data-f="gravar-cnpj" title="Pedido de empresa: CNPJ, CPF do sócio e tipo">Gravar CNPJ (empresa)</button><button type="button" class="fc-mitem" data-f="gravar-interesse">${v.nio_interesse ? `Interesse do portal · ${esc(v.nio_interesse)}` : 'Gravar o Interesse do portal'}</button><button type="button" class="fc-mitem" data-f="bio-ler">Consultar a biometria no GED360</button>` : ''}
         ${ehBO() && v.status !== 'saida' && !v.parceiro_indevida ? `<div class="fc-mlab">Parceiro PAP</div><button type="button" class="fc-mitem" data-f="trocar-parceiro" title="Venda que é de um parceiro PAP: passa para ele (ou troca o parceiro), com motivo">${v.origem === 'parceiro_pap' ? `Trocar parceiro (hoje: ${esc(v.parceiro_nome || '—')})` : 'É de parceiro…'}</button>` : ''}   <!-- 0495 -->
         <div class="fc-mlab">Ver em</div>
         ${d.conversaId ? `<a class="fc-mitem" href="mari.html?conversa=${esc(d.conversaId)}">Tela Mari</a>` : ''}
@@ -5471,7 +5515,7 @@ Registrar?`)) return;
       void meta;
       const l3V = [d.nomeCurto || v.plano_nome, v.valor_mensal != null && Number(v.valor_mensal) ? `${NG.fmtMoeda(v.valor_mensal)}/mês` : null,
         [v.cidade, v.uf].filter(Boolean).join('-')].filter(Boolean).map(esc).join(' · ') + seloNio(v) + seloFatura(d.faturas) + seloMeta(d.meta);
-      cab = cabCheia(v.cliente_nome, `${chipCopia('CPF', v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : '')}${chipCopia('OS', v.nio_os, 'os')}<span class="fc-orig">Origem: <b>${esc(NG.origemTxt(v) + ref)}</b></span>`,
+      cab = cabCheia(v.cliente_nome, `${chipCopia(docTam(v) === 14 ? 'CNPJ' : 'CPF', v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : '')}${chipCopia('OS', v.nio_os, 'os')}<span class="fc-orig">Origem: <b>${esc(NG.origemTxt(v) + ref)}</b></span>`,
         l3V || 'plano: não escolheu', menu);
       trilha = trilhasHtml();
       const E = escadaPartes(true);
@@ -5508,7 +5552,7 @@ Registrar?`)) return;
       const precoC = plC ? (['cartao', 'CREDITO'].includes(c.forma_pagamento) && plC.preco_cartao ? plC.preco_cartao : plC.preco) : null;
       const planoLinha = [plC ? plC.nome_curto || plC.nome : P.q.plano_nome || c.plano_escolhido, precoC != null ? NG.fmtMoeda(precoC) : null,
         c.forma_pagamento ? FORMA_TXT[c.forma_pagamento] || FORMAS[c.forma_pagamento] || c.forma_pagamento : null].filter(Boolean).join(' · ');
-      cab = cabCheia(c.nome, `${chipCopia('CPF', x.cpf ? fmtDoc(x.cpf) : '')}<span class="fc-orig">Origem: <b>${esc(c.origem && c.origem !== 'mari' ? NG.origemTxt(c) : 'Mari (direto)')}</b></span>`,
+      cab = cabCheia(c.nome, `${chipCopia(NG.soDigitos(x.cpf || '').length === 14 ? 'CNPJ' : 'CPF', x.cpf ? fmtDoc(x.cpf) : '')}<span class="fc-orig">Origem: <b>${esc(c.origem && c.origem !== 'mari' ? NG.origemTxt(c) : 'Mari (direto)')}</b></span>`,
         [planoLinha || 'plano: não escolheu', [c.cidade, c.uf].filter(Boolean).join('-')].filter(Boolean).map(esc).join(' · '), menu,
         ehBO() && !P.silenciada && !c.nao_contatar ? '<button type="button" class="btn" data-csaida="suporte_nio" title="Cliente só perturbando ou pedindo suporte da Nio: não é venda. A Mari cala e ele não volta para o Live (desfaz por Reativar).">📵 Silenciar</button>' : '');
       trilha = trilhasHtml();
