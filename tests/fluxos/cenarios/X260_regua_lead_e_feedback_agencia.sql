@@ -1,5 +1,5 @@
 -- id: X260
--- titulo: 0541 (Ricardo, 14/12): a régua do lead mede do "viável + interesse" até a 1ª mensagem do consultor no horário do time, só o admin vê até liberar; a agência comenta o atendimento da conversa dela e o admin responde
+-- titulo: 0541 (Ricardo, 14/12): a régua do lead mede do "viável + interesse" até a 1ª mensagem do consultor no horário do time, o admin e o backoffice (0547) veem sempre, a agência só depois de liberar; a agência comenta o atendimento da conversa dela e o admin responde
 -- tipo: atual
 select sim.como('servico');
 update public.meta_ads_campanhas_dono set dono = 'dharma', classificada_em = now() where dono is distinct from 'dharma';
@@ -9,9 +9,9 @@ grant all on _x260 to authenticated;
 select id as aga from public.agencias order by criada_em, id limit 1 \gset
 select id as agb from public.agencias order by criada_em, id offset 1 limit 1 \gset
 select id as adm from public.usuarios where perfil = 'admin' and ativo order by id limit 1 \gset
-select gen_random_uuid() as ua, gen_random_uuid() as ub, gen_random_uuid() as uk \gset
-insert into auth.users (id, email) values (:'ua', 'x260a@teste.invalid'), (:'ub', 'x260b@teste.invalid'), (:'uk', 'x260k@teste.invalid');
-insert into public.usuarios (id, nome, perfil, ativo, agencia_id) values (:'ua', 'Login A X260', 'agencia', true, :'aga'), (:'ub', 'Login B X260', 'agencia', true, :'agb'), (:'uk', 'Backoffice X260', 'backoffice', true, null)
+select gen_random_uuid() as ua, gen_random_uuid() as ub, gen_random_uuid() as uk, gen_random_uuid() as uv \gset
+insert into auth.users (id, email) values (:'ua', 'x260a@teste.invalid'), (:'ub', 'x260b@teste.invalid'), (:'uk', 'x260k@teste.invalid'), (:'uv', 'x260v@teste.invalid');
+insert into public.usuarios (id, nome, perfil, ativo, agencia_id) values (:'ua', 'Login A X260', 'agencia', true, :'aga'), (:'ub', 'Login B X260', 'agencia', true, :'agb'), (:'uk', 'Backoffice X260', 'backoffice', true, null), (:'uv', 'Vendedor X260', 'vendedor', true, null)
 on conflict (id) do update set nome = excluded.nome, perfil = excluded.perfil, ativo = true, agencia_id = excluded.agencia_id;
 insert into public.meta_ads_anuncios (ad_id, ad_nome, adset_id, adset_nome, campanha_id, campanha_nome, status_efetivo, atualizado_em)
 values ('adX260a', 'anuncio_X260_A', 'asX260a', 'conjunto_X260_A', 'cX260a', 'campanha_X260_A', 'ACTIVE', now()),
@@ -61,6 +61,10 @@ do $$ begin perform public.agencia_feedback_gravar((select id from public.mari_c
 exception when others then insert into _x260 values ('k_grava', to_jsonb(sqlerrm)); end $$;
 insert into _x260 values ('k_regua', public.regua_agencia(null, null, null));
 reset role; reset session authorization;
+select set_config('request.jwt.claims', jsonb_build_object('role', 'authenticated', 'sub', :'uv')::text, false);
+set session authorization authenticator; set role authenticated;
+insert into _x260 values ('v_regua', public.regua_agencia(null, null, null));
+reset role; reset session authorization;
 -- o admin responde
 select set_config('request.jwt.claims', jsonb_build_object('role', 'authenticated', 'sub', :'adm')::text, false);
 set session authorization authenticator; set role authenticated;
@@ -95,11 +99,12 @@ select sim.confere('o relógio conta só no horário do time: interesse às 20h5
   (select (x ->> 'ate_assumir_min')::numeric = 25 and x ->> 'prazo_status' = 'no_prazo' and (x ->> 'prazo_em')::timestamptz = '2026-12-10 09:20-03'
      from _x260, jsonb_array_elements(v -> 'linhas') x where k = 'adm_regua' and x ->> 'id' = :'l3'),
   (select x::text from _x260, jsonb_array_elements(v -> 'linhas') x where k = 'adm_regua' and x ->> 'id' = :'l3'));
-select sim.confere('só o admin vê a régua até liberar; o backoffice nunca',
-  (select v is null from _x260 where k = 'a_regua_antes') and (select v is null from _x260 where k = 'k_regua') and (select jsonb_array_length(v -> 'linhas') = 2 from _x260 where k = 'adm_regua'),
-  (select string_agg(k || '=' || coalesce(left(v::text, 60), 'nulo'), ' | ') from _x260 where k in ('a_regua_antes', 'k_regua', 'adm_regua')));
+select sim.confere('antes de liberar, a agência não vê a régua; o admin e o backoffice veem (0547), com o nome das agências; o vendedor nunca',
+  (select v is null from _x260 where k = 'a_regua_antes') and (select v is null from _x260 where k = 'v_regua')
+    and (select jsonb_array_length(v -> 'linhas') = 3 and v -> 'agencias' ? :'aga' and v -> 'agencias' ? :'agb' from _x260 where k = 'k_regua') and (select jsonb_array_length(v -> 'linhas') = 2 from _x260 where k = 'adm_regua'),
+  (select string_agg(k || '=' || coalesce(left(v::text, 60), 'nulo'), ' | ') from _x260 where k in ('a_regua_antes', 'k_regua', 'v_regua', 'adm_regua')));
 select sim.confere('liberada, a agência vê só os leads dela (mesmo pedindo os da outra) e sem o nome de quem atendeu',
-  (select v -> 'agencia' = 'true'::jsonb and jsonb_array_length(v -> 'linhas') = 2 and not (v::text like '%Ricardo%') from _x260 where k = 'a_regua_depois'),
+  (select v -> 'agencia' = 'true'::jsonb and jsonb_array_length(v -> 'linhas') = 2 and not (v::text like '%Ricardo%') and not (v ? 'agencias') from _x260 where k = 'a_regua_depois'),
   (select left(v::text, 300) from _x260 where k = 'a_regua_depois'));
 select sim.confere('a agência comenta a conversa dela, não a da outra; o backoffice não escreve; o admin responde como Dharma (pelo nº do lead)',
   (select v ->> 'de' = 'agencia' from _x260 where k = 'a_grava') and (select v::text like '%não é de um anúncio%' from _x260 where k = 'a_grava_b')

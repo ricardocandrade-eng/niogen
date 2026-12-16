@@ -68,8 +68,8 @@
      15/12 (Ricardo: "Tem muitas informações, muitos blocos, um seguido do outro" · "Foram 44 conversas e a soma do restante deveria dar
        os mesmos 44" · "mais com cara de Dashboard"): Leads e atendimento virou um PAINEL — onde foram parar (cada conversa em um grupo
        só, soma o total) · até onde chegaram · como atendemos · lead por lead (a única lista). Saíram Totais, Régua, Funil e Conversa
-       por conversa como blocos separados; as tabelas por anúncio ficam recolhidas. Vale para o admin e para a agência quando ele
-       liberar (regua_agencia_liberada); até lá a agência segue nos blocos de antes, com os totais corrigidos (um quadro por conversa).
+       por conversa como blocos separados; as tabelas por anúncio ficam recolhidas. No mesmo dia, "Liberar agora" (agências, chave
+       regua_agencia_liberada) e "Sim, abrir" (backoffice, 0547). Os blocos de antes só aparecem para a agência se a chave for desligada.
        A régua agora vem na mesma rodada da lista (meta_ads_conversas + regua_agencia).
      Dados, numa rodada só (regra 19): meta_ads_diario, meta_ads_anuncios, meta_ads_dia(), config_meta_ads_regras,
      meta_ads_conta_saldo (menos a agência), v_meta_ads_posicionamento_7d, meta_ads_posicionamento_diario, meta_ads_conjuntos
@@ -441,8 +441,8 @@
     <div class="ma-bloco" data-bloco="leads">
     <!-- 05/12 (0501): o funil "para onde foram as conversas de anúncio" — tela própria, abre no período desta tela -->
     <p class="ma-nota" id="p-destino" style="margin:8px 0 0" hidden><a id="lk-destino" href="funil_anuncio.html"><b>Para onde foram as conversas de anúncio →</b></a> quantas podiam comprar (cobertura, área, já cliente) e quantas viraram OS</p>
-    <!-- 15/12 (Ricardo: "uma organizada nessa tela" · "mais com cara de Dashboard"): o painel dos leads. Só o admin até ele liberar para
-         a agência (config regua_agencia_liberada); sem a régua, seguem os blocos de antes, logo abaixo -->
+    <!-- 15/12 (Ricardo: "uma organizada nessa tela" · "mais com cara de Dashboard"): o painel dos leads. Admin e backoffice; a agência com a chave ligada
+         (config regua_agencia_liberada); sem a régua, seguem os blocos de antes, logo abaixo -->
     <div id="dl" hidden>
       <p class="dl-previa" id="dl-previa" hidden>Prévia do painel novo. A agência continua vendo a tela anterior até você liberar.</p>
       <div class="dl-topo"><h2>Leads do anúncio</h2><select id="dl-ag" aria-label="Agência" hidden></select><select id="dl-camp" aria-label="Campanha" hidden></select></div>
@@ -1499,7 +1499,8 @@
   // 2) até onde chegaram (funil) · 3) como atendemos · 4) lead por lead, a única lista. Clicar num número filtra a lista.
   // No lugar de: Totais, Régua, Funil dos leads e Conversa por conversa. Atendimento e Motivos por anúncio ficam recolhidos no fim.
   // Dados: regua_agencia (quem decide etapa, conta e prazo) + meta_ads_conversas (endereço, crédito, situação), juntos pelo nº do lead.
-  // Só o admin até liberar para a agência (o banco devolve nulo para os outros): sem a régua, a tela segue nos blocos de antes.
+  // Admin e backoffice (0547) sempre; a agência com regua_agencia_liberada = 1 (ligada em 15/12). Desligada, o banco devolve nulo e a
+  // agência volta aos blocos de antes.
   let novo = null, semRegua = false, rgDados = null, rgAg = '', rgAgNomes = {}, dlCamp = '', dlF = '', dlPag = 1, dlPorPag = 10;
   const RG_ETAPA = ['Abriram conversa', 'Deram o endereço', 'A Nio atende', 'Mostraram interesse', 'Dados completos', 'Crédito aprovado', 'Pedido na Nio', 'Instalados'];
   const RG_PAROU = ['Não deu o endereço', 'Deu o endereço, sem cobertura', 'A Nio atende, sem mostrar interesse', 'Interesse, faltam dados',
@@ -1696,7 +1697,8 @@
       <li>Se a última mensagem é do cliente e ninguém respondeu, aparece em vermelho, mesmo com o lead encerrado.</li>
       ${semAg ? `<li>${pl(semAg, 'conversa do período é', 'conversas do período são')} de campanha que não está ligada a nenhuma agência e ${semAg === 1 ? 'fica' : 'ficam'} fora deste painel.</li>` : ''}
       ${convDados && convDados.truncado ? `<li>Período longo: endereço e crédito aparecem só nas ${N(convDados.limite)} conversas mais novas.</li>` : ''}
-      ${agencia || rgDados.liberada ? '' : '<li>Só você vê este painel até liberar para a agência. O seu celular recebe um aviso aos 10 e aos 20 min sem consultor.</li>'}`;
+      ${agencia || rgDados.liberada ? '' : '<li>A agência ainda não vê este painel.</li>'}
+      ${eu.perfil === 'admin' ? '<li>O seu celular recebe um aviso aos 10 e aos 20 min sem consultor.</li>' : ''}`;
   }
   {
     const dl = document.getElementById('dl');
@@ -1972,16 +1974,14 @@
     const alvo = document.getElementById('c-conv');
     alvo.innerHTML = '<div class="vazio-curto">Carregando…</div>';
     // 15/12: a régua vem na mesma rodada; nula (agência antes da liberação) = blocos de antes, e não se pergunta de novo
-    const comRegua = (eu.perfil === 'admin' || agencia) && !semRegua;
-    const [{ data, error }, , rr, rn] = await Promise.all([
+    const comRegua = !semRegua;   // admin e backoffice sempre (0547); a agência, com a liberação ligada
+    const [{ data, error }, , rr] = await Promise.all([
       NG.sb.rpc('meta_ads_conversas', comAg({ p_de: p.de || null, p_ate: p.ate || null, p_agencia: agencia })), fbPronto(),
       comRegua ? NG.sb.rpc('regua_agencia', { p_de: p.de || null, p_ate: p.ate || null, p_agencia_id: agPrevia || null }) : Promise.resolve(null),
-      eu.perfil === 'admin' && !Object.keys(rgAgNomes).length ? NG.sb.from('agencias').select('id, nome') : Promise.resolve(null),
     ]);
     if (convPeriodo !== chave || semCamp) return;
-    if (rn && rn.data) rgAgNomes = Object.fromEntries(rn.data.map((a) => [a.id, a.nome]));
     if (rr && rr.data && data) {
-      rgDados = rr.data; convDados = data; dlPag = 1;
+      rgDados = rr.data; rgAgNomes = rgDados.agencias || {}; convDados = data; dlPag = 1;
       ligarPainel(true); pintarPainel(); pintarRegras();
       return;
     }
@@ -2082,7 +2082,7 @@
   {
     let ja = null;
     try { ja = localStorage.getItem('ng-canais-painel'); } catch (e) { ja = null; }
-    if (convPode) ligarPainel(eu.perfil === 'admin' || !!eu.previa || (agencia && ja === '1'));   // a agência liberada já abre no painel
+    if (convPode) ligarPainel(['admin', 'backoffice'].includes(eu.perfil) || !!eu.previa || (agencia && ja === '1'));   // a agência liberada já abre no painel
   }
 
   // ───────────── Bairros prioritários (sem mudança de comportamento; carrega quando a gaveta abre) ─────────────
