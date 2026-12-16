@@ -40,7 +40,10 @@
   .pn-sec { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 14px 8px; font-size: 14px; font-weight: 700; }
   .pn-sec b { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); }
   .pn-sec + .pn-vazio { padding: 10px 14px 18px; text-align: left; }
-  .pn-grupo + .pn-grupo { border-top: 1px solid var(--border); margin-top: 10px; }
+  /* cada lista no seu bloco (Ricardo, 16/12): a moldura sai do .lista e vai para o grupo */
+  .lista-densa .lista.padrao:has(.pn-grupo) { background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
+  .pn-grupo { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; }
+  .pn-grupo + .pn-grupo { margin-top: 22px; }
   .pn-vazio { padding: 28px 18px; color: var(--muted); font-size: 13.5px; text-align: center; }
   @media (max-width: 760px) {
     .lista.padrao { display: block; } .lista.padrao table.pn-t { min-width: 0; }   /* o app.css esconde a tabela no celular; aqui ela vira cartão */
