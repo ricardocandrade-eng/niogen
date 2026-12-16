@@ -103,7 +103,7 @@
   // 20/11 (Ricardo: "a medida que o cliente vai passando os dados pela conversa… sem ter que abrir o perfil dele e ficar copiando e
   // colando dado por dado"): o que dá para reconhecer sozinho numa fala do cliente. CPF só com dígito verificador certo; CEP só com
   // 8 dígitos isolados (não pega pedaço de CPF ou telefone). O resto (nome, rua, número…) vai pela seleção "Gravar como…".
-  const CAMPO_ROT = { nome: 'Nome', cpf: 'CPF', email: 'E-mail', cep: 'CEP', rua: 'Rua', numero: 'Número', complemento: 'Complemento', referencia: 'Referência' };
+  const CAMPO_ROT = { nome: 'Nome', cpf: 'CPF', cnpj: 'CNPJ', email: 'E-mail', cep: 'CEP', rua: 'Rua', numero: 'Número', complemento: 'Complemento', referencia: 'Referência' };
   function capturas(txt) {
     const t = String(txt || '');
     const out = [];
@@ -113,6 +113,11 @@
     (t.match(/(?<![\d.\-/])\d{3}\.?\d{3}\.?\d{3}[-\s]?\d{2}(?![\d.\-/])/g) || []).forEach((c) => {
       const n = c.replace(/\D/g, '');
       if (n.length === 11 && NG.documentoValido(n)) add('cpf', n, `${n.slice(0, 3)}.${n.slice(3, 6)}.${n.slice(6, 9)}-${n.slice(9)}`);
+    });
+    // 16/12 (Ricardo, conversa de empresa): CNPJ também — aceita a pontuação trocada ("11.222.333/0001.81"); só com dígito verificador certo
+    (t.match(/(?<![\d.\-/])\d{2}\.?\d{3}\.?\d{3}\s?\/?\s?\d{4}[-.\s]?\d{2}(?!\d)/g) || []).forEach((c) => {
+      const n = c.replace(/\D/g, '');
+      if (n.length === 14 && NG.documentoValido(n)) add('cnpj', n, `${n.slice(0, 2)}.${n.slice(2, 5)}.${n.slice(5, 8)}/${n.slice(8, 12)}-${n.slice(12)}`);
     });
     (t.match(/(?<![\d.\-/])\d{5}-?\d{3}(?![\d.\-/])/g) || []).forEach((c) => {
       const n = c.replace(/\D/g, '');
@@ -135,7 +140,7 @@
     if (mRef) { const r = mRef[1].trim().replace(/[.!?,;]+$/, ''); add('referencia', r.charAt(0).toUpperCase() + r.slice(1), r.length > 40 ? `${r.slice(0, 40)}…` : r); }
     return out;
   }
-  const normCampo = (campo, v) => (campo === 'email' ? String(v || '').trim().toLowerCase() : ['cpf', 'cep'].includes(campo) ? String(v || '').replace(/\D/g, '') : String(v || '').trim().toLowerCase());
+  const normCampo = (campo, v) => (campo === 'email' ? String(v || '').trim().toLowerCase() : ['cpf', 'cnpj', 'cep'].includes(campo) ? String(v || '').replace(/\D/g, '') : String(v || '').trim().toLowerCase());
   async function rapidas() {
     if (rapidasCache) return rapidasCache;
     // 0433: tabela própria, cadastrada em Configurações › Textos (antes: rr_* de config_mari_textos, só por migration)
@@ -1203,7 +1208,7 @@
       if (a === 'gravar-sel') {
         const campo = b.dataset.campo;
         let val = selTxt;
-        if (campo === 'cpf' || campo === 'cep') val = val.replace(/\D/g, '');
+        if (['cpf', 'cnpj', 'cep'].includes(campo)) val = val.replace(/\D/g, '');
         if (campo === 'email') val = val.toLowerCase();
         selMenu.hidden = true;
         window.getSelection().removeAllRanges();

@@ -893,21 +893,28 @@
   function gravarDoChat() {
     if (!ehBO()) return null;
     const lead = () => !!(d && d.soConversa);
+    const so14 = (x) => (NG.soDigitos(x || '').length === 14 ? NG.soDigitos(x) : '');   // CPF gravado não conta como CNPJ
     return {
-      campos: lead() ? ['nome', 'cpf', 'email', 'cep', 'rua', 'numero', 'complemento', 'referencia']
-        : ['nome', 'cpf', 'email', 'rua', 'numero', 'complemento', 'referencia'].filter((k) => !(titularTravado(d && d.v) && (k === 'nome' || (k === 'cpf' && !faltaCnpj(d.v))))),
+      campos: lead() ? ['nome', 'cpf', 'cnpj', 'email', 'cep', 'rua', 'numero', 'complemento', 'referencia']
+        : ['nome', 'cpf', 'cnpj', 'email', 'rua', 'numero', 'complemento', 'referencia']
+          .filter((k) => !(titularTravado(d && d.v) && (k === 'nome' || k === 'cpf' || (k === 'cnpj' && !faltaCnpj(d.v))))),   // 16/12: depois da OS, só o CNPJ que falta
       atual() {
         if (!d) return {};
         if (lead()) {
           const c = d.conv || {};
           const x = convDados(c);
-          return { nome: x.nome || '', cpf: x.cpf || '', email: x.email || '', cep: c.cep || '', rua: convLogr(c) || '', numero: c.numero || '', complemento: c.complemento || '', referencia: x.referencia || '' };
+          return { nome: x.nome || '', cpf: x.cpf || '', cnpj: so14(x.cpf), email: x.email || '', cep: c.cep || '', rua: convLogr(c) || '', numero: c.numero || '', complemento: c.complemento || '', referencia: x.referencia || '' };
         }
         const v = d.v || {};
-        return { nome: v.cliente_nome || '', cpf: v.cliente_cpf_cnpj || '', email: v.cliente_email || '', rua: v.logradouro || '', numero: v.numero || '', complemento: v.complemento || '', referencia: v.ponto_referencia || '' };
+        return { nome: v.cliente_nome || '', cpf: v.cliente_cpf_cnpj || '', cnpj: so14(v.cliente_cpf_cnpj), email: v.cliente_email || '', rua: v.logradouro || '', numero: v.numero || '', complemento: v.complemento || '', referencia: v.ponto_referencia || '' };
       },
       async salvar(campo, valor) {
         if (!d) return false;
+        if (campo === 'cnpj') {
+          const n = NG.soDigitos(valor);
+          if (n.length !== 14 || !NG.documentoValido(n)) { NG.toast('CNPJ inválido: confira os 14 números.', 'bad'); return false; }
+          return gravarCnpj(n);
+        }
         if (campo === 'cpf' && !NG.documentoValido(valor)) { NG.toast('CPF inválido — confira os números.', 'bad'); return false; }
         if (campo === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(valor)) { NG.toast('E-mail inválido.', 'bad'); return false; }
         if (campo === 'cpf' && NG.soDigitos(valor).length === 14) return gravarCnpj(valor);   // 0548: CNPJ vai com o sócio e o tipo
