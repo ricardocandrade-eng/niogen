@@ -23,7 +23,7 @@ CFG = {  # fictício
                   'op_simples_nacional': 1, 'reg_esp_trib': 0},
     'tomador': {'cnpj': '44.555.666/0001-77', 'nome': 'TOMADOR DE TESTE S.A.', 'cod_municipio': '2704302', 'cep': '57.000-000',
                 'logradouro': 'RUA DE TESTE', 'numero': '100', 'complemento': 'SALA 1', 'bairro': 'CENTRO'},
-    'servico': {'cod_trib_nacional': '10.01.01', 'cod_trib_municipal': '002',
+    'servico': {'cod_trib_nacional': '10.09.01', 'cod_trib_municipal': '002',
                 'tributos_aprox_pct': {'federal': 1, 'estadual': 1, 'municipal': 1}},
 }
 falhas = []
@@ -79,7 +79,7 @@ confere('tpAmb 1 na produção', g('n:tpAmb') == '1')
 confere('prestador sem xNome e sem endereço (E0121)', inf.find(f'{{{E.NS}}}prest/{{{E.NS}}}xNome') is None
         and inf.find(f'{{{E.NS}}}prest/{{{E.NS}}}end') is None)
 confere('descrição no padrão da Nio', g('n:serv/n:cServ/n:xDescServ') == 'PEDIDO DE COMPRA: 4500156375 ITEM: 10')
-confere('código de tributação sem pontos (100101) e municipal 002', g('n:serv/n:cServ/n:cTribNac') == '100101'
+confere('código de tributação sem pontos (100901) e municipal 002', g('n:serv/n:cServ/n:cTribNac') == '100901'
         and g('n:serv/n:cServ/n:cTribMun') == '002')
 confere('valor 380.00, ISS não retido, sem pAliq', g('n:valores/n:vServPrest/n:vServ') == '380.00'
         and g('n:valores/n:trib/n:tribMun/n:tpRetISSQN') == '1' and g('n:valores/n:trib/n:tribMun/n:pAliq') is None)

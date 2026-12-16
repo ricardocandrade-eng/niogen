@@ -17,7 +17,7 @@ CFG = {
                   'op_simples_nacional': 1, 'reg_esp_trib': 0},
     'tomador': {'cnpj': '44555666000177', 'nome': 'TOMADOR DE TESTE S.A.', 'cod_municipio': '2704302', 'cep': '57000000',
                 'logradouro': 'RUA DE TESTE', 'numero': '100', 'complemento': 'SALA 1', 'bairro': 'CENTRO'},
-    'servico': {'cod_trib_nacional': '100101', 'cod_trib_municipal': '002', 'tributos_aprox_pct': {'federal': 1, 'estadual': 1, 'municipal': 1}},
+    'servico': {'cod_trib_nacional': '100901', 'cod_trib_municipal': '002', 'tributos_aprox_pct': {'federal': 1, 'estadual': 1, 'municipal': 1}},
 }
 CHAVE = '3136702' + '2' + '11222333000181' + '0' * 28   # 50 posições (fictícia)
 falhas = []
@@ -60,7 +60,7 @@ for tp in ('2', '1'):
     t = doc[0].get_text()
     confere(f'[tpAmb {tp}] uma página A4', len(doc) == 1 and round(doc[0].rect.width) == 595 and round(doc[0].rect.height) == 842)
     for k in ['R$ 1.234,50', 'R$ 61,73', '5,00 %', 'PEDIDO DE COMPRA: 4500000001 ITEM: 10', 'PEDIDO DE COMPRA: 4500000002 ITEM: 20',
-              '11.222.333/0001-81', '44.555.666/0001-77', 'TOMADOR DE TESTE S.A.', '10.01.01 / 002', CHAVE, '18/11/2026',
+              '11.222.333/0001-81', '44.555.666/0001-77', 'TOMADOR DE TESTE S.A.', '10.09.01 / 002', CHAVE, '18/11/2026',
               'Federais: 1,00 %']:
         confere(f'[tpAmb {tp}] PDF traz {k}', k in t)
     confere(f'[tpAmb {tp}] faixa SEM VALOR FISCAL só em homologação', ('SEM VALOR FISCAL' in t) == (tp == '2'))
