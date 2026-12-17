@@ -343,7 +343,7 @@
       // 0186: o selo Meta da venda (✓ enviado · ✗ erro · — não veio de anúncio) e o anúncio de origem.
       bo ? daVendaLinha('meta', () => opc(NG.sb.from('v_venda_meta').select('*').eq('venda_id', id).maybeSingle())) : null,
       // 0323 (Ricardo, 19/11, caso Queroly): a Situação do agendamento lida na Consulta OS, na ordem — a trilha do dia da visita.
-      bo ? opc(NG.sb.from('os_leituras').select('lido_em, status_agendamento, agendamento_data, janela').eq('venda_id', id)
+      bo ? opc(NG.sb.from('os_leituras').select('lido_em, status_agendamento, agendamento_data, janela, pedido, numero_ba').eq('venda_id', id)
         .not('status_agendamento', 'is', null).order('lido_em', { ascending: false }).limit(30)) : null,
     ]);
     if (rv.error || !rv.data) return { erro: rv.error ? NG.msgErro(rv.error) : 'Venda não encontrada (ou sem permissão para vê-la).' };
@@ -4456,6 +4456,13 @@ Registrar?`)) return;
   }
   const chipCopia = (rot, val, cls = '') => (val ? `<span class="fc-chip ${cls}"><span>${esc(rot)} ${esc(val)}</span>${btCopiar(NG.soDigitos(val) || val, rot)}</span>` : '');
 
+  // 17/12 (Ricardo: "eles pedem o código SA"): o número do agendamento na Nio, da leitura mais nova da OS da venda (osTrilha).
+  // Copia inteiro, com o "SA-". Pedido antigo, refeito, tem outro SA: não vale.
+  function chipSA(v) {
+    const l = (d.osTrilha || []).find((x) => x.numero_ba && NG.soDigitos(x.pedido) === NG.soDigitos(v.nio_os));
+    return v.nio_os && l ? `<span class="fc-chip os" title="Código do agendamento na Nio. Muda quando a instalação é reagendada."><span>${esc(l.numero_ba)}</span>${btCopiar(l.numero_ba, 'o código SA')}</span>` : '';
+  }
+
   // ---------- Agora + pendência ----------
   function agoraHtml(tom, k, t, s, botao, pendHtml, info) {
     return `<div class="fc-agora ag-${tom}">
@@ -5545,7 +5552,7 @@ Registrar?`)) return;
       void meta;
       const l3V = [d.nomeCurto || v.plano_nome, v.valor_mensal != null && Number(v.valor_mensal) ? `${NG.fmtMoeda(v.valor_mensal)}/mês` : null,
         [v.cidade, v.uf].filter(Boolean).join('-')].filter(Boolean).map(esc).join(' · ') + seloNio(v) + seloFatura(d.faturas) + seloMeta(d.meta);
-      cab = cabCheia(v.cliente_nome, `${chipCopia(docTam(v) === 14 ? 'CNPJ' : 'CPF', v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : '')}${chipCopia('OS', v.nio_os, 'os')}<span class="fc-orig">Origem: <b>${esc(NG.origemTxt(v) + ref)}</b></span>`,
+      cab = cabCheia(v.cliente_nome, `${chipCopia(docTam(v) === 14 ? 'CNPJ' : 'CPF', v.cliente_cpf_cnpj ? fmtDoc(v.cliente_cpf_cnpj) : '')}${chipCopia('OS', v.nio_os, 'os')}${chipSA(v)}<span class="fc-orig">Origem: <b>${esc(NG.origemTxt(v) + ref)}</b></span>`,
         l3V || 'plano: não escolheu', menu);
       trilha = trilhasHtml();
       const E = escadaPartes(true);

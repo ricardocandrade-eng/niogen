@@ -36,8 +36,8 @@
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=161226-agenciaviso"></script>
 <script src="assets/conversa.js?v=161226-cnpj"></script>
-<script src="assets/ficha.js?v=161226-antecipa"></script>
-<script src="assets/vendasos.js?v=041226-busca2"></script>
+<script src="assets/ficha.js?v=171226-sa"></script>
+<script src="assets/vendasos.js?v=171226-sa"></script>
 <style>
   /* radar da biometria da Nio (gaveta recolhida no fim da tela) */
   .op-radar-n { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; margin: 0 0 10px; }
@@ -217,7 +217,7 @@
     const a = aviso[v.id];
     const ocupado = lendo[v.id] || (a && a.tipo === 'fila');
     const bt = podeLer(v) ? `<button type="button" class="btn-linha" data-os-ler="${esc(v.id)}" ${ocupado ? 'disabled' : ''} title="${esc(A.ops_os_agora)}">⟳ Atualizar</button> ` : '';
-    const cp = `<button type="button" class="btn-linha" data-os-copiar="${esc(v.id)}" title="Copia data do agendamento, cliente, OS, status e pendência, para colar no WhatsApp">⧉ Copiar</button>`;
+    const cp = `<button type="button" class="btn-linha" data-os-copiar="${esc(v.id)}" title="Copia data do agendamento, cliente, OS, código SA, status e pendência, para colar no WhatsApp">⧉ Copiar</button>`;
     // O aviso da consulta ao Portal, na própria linha: consultando · na fila · sem mudança · mudou · não deu
     const av = !a ? '' : a.tipo === 'lendo' ? '<span class="op-aviso lendo" role="status"><span class="op-gira" aria-hidden="true">⟳</span> Consultando o Portal da Nio… leva uns 15 segundos</span>'
       : a.tipo === 'fila' ? '<span class="op-aviso fila" role="status"><span class="op-gira" aria-hidden="true">⟳</span> Na fila: o Portal está sendo consultado, OS por OS</span>'
@@ -235,6 +235,7 @@
       `Data agendamento: ${dd ? [NG.fmtDiaISO(dd), V.turno(v, o)].filter(Boolean).join(' · ') : 'sem data'}`,
       `Cliente: ${v.cliente_nome || '—'}`,
       `OS: ${v.nio_os || '—'}`,
+      `SA: ${V.saDe(v, o) || 'ainda não lido na Nio'}`,   // 17/12: o código do agendamento, que o vendedor pede
       `Status: ${V.textoNio(o) || V.STATUS_POR[s].nome}`,
       `Pendência: ${pd || (s === 'pendencia' ? 'a Nio não informou o código' : 'nenhuma')}`,
     ].join('\n');
@@ -282,7 +283,7 @@
   // 11/12 (0523, Ricardo: "sem que eu precise ficar atualizando a todo momento"): a rotina lê sozinha, por faixas, e a tela diz
   // QUANDO conferiu. O carimbo é um por volta (os_rotina), não por OS; a tela só mostra.
   const T_VARRER = 'Lê agora, no portal da Nio, todas as OS em andamento (uns 15 segundos por OS, uma de cada vez; se o robô estiver numa consulta de crédito ou viabilidade, a leitura espera a vez). Em geral não precisa: o Operador de OS já confere sozinho, e a hora da última conferência está no alto da tela. Só roda uma leitura por vez; depois de uma leitura feita há um intervalo mínimo, igual para toda a equipe.';
-  const T_ROTINA = 'O Operador de OS confere sozinho no portal da Nio, das 7h às 21h: as instalações de hoje a cada 15 min; as de amanhã, as sem data e as com pendência a cada 30 min; todas as abertas de hora em hora; as instaladas, 1 vez ao dia (7h). Esta tela se atualiza sozinha a cada minuto. A coluna "Mudou na Nio" só anda quando a Nio muda algo na OS.';
+  const T_ROTINA = 'O Operador de OS confere sozinho no portal da Nio, das 7h às 21h: as instalações de hoje e as OS novas ainda sem o código SA a cada 15 min; as de amanhã, as sem data e as com pendência a cada 30 min; todas as abertas de hora em hora; as instaladas, 1 vez ao dia (7h). Esta tela se atualiza sozinha a cada minuto. A coluna "Mudou na Nio" só anda quando a Nio muda algo na OS.';
   const quandoCurto = (x) => (NG.diaSP(x) === hoje() ? hm(x) : `${NG.fmtData(x).slice(0, 5)} ${hm(x)}`);
   function renderRotina() {
     const el = document.getElementById('rotina');

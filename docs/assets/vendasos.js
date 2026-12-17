@@ -11,7 +11,7 @@
     + 'forma_pagamento, comissao_prevista, comissao_paga, ciclo_pago, nio_pedido, nio_os, nio_os_em, nio_osab_em, nio_venda_valida, nio_pendencia_cod, nio_pendencia_desc, '
     + 'biometria_status, vendido_em, instalacao_agendada_para, instalado_em, vendedor_id, vendedor_nome, origem, parceiro_id, parceiro_nome, motivo_saida, '
     + 'cancelada_apos_instalar_em, cancelada_apos_instalar_motivo, pend_id, pend_motivo, pend_motivo_nome, pend_descricao, pend_quem, pend_desde, pend_revisar_em, pend_revisoes, pend_saida_sugerida';
-  const COLS_OS = 'venda_id, pedido, estado, estado_nome, status_ordem, status_agendamento, agendamento_data, janela, pendencia, motivo_cancelamento, acao, excecao, agendamentos, referencia_em, mudou_em, origem_ultima';
+  const COLS_OS = 'venda_id, pedido, estado, estado_nome, status_ordem, status_agendamento, agendamento_data, janela, pendencia, motivo_cancelamento, numero_ba, acao, excecao, agendamentos, referencia_em, mudou_em, origem_ultima';
 
   // Os status da lista (a ordem é a das pílulas). "Em campo" só aparece quando a Nio informa (técnico em deslocamento ou em execução).
   const STATUS = [
@@ -54,6 +54,9 @@
     return '';
   }
   // O texto exato da Nio sobre a OS (status da ordem · situação do agendamento). Vazio = OS ainda não lida.
+  // O código SA: o número do agendamento na Nio, que o vendedor pede (17/12). Muda quando reagenda. Só vale o lido na OS da venda —
+  // pedido antigo, refeito, tem outro SA. Vazio = a Nio ainda não foi lida.
+  const saDe = (v, o) => (o && o.numero_ba && NG.soDigitos(o.pedido) === NG.soDigitos(v.nio_os) ? o.numero_ba : '');
   const textoNio = (o) => (o ? [o.status_ordem, o.status_agendamento].filter(Boolean).join(' · ') : '');
 
   // Comissão da Nio: { valor, id, txt, cls, dica }. Prevista → Confirmada no OSAB → Paga; cancelada ou sem regra = Sem comissão.
@@ -131,5 +134,5 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  window.NGVendasOS = { INST, STATUS, STATUS_POR, COMISSOES, COLS_OS, instalada, dataOS, diaInstalacao, turno, statusDe, pendenciaTxt, textoNio, comissaoDe, reagendamentos, carregar, formaTxt, chip, casaBusca, baixarCsv };
+  window.NGVendasOS = { INST, STATUS, STATUS_POR, COMISSOES, COLS_OS, instalada, dataOS, diaInstalacao, turno, statusDe, pendenciaTxt, textoNio, saDe, comissaoDe, reagendamentos, carregar, formaTxt, chip, casaBusca, baixarCsv };
 })();
