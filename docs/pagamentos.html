@@ -15,6 +15,8 @@
      função parceiro_pagar (um parceiro, um comprovante); vale também para lançamento sem data. -->
 <!-- 16/12 (0550): aba "Liberados" (a padrão quando há algum): o que o admin liberou na Conciliação porque veio no extrato da Nio, um
      grupo por parceiro = um Pix. Nas outras abas as vendas liberadas já vêm marcadas; as demais dá para marcar à mão (pagar antes). -->
+<!-- 16/12 (0556): venda que não está liberada pelo extrato só é paga com "Antecipar" marcado e o motivo escrito (o banco recusa sem isso);
+     comprovante já usado em outro pagamento também é recusado pelo banco. -->
 <title>Pagamentos a parceiros · NIOGEN</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="assets/icones/niogen_apple_180.png">
@@ -29,7 +31,7 @@
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=161226-agenciaviso"></script>
 <script src="assets/conversa.js?v=161226-cnpj"></script>
-<script src="assets/ficha.js?v=161226-cnpj2"></script>
+<script src="assets/ficha.js?v=161226-antecipa"></script>
 </head>
 <body>
 <div class="app">
@@ -187,6 +189,29 @@
   // quem é a venda: primeiro nome e dia em que instalou
   const vendaTxt = (g) => { const v = V[g.venda_id]; return v ? `${NG.primeiroNome(v.cliente_nome)}${v.instalado_em ? ` · instalada ${NG.fmtDiaISO(NG.diaSP(v.instalado_em)).slice(0, 5)}` : ''}` : ''; };
 
+  // 0556: venda fora do que foi liberado pelo extrato só é paga com a antecipação confirmada e o motivo (a trava é do banco)
+  const antecipada = (g) => g.status === 'previsto' && !!g.venda_id && !liberado(g);
+  const htmlAntecipar = `<div class="faixa amarelo" id="ant-caixa" hidden>
+      <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="ant-ok" style="margin-top:2px"><span><b>Antecipar:</b> <span id="ant-txt"></span></span></label>
+      <label class="campo">Motivo da antecipação<input type="text" id="ant-motivo" maxlength="200" autocomplete="off"></label></div>`;
+  // liga a caixa ao botão; devolve { atualizar, motivo }
+  function ligarAntecipar(itensDe, botao, podeBotao) {
+    const caixa = document.getElementById('ant-caixa'), ok = document.getElementById('ant-ok'), mot = document.getElementById('ant-motivo');
+    const motivo = () => (itensDe().some(antecipada) ? mot.value.trim() : null);
+    const atualizar = () => {
+      const fora = itensDe().filter(antecipada);
+      const vendas = new Set(fora.map((g) => g.venda_id)).size;
+      caixa.hidden = !fora.length;
+      document.getElementById('ant-txt').textContent = fora.length
+        ? `${vendas === 1 ? '1 venda não liberada' : `${vendas} vendas não liberadas`} pelo extrato da Nio · ${moeda(fora.reduce((t, g) => t + Number(g.valor), 0))}. Sai do caixa da Dharma antes de a Nio pagar.` : '';
+      botao.disabled = !(podeBotao() && (!fora.length || (ok.checked && mot.value.trim().length >= 5)));
+    };
+    ok.addEventListener('change', atualizar);
+    mot.addEventListener('input', atualizar);
+    atualizar();
+    return { atualizar, motivo };
+  }
+
   // ---------- lista ----------
   const tbody = document.getElementById('tbody');
   const cartoesEl = document.getElementById('cartoes');
@@ -314,24 +339,26 @@
       ${gr.vence && NIO_PAGOU[gr.vence] && !NIO_PAGOU[gr.vence].confirmado ? `<div class="faixa cinza">A Nio ainda não pagou o ciclo ${esc(cic.ciclo)} (previsto ${esc(NG.fmtDiaISO(cic.nio_paga_em))}). A data limite é ${esc(NG.fmtDiaISO(gr.vence))}; pagar antes sai do caixa da Dharma.</div>` : ''}
       ${!gr.vence ? '<div class="faixa amarelo">O ciclo destas instalações ainda não está no calendário (Configurações › Programa Parceiro). Cadastre o ciclo para a data limite aparecer; dá para pagar mesmo assim.</div>' : ''}
       ${ehAdmin ? `<form class="f-formulario" id="form-pagar" novalidate><h3>Marcar como pago</h3>
-          <p>Faça um Pix só, no total acima, e anexe o comprovante. O que foi liberado na Conciliação já vem marcado; marque ou desmarque a caixa de cada venda para mudar.</p>
+          <p>Faça um Pix só, no total acima, e anexe o comprovante. O que foi liberado na Conciliação já vem marcado; marque ou desmarque a caixa de cada venda para mudar. Venda não liberada pede a antecipação com o motivo.</p>
           ${pp.ok ? '' : `<div class="faixa amarelo">Barrado: ${esc(pp.motivo)}.</div>`}
           ${liq <= 0 ? '<div class="faixa amarelo">O líquido não é positivo (o abatimento da largada cobre a comissão). Marcar pago registra o abatimento sem Pix.</div>' : ''}
-          <label class="campo">Comprovante${liq <= 0 ? ' (opcional)' : ''}<input type="file" name="arquivo" accept="image/*,application/pdf" ${pp.ok ? '' : 'disabled'}></label></form>` : ''}`;
+          <label class="campo">Comprovante${liq <= 0 ? ' (opcional)' : ''}<input type="file" name="arquivo" accept="image/*,application/pdf" ${pp.ok ? '' : 'disabled'}></label>
+          ${htmlAntecipar}</form>` : ''}`;
     dBotoes.innerHTML = `<button type="button" class="btn btn-ghost" data-fechar>Fechar</button>${ehAdmin ? `<button type="button" class="btn btn-acc" id="btn-pagar-grupo" ${pp.ok && blocos.some(jaMarcado) ? '' : 'disabled'}>Marcar pago</button>` : ''}`;
     NG.gaveta.abrir(gav, { foco: false });
     const bp = document.getElementById('btn-pagar-grupo');
     const escolhidos = () => blocos.filter((b, i) => { const c = dCorpo.querySelector(`[data-bloco="${i}"]`); return c && c.checked; }).flat();
     const soma = () => escolhidos().reduce((t, g) => t + Number(g.valor), 0);
+    const ant = bp ? ligarAntecipar(escolhidos, bp, () => pp.ok && escolhidos().length > 0) : null;
     dCorpo.querySelectorAll('[data-bloco]').forEach((c) => c.addEventListener('change', () => {
       document.getElementById('liq-escolhido').textContent = moeda(soma());
-      if (bp && pp.ok) bp.disabled = !escolhidos().length;
+      if (ant) ant.atualizar();
     }));
-    if (bp) bp.addEventListener('click', () => pagarGrupo(gr, escolhidos(), soma(), bp));
+    if (bp) bp.addEventListener('click', () => pagarGrupo(gr, escolhidos(), soma(), bp, ant.motivo()));
   }
-  // 0533: marcar pago só pela função do banco (confere comprovante, parceiro único, Pix e abatimento)
-  const pagarNoBanco = (itens, caminho) => NG.sb.rpc('parceiro_pagar', { p_ids: itens.map((g) => g.id), p_comprovante: caminho });
-  async function pagarGrupo(gr, itens, liq, botao) {
+  // 0533/0556: marcar pago só pela função do banco (confere comprovante, parceiro único, Pix, abatimento e a liberação pelo extrato)
+  const pagarNoBanco = (itens, caminho, motivo) => NG.sb.rpc('parceiro_pagar', { p_ids: itens.map((g) => g.id), p_comprovante: caminho, p_antecipar_motivo: motivo || null });
+  async function pagarGrupo(gr, itens, liq, botao, motivo) {
     const pp = podePagar(gr.itens[0]);
     if (!pp.ok) { NG.toast(`Pagamento barrado: ${pp.motivo}.`, 'bad'); return; }
     if (!itens.length) { NG.toast('Marque ao menos um lançamento.', 'bad'); return; }
@@ -345,7 +372,7 @@
       const up = await NG.sb.storage.from('comprovantes_parceiros').upload(caminho, arq, { upsert: false, contentType: arq.type || undefined });
       if (up.error) { NG.toast(`Não subiu o comprovante: ${NG.msgErro(up.error)}`, 'bad'); botao.disabled = false; return; }
     }
-    const { error } = await pagarNoBanco(itens, caminho);
+    const { error } = await pagarNoBanco(itens, caminho, motivo);
     if (error) {
       if (caminho) await NG.sb.storage.from('comprovantes_parceiros').remove([caminho]);
       NG.toast(NG.msgErro(error), 'bad');
@@ -391,11 +418,12 @@
       ${g.liberado_em ? linha('Liberado em', esc(NG.fmtDataHora(g.liberado_em))) : ''}
       ${g.obs ? linha('Observação', esc(g.obs)) : ''}
       ${g.venda_id ? linha('Venda', `<a href="#venda=${esc(g.venda_id)}">abrir a venda</a>`) : ''}
-      ${g.status === 'pago' ? `${linha('Pago em', esc(NG.fmtDataHora(g.pago_em)))}${linha('Comprovante', g.comprovante_path ? '<button type="button" class="btn btn-sm" id="ver-comp">Ver comprovante</button>' : 'sem comprovante')}` : ''}
+      ${g.status === 'pago' ? `${linha('Pago em', esc(NG.fmtDataHora(g.pago_em)))}${g.antecipado_motivo ? linha('Antecipado', esc(g.antecipado_motivo)) : ''}${linha('Comprovante', g.comprovante_path ? '<button type="button" class="btn btn-sm" id="ver-comp">Ver comprovante</button>' : 'sem comprovante')}` : ''}
       ${g.status === 'previsto' && ehAdmin ? `<form class="f-formulario" id="form-pagar" novalidate><h3>Marcar como pago</h3>
           <p>Pague pelo Pix para a chave acima e anexe o comprovante (imagem ou PDF). Ele fica num bucket privado; ninguém abre sem sessão.</p>
           ${pp.ok ? '' : `<div class="faixa amarelo">Barrado: ${esc(pp.motivo)}.</div>`}
-          <label class="campo">Comprovante<input type="file" name="arquivo" accept="image/*,application/pdf" ${pp.ok ? '' : 'disabled'}></label></form>` : ''}
+          <label class="campo">Comprovante<input type="file" name="arquivo" accept="image/*,application/pdf" ${pp.ok ? '' : 'disabled'}></label>
+          ${htmlAntecipar}</form>` : ''}
       ${g.status === 'previsto' && !ehAdmin ? '<div class="faixa cinza">Só o admin marca pagamento. Pagamento a parceiro é feito com o Ricardo.</div>' : ''}`;
     dBotoes.innerHTML = `<button type="button" class="btn btn-ghost" data-fechar>Fechar</button>${g.status === 'previsto' && ehAdmin
       ? `<button type="button" class="btn btn-acc" id="btn-pagar" ${pp.ok ? '' : 'disabled'} title="${pp.ok ? '' : esc('Barrado: ' + pp.motivo)}">Marcar pago</button>` : ''}`;
@@ -403,7 +431,8 @@
     const ver = document.getElementById('ver-comp');
     if (ver) ver.addEventListener('click', () => verComprovante(g));
     const bp = document.getElementById('btn-pagar');
-    if (bp) bp.addEventListener('click', () => marcarPago(g, bp));
+    const ant = bp ? ligarAntecipar(() => [g], bp, () => pp.ok) : null;
+    if (bp) bp.addEventListener('click', () => marcarPago(g, bp, ant.motivo()));
   }
 
   // Comprovante: URL assinada de 60 s. Nunca pública.
@@ -413,7 +442,7 @@
     window.open(data.signedUrl, '_blank', 'noopener');
   }
 
-  async function marcarPago(g, botao) {
+  async function marcarPago(g, botao, motivo) {
     const pp = podePagar(g);
     if (!pp.ok) { NG.toast(`Pagamento barrado: ${pp.motivo}.`, 'bad'); return; }
     const arq = document.querySelector('#form-pagar input[type=file]').files[0];
@@ -423,7 +452,7 @@
     const caminho = `${g.parceiro_id}/${g.id}_${nomeArquivo(arq.name)}`;
     const up = await NG.sb.storage.from('comprovantes_parceiros').upload(caminho, arq, { upsert: false, contentType: arq.type || undefined });
     if (up.error) { NG.toast(`Não subiu o comprovante: ${NG.msgErro(up.error)}`, 'bad'); botao.disabled = false; return; }
-    const { error } = await pagarNoBanco([g], caminho);
+    const { error } = await pagarNoBanco([g], caminho, motivo);
     if (error) {
       await NG.sb.storage.from('comprovantes_parceiros').remove([caminho]);   // não deixa comprovante órfão
       NG.toast(NG.msgErro(error), 'bad');

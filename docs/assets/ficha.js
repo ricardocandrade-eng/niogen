@@ -179,6 +179,15 @@
       titulo = 'Instalada sem comissão configurada para o parceiro';
       cor = 'warn';
       texto = `${NG.fmtDataHora(e.criado_em)} · configure o valor do plano em Configurações › Programa Parceiro e use "Gerar lançamentos"`;
+    } else if (e.tipo === 'parceiro_liberado') {
+      // 0550: liberação do pagamento do parceiro pelo extrato da Nio
+      titulo = dt.liberado === false ? 'Pagamento do parceiro: liberação desfeita' : 'Pagamento do parceiro liberado pelo extrato';
+      texto = `${NG.fmtDataHora(e.criado_em)}${quem}${dt.valor != null ? ' · ' + esc(NG.fmtMoeda(dt.valor)) : ''}`;
+    } else if (e.tipo === 'parceiro_antecipado') {
+      // 0556: parceiro pago antes de a venda ser liberada pelo extrato, com o motivo do admin
+      titulo = 'Parceiro pago antes do extrato';
+      cor = 'warn';
+      texto = `${NG.fmtDataHora(e.criado_em)}${quem}${dt.valor != null ? ' · ' + esc(NG.fmtMoeda(dt.valor)) : ''} · ${esc(dt.motivo || '')}`;
     } else if (e.tipo === 'portal_dados_copiados') {
       // Prompt 27: só o fato (quem, quando) — o conteúdo copiado nunca é gravado.
       titulo = 'Dados copiados para o portal PAP';

@@ -64,7 +64,7 @@ select sim.confere('sem comprovante não paga',
 select sim.confere('comprovante de outro parceiro é recusado',
   sim.recusa(format('select public.parceiro_pagar(array[%s]::bigint[], %L)', :'ga', 'outro/x.pdf')) is not null);
 
-select public.parceiro_pagar(array[:ga]::bigint[], :'par' || '/antes.pdf')::text as r \gset
+select public.parceiro_pagar(array[:ga]::bigint[], :'par' || '/antes.pdf', 'antecipado no teste')::text as r \gset
 select sim.como('servico');
 select sim.confere('pago antes: fica pago, com autor e comprovante, e a data limite prevista não muda',
   (select status = 'pago' and pago_por is not null and pago_em is not null and comprovante_path = :'par' || '/antes.pdf' and vence_em = :'limite'::date
@@ -74,7 +74,7 @@ select sim.confere('o outro lançamento do parceiro continua previsto',
 select sim.como('admin');
 select sim.confere('pagar de novo é recusado',
   sim.recusa(format('select public.parceiro_pagar(array[%s]::bigint[], %L)', :'ga', :'par' || '/y.pdf')) is not null);
-select public.parceiro_pagar(array[:gd]::bigint[], :'par' || '/semdata.pdf')::text as r \gset
+select public.parceiro_pagar(array[:gd]::bigint[], :'par' || '/semdata.pdf', 'antecipado no teste')::text as r \gset
 select sim.como('servico');
 select sim.confere('sem data limite também dá para pagar',
   (select status = 'pago' and vence_em is not null from public.parceiro_pagamentos where id = :gd), :'r');

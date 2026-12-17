@@ -82,7 +82,7 @@ select sim.confere('liberada que sai do extrato vira alerta',
 
 select string_agg(id::text, ',') as ids from public.parceiro_pagamentos where venda_id = :'va' \gset
 select sim.como('admin');
-select public.parceiro_pagar(array[:ids]::bigint[], :'par' || '/x269.pdf')::text as p \gset
+select public.parceiro_pagar(array[:ids]::bigint[], :'par' || '/x269.pdf', 'saiu do extrato, pago no teste')::text as p \gset
 select sim.confere('paga, não dá mais para desfazer', sim.recusa(format('select public.parceiro_liberar_desfazer(array[%L]::uuid[])', :'va')) is not null);
 select sim.como('servico');
 select sim.confere('o pagamento segue pela função de sempre e fica "pago"',
