@@ -94,6 +94,7 @@
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=161226-agenciaviso"></script>
 <script src="assets/feedback_agencia.js?v=161226-agenciaviso"></script>
+<script src="assets/resumo_agencia.js?v=161226-resumo"></script>
 <style>
   .ma-lido { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .ma-lido.velho { color: var(--warn-fg); }
@@ -445,7 +446,7 @@
          (config regua_agencia_liberada); sem a régua, seguem os blocos de antes, logo abaixo -->
     <div id="dl" hidden>
       <p class="dl-previa" id="dl-previa" hidden>Prévia do painel novo. A agência continua vendo a tela anterior até você liberar.</p>
-      <div class="dl-topo"><h2>Leads do anúncio</h2><select id="dl-ag" aria-label="Agência" hidden></select><select id="dl-camp" aria-label="Campanha" hidden></select></div>
+      <div class="dl-topo"><h2>Leads do anúncio</h2><button type="button" class="btn btn-sm btn-ghost" id="rs-abrir" hidden>📋 Resumo da agência</button><select id="dl-ag" aria-label="Agência" hidden></select><select id="dl-camp" aria-label="Campanha" hidden></select></div>
       <div id="dl-quadros"><div class="dl-q dl-largo"><div class="vazio-curto">Carregando…</div></div></div>
       <section class="dl-q" id="dl-lista" aria-labelledby="dl-t4" hidden>
         <div class="dl-ctl"><h3 id="dl-t4">Lead por lead</h3><span class="dl-cont" id="dl-cont" aria-live="polite"></span><button type="button" class="btn btn-ghost" id="dl-limpa" hidden>Tirar o filtro</button>
@@ -1729,6 +1730,8 @@
   // comentário da agência sobre o atendimento e a réplica do admin (0541): lido uma vez, junto com as conversas
   let fbCarga = null;
   NGFeedback.iniciar({ perfil: eu.perfil === 'agencia' ? 'agencia' : eu.perfil, ag: agPrevia, previa: !!eu.previa, aoMudar: () => { if (novo) pintarLista(); else pintarConversas(); } });
+  // 16/12 (0555, Ricardo): o resumo do período para a agência — o admin ajusta e libera; na agência abre sozinho até o Ciente
+  NGResumo.iniciar({ perfil: eu.perfil, previa: !!eu.previa });
   function fbPronto() { return ['admin', 'backoffice', 'agencia'].includes(eu.perfil) ? (fbCarga = fbCarga || NGFeedback.carregar()) : Promise.resolve(); }
 
   // ───────────── Conversa por conversa (0515, Ricardo 10/12: "mostrar o retorno de cada conversa que veio do tráfego deles") ─────────────
