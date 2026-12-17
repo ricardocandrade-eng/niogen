@@ -8,7 +8,7 @@
 #     07:00              → 'instaladas'  (instaladas há menos de 30 dias — pega cancelamento)             1× ao dia
 #     07:30 e :00 (8–20h) → 'abertas'     (toda OS em andamento)                                           de hora em hora
 #     :30                → 'proximas'    (instala hoje ou amanhã, data vencida, sem data, com pendência)   a cada 30 min
-#     :15 e :45          → 'hoje'        (só OS com instalação marcada para hoje)                         a cada 15 min
+#     :15 e :45          → 'hoje'        (instala hoje + OS nova, até 6 h, ainda sem o código SA — 0558)        a cada 15 min
 #   Antes de 11/12: 'abertas' só às 8h, 13h e 18h, e teto de 12 OS por volta (as instaladas passavam de 12 e sobrava OS sem ler).
 #   Toda volta termina no "13" (os_varredura_fechar), que anota em os_rotina quando a faixa foi conferida — UMA gravação por
 #   volta (regra 19). É de lá que a tela Instalações tira o "Conferido na Nio às…".

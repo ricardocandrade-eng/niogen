@@ -330,6 +330,7 @@
     return `<div class="os-info">
             ${viva ? `<div><span>Agendamento</span> <b>${o.data ? esc([ddmmaaaa(o.data), o.janela].filter(Boolean).join(' · ')) : 'sem data'}</b></div>` : ''}
             <div><span>OS</span> <b>${esc(o.os)}</b></div>
+            ${o.sa ? `<div><span>Código SA</span> <b>${esc(o.sa)}</b></div>` : viva ? '<div><span>Código SA</span> aguardando a Nio</div>' : ''}
             ${o.status_nio && o.situacao !== 'instalada' ? `<div><span>Status na Nio</span> <b>${esc(o.status_nio)}</b></div>` : ''}
             ${o.pendencia ? `<div class="os-pend"><span>Pendência</span> <b>${esc(o.pendencia)}</b></div>` : ''}
           </div>`;

@@ -23,10 +23,13 @@ select sim.fila_rodar();
 select sim.como('servico');
 select public.os_registrar_leitura('47' || sim._conv(:'l'), 'operador',
   jsonb_build_object('status_ordem', 'Em Aprovisionamento', 'status_agendamento', 'Agendamento Realizado',
-                     'agendamento_data', (current_date + 4)::text, 'janela', '08:00 - 12:00'));
+                     'agendamento_data', (current_date + 4)::text, 'janela', '08:00 - 12:00', 'numero_ba', 'SA-47'));
+select public.os_registrar_leitura('46' || sim._conv(:'a'), 'operador',
+  jsonb_build_object('status_ordem', 'Em Aprovisionamento', 'status_agendamento', 'Agendamento Realizado',
+                     'agendamento_data', (current_date + 1)::text, 'janela', '08:00 - 12:00', 'numero_ba', 'SA-46'));
 select public.os_registrar_leitura('48' || sim._conv(:'p'), 'operador',
   jsonb_build_object('status_ordem', 'Pendência Cliente', 'status_agendamento', 'Agendamento Cancelado',
-                     'agendamento_data', (current_date + 4)::text, 'janela', '08:00 - 12:00', 'pendencia', '7065 - LOCAL FECHADO'));
+                     'agendamento_data', (current_date + 4)::text, 'janela', '08:00 - 12:00', 'pendencia', '7065 - LOCAL FECHADO', 'numero_ba', 'SA-48'));
 select sim.fila_rodar();
 select sim.como('servico');
 
