@@ -7,6 +7,8 @@
  *   · Avisos (Web Push, 0215): a permissão NUNCA é pedida no carregamento. No primeiro uso do app instalado aparece um cartão
  *     "Receber os avisos do Live?"; só o toque em Ativar pede a permissão e grava a inscrição (push_inscrever). Desligar: Mais ›
  *     Avisos neste aparelho › Desligar (push_remover + cancela no navegador). Testar: push_testar (chega em ≤ 2 min).
+ *   · 16/12 (0554): a agência também liga os avisos (só a resposta da Dharma ao comentário dela). Quem desenha é o
+ *     feedback_agencia.js; daqui saem ligar, desligar, testar e o estado. A chave pública vem de push_chave (a agência não lê config_regras).
  *   · Medida (item 6): uma linha em app_sessoes por aba aberta no app instalado (ou vinda do clique num aviso — ?envio=).
  * localStorage só para conveniências deste aparelho (cartão dispensado), sempre em try/catch.
  */
@@ -145,10 +147,10 @@
       return { ligado: !!sub && Notification.permission === 'granted', negado: false, sub };
     } catch (e) { return { ligado: false, negado: false }; }
   }
+  const soAgencia = () => (NG.usuario || {}).perfil === 'agencia';
   async function chavePublica() {
-    const { data } = await NG.sb.from('config_regras').select('valor').eq('chave', 'push').maybeSingle();
-    const v = data && data.valor;
-    return v && v.ligado !== false ? v.vapid_publica || null : null;
+    const { data } = await NG.sb.rpc('push_chave');
+    return data || null;
   }
   async function gravar(sub) {
     const j = sub.toJSON();
@@ -166,7 +168,7 @@
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u8(chave) });
       await gravar(sub);
       ls.gravar('niogen.avisos.cartao', 'feito');
-      NG.toast('Avisos do Live ligados neste aparelho', 'ok');
+      NG.toast(soAgencia() ? 'Avisos ligados neste aparelho' : 'Avisos do Live ligados neste aparelho', 'ok');
       cartoes();
       return true;
     } catch (e) { NG.toast(`Não deu para ligar os avisos: ${NG.msgErro(e)}`, 'bad'); return false; }
@@ -190,6 +192,7 @@
   // ---------- cartões no topo (instalar / ativar avisos) ----------
   async function cartoes() {
     document.querySelectorAll('.mv-cartao').forEach((x) => x.remove());
+    if (soAgencia()) return;   // o cartão da agência é do feedback_agencia.js
     if (!CEL.matches || document.body.classList.contains('mv-thread')) return;
     const main = document.querySelector('main.main');
     if (!main) return;
@@ -222,6 +225,7 @@
     const u = NG.usuario || {};
     if (!u.id) return;
     registrarSessao();
+    if (u.perfil === 'agencia' && !u.previa) renovar();
     if (!['admin', 'backoffice'].includes(u.perfil)) return;
     const aplicar = () => {
       if (CEL.matches) { barra(); cartoes(); }
@@ -232,5 +236,5 @@
     renovar();
   }
 
-  window.NGMovel = { montar, ligarAvisos, desligarAvisos };
+  window.NGMovel = { montar, ligarAvisos, desligarAvisos, estadoAvisos, temPush, instalado };
 })();

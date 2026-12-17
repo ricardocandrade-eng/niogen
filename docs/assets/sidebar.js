@@ -764,7 +764,7 @@
     const ir = () => { if (window.NGMovel) window.NGMovel.montar(pagina); };
     if (window.NGMovel) { ir(); return; }
     const s = document.createElement('script');
-    s.src = 'assets/movel.js?v=261126-4';
+    s.src = 'assets/movel.js?v=161226-agenciaviso';
     s.onload = ir;
     document.head.appendChild(s);
   }

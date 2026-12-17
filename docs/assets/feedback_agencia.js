@@ -6,6 +6,10 @@
 // escreve como Dharma (quem decide é o banco, pelo login). O nome de quem escreveu nunca aparece: só Agência ou Dharma.
 // Dados: agencia_feedback_lista() — um objeto { "L-1312": [{ id, de, texto, em }] } — e agencia_feedback_gravar(). 1 chamada ao
 // carregar; o envio devolve o item e a tela redesenha o botão.
+// 16/12 (0554, Ricardo: "Preciso receber notificação quando a agência faz algum comentário" · "o Pedro precisa receber notificação
+// também quando eu respondo"): o aviso do celular abre a tela com ?fb=L-1312 e a janela já aberta. Na tela da agência, no topo: a
+// resposta que ela ainda não leu e o convite para ligar os avisos (a permissão só é pedida no toque em Ativar). O "já li" e o
+// "agora não" ficam neste aparelho (localStorage).
 (function () {
   const F = {};
   let dados = {}, cfg = { perfil: '', ag: null, previa: false, aoMudar: null }, dlg = null, atual = null;
@@ -14,12 +18,101 @@
   const escreve = () => cfg.perfil === 'agencia' || cfg.perfil === 'admin';
   const comoDharma = () => cfg.perfil === 'admin' || cfg.previa;
 
+  // lido antes de o app.js/movel.js limparem o endereço
+  let doAviso = new URLSearchParams(location.search).get('fb');
+  if (!/^(L-\d+|C-[0-9a-f]+)$/.test(doAviso || '')) doAviso = null;
+  const ls = {
+    ler: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    gravar: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sem storage: segue */ } },
+  };
+  const ehAgencia = () => cfg.perfil === 'agencia' && !cfg.previa;
+  const lidos = () => { try { return JSON.parse(ls.ler('niogen.fb.lidos') || '{}') || {}; } catch (e) { return {}; } };
+  const ultimo = (lead) => { const l = F.itens(lead); return l[l.length - 1]; };
+  const naoLidas = () => { const v = lidos(); return Object.keys(dados).filter((k) => { const u = ultimo(k); return u && u.de === 'dharma' && u.id > (v[k] || 0); }).sort((a, b) => ultimo(b).id - ultimo(a).id); };
+  function marcarLido(lead) {
+    const u = ultimo(lead);
+    if (!ehAgencia() || !u) return;
+    const v = lidos(); v[lead] = u.id;
+    ls.gravar('niogen.fb.lidos', JSON.stringify(v));
+    topo();
+  }
+  // movel.js entra depois (sidebar.js): espera um pouco por ele
+  async function movel() { for (let i = 0; i < 25 && !window.NGMovel; i++) await new Promise((r) => setTimeout(r, 200)); return window.NGMovel || null; }
+  const semApp = (m) => !m.temPush() && /iphone|ipad/i.test(navigator.userAgent) && !m.instalado();
+
   F.iniciar = (o) => { cfg = { ...cfg, ...o }; };
   F.carregar = async () => {
     const { data, error } = await NG.sb.rpc('agencia_feedback_lista', cfg.ag ? { p_agencia_id: cfg.ag } : {});
-    if (!error && data) dados = data;
+    if (!error && data) {
+      dados = data;
+      topo();
+      if (doAviso) { const lead = doAviso; doAviso = null; limparEndereco(); F.abrir(lead); }
+    }
     return !error;
   };
+  function limparEndereco() {
+    const q = new URLSearchParams(location.search); q.delete('fb');
+    const s = q.toString();
+    history.replaceState(history.state, '', `${location.pathname}${s ? `?${s}` : ''}${location.hash}`);
+  }
+
+  // topo da tela da agência: resposta não lida e o convite para ligar os avisos
+  async function topo() {
+    if (!ehAgencia()) return;
+    const main = document.querySelector('main.main');
+    if (!main) return;
+    let el = document.getElementById('fb-topo');
+    if (!el) { el = document.createElement('div'); el.id = 'fb-topo'; el.setAttribute('role', 'status'); main.prepend(el); }
+    const n = naoLidas();
+    const resp = n.length ? `<div class="fb-faixa"><div><b>A Dharma respondeu seu comentário</b> ${n.length === 1 ? `no ${esc(n[0])}.` : `em ${n.length} conversas: ${esc(n.slice(0, 5).join(', '))}${n.length > 5 ? '…' : ''}.`}</div>
+      <button type="button" class="btn btn-sm btn-acc" data-fb="${esc(n[0])}">Ler a resposta</button></div>` : '';
+    const pintarTopo = (convite) => { const h = resp + convite; if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; } };
+    const antes = el.querySelector('[data-fb-convite]');
+    pintarTopo(antes ? antes.outerHTML : '');
+    const m = await movel();
+    if (!m || naoLidas().length !== n.length) return;
+    let convite = '';
+    if (ls.ler('niogen.fb.convite') !== 'feito') {
+      const est = await m.estadoAvisos();
+      if (semApp(m)) convite = '<div class="fb-faixa" data-fb-convite><div><b>Quer um aviso quando a Dharma responder?</b> No iPhone: Compartilhar › Adicionar à Tela de Início, e abra o NIOGEN por lá.</div><button type="button" class="btn btn-sm btn-ghost" data-fb-nao>Entendi</button></div>';
+      else if (m.temPush() && !est.negado && !est.ligado) convite = '<div class="fb-faixa" data-fb-convite><div><b>Quer um aviso quando a Dharma responder?</b> Chega neste aparelho mesmo com o NIOGEN fechado.</div><div class="fb-botoes"><button type="button" class="btn btn-sm btn-ghost" data-fb-nao>Agora não</button><button type="button" class="btn btn-sm btn-acc" data-fb-ligar>Ativar</button></div></div>';
+    }
+    pintarTopo(convite);
+  }
+
+  // no pé da janela da agência: liga e desliga os avisos a qualquer hora
+  async function peAvisos() {
+    const p = dlg.querySelector('#fb-avisos');
+    p.hidden = true;
+    if (!ehAgencia()) return;
+    const m = await movel();
+    if (!m || (!m.temPush() && !semApp(m))) return;
+    const est = await m.estadoAvisos();
+    p.innerHTML = semApp(m) ? 'Para receber aviso das respostas no iPhone: Compartilhar › Adicionar à Tela de Início, e abra por lá.'
+      : est.negado ? 'Os avisos foram bloqueados neste navegador. Libere as notificações do site para receber as respostas.'
+      : est.ligado ? 'Avisos das respostas: ligados neste aparelho. <button type="button" class="fb-lk" data-fb-testar>Testar</button> · <button type="button" class="fb-lk" data-fb-desligar>Desligar</button>'
+      : 'Avisos das respostas: desligados neste aparelho. <button type="button" class="fb-lk" data-fb-ligar>Ativar</button>';
+    p.hidden = false;
+  }
+
+  // a conversa por trás do comentário (no celular, o aviso abre só a janela)
+  async function linkConversa() {
+    const a = dlg.querySelector('#fb-conversa'), lead = atual.lead;
+    a.hidden = true;
+    if (cfg.perfil === 'agencia') {
+      if (/conversas_agencia/.test(location.pathname)) return;
+      a.href = `conversas_agencia.html#${encodeURIComponent(lead)}`; a.hidden = false;
+      return;
+    }
+    let id = atual.id;
+    if (!id && /^L-\d+$/.test(lead)) {
+      const { data } = await NG.sb.from('mari_conversas').select('id').eq('lead_numero', Number(lead.slice(2))).limit(1).maybeSingle();
+      id = data && data.id;
+    }
+    if (!id || !atual || atual.lead !== lead) return;
+    a.href = `conversas.html#c=${encodeURIComponent(id)}`; a.hidden = false;
+  }
+
   F.itens = (lead) => dados[lead] || [];
   // a vez é da Dharma: a última fala é da agência
   F.pendente = (lead) => { const l = F.itens(lead); return !!l.length && l[l.length - 1].de === 'agencia'; };
@@ -54,6 +147,10 @@
       .fb-it small { display: block; font-size: 11.5px; color: var(--muted); white-space: normal; }
       .fb-vazio { font-size: 13px; color: var(--muted); }
       .fb-modal textarea { width: 100%; min-height: 86px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); resize: vertical; }
+      #fb-topo:empty { display: none; } #fb-topo { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+      .fb-faixa { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border-strong); font-size: 14px; line-height: 1.45; }
+      .fb-faixa > div:first-child { flex: 1 1 260px; }
+      .fb-pe { margin: 0; font-size: 12.5px; color: var(--muted); } .fb-lk { padding: 0; border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; cursor: pointer; }
       .fb-botoes { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }`;
     document.head.appendChild(st);
   })();
@@ -63,8 +160,9 @@
     dlg = document.createElement('dialog');
     dlg.className = 'modal fb-modal';
     dlg.setAttribute('aria-labelledby', 'fb-tit');
-    dlg.innerHTML = `<form method="dialog"><h3 id="fb-tit"></h3><p id="fb-sub"></p><div class="fb-lista" id="fb-lista" aria-live="polite"></div>
+    dlg.innerHTML = `<form method="dialog"><h3 id="fb-tit"></h3><p id="fb-sub"></p><a id="fb-conversa" style="font-size:13px;color:var(--link)" hidden>Ler a conversa</a><div class="fb-lista" id="fb-lista" aria-live="polite"></div>
       <div id="fb-escrever"><label for="fb-txt" id="fb-rot" style="display:block;font-size:13px;margin-bottom:4px"></label><textarea id="fb-txt" maxlength="1500"></textarea></div>
+      <p class="fb-pe" id="fb-avisos" hidden></p>
       <div class="fb-botoes"><button class="btn btn-ghost" value="fechar">Fechar</button><button type="button" class="btn btn-acc" id="fb-enviar">Enviar</button></div></form>`;
     document.body.appendChild(dlg);
     dlg.querySelector('#fb-enviar').addEventListener('click', enviar);
@@ -93,7 +191,8 @@
     dlg.querySelector('#fb-rot').textContent = comoDharma() ? (F.pendente(lead) ? 'Sua réplica (sai como Dharma)' : 'Seu comentário (sai como Dharma)') : 'Seu comentário';
     dlg.querySelector('#fb-txt').value = '';
     pintar();
-    dlg.showModal();
+    if (!dlg.open) dlg.showModal();
+    marcarLido(lead); peAvisos(); linkConversa();
     if (escreve()) dlg.querySelector('#fb-txt').focus();
   };
 
@@ -113,6 +212,20 @@
     if (cfg.aoMudar) cfg.aoMudar(atual.lead);
   }
 
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target.closest && ev.target.closest('[data-fb-ligar],[data-fb-nao],[data-fb-desligar],[data-fb-testar]');
+    if (!t) return;
+    t.disabled = true;
+    const m = await movel();
+    if (t.hasAttribute('data-fb-nao')) { ls.gravar('niogen.fb.convite', 'feito'); NG.toast('Dá para ligar depois, em qualquer comentário.', 'info'); }
+    else if (m && t.hasAttribute('data-fb-ligar')) { if (await m.ligarAvisos()) ls.gravar('niogen.fb.convite', 'feito'); }
+    else if (m && t.hasAttribute('data-fb-desligar')) { ls.gravar('niogen.fb.convite', 'feito'); await m.desligarAvisos(); }
+    else if (t.hasAttribute('data-fb-testar')) { const { data, error } = await NG.sb.rpc('push_testar'); NG.toast(error ? NG.msgErro(error) : (data && data.resumo) || 'Teste na fila', error ? 'bad' : 'ok'); }
+    t.disabled = false;
+    const el = document.getElementById('fb-topo');
+    if (el && !t.hasAttribute('data-fb-testar')) { const c = el.querySelector('[data-fb-convite]'); if (c) c.remove(); delete el.dataset.h; topo(); }
+    if (dlg && dlg.open) peAvisos();
+  });
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest && ev.target.closest('[data-fb]');
     if (b) { ev.preventDefault(); ev.stopPropagation(); F.abrir(b.dataset.fb, b.dataset.fbId); }
