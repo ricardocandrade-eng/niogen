@@ -974,12 +974,17 @@
   const FC = formCred.elements;
   const btnCred = document.getElementById('btn-cred');
   const btnPadrao = document.getElementById('btn-cred-padrao');
+  // 17/12 (Ricardo: "trocando apenas o CPF/CNPJ"): vários CPFs em seguida com "dados fictícios". Só na memória da tela.
+  const seguidas = [];
+  let cpfConsultado = '';
   const credEl = document.getElementById('resultado-cred');
   let rodandoCred = false;
   let credPadrao = false;   // "Medir o crédito com o endereço padrão" tocado no resultado
   let credFic = false;      // 26/11: a última consulta foi com "dados fictícios" (endereço, celular e e-mail do rodízio)
   const fmtCpf = (d) => d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
-  FC.cpf.addEventListener('input', () => { FC.cpf.value = fmtCpf(NG.soDigitos(FC.cpf.value).slice(0, 11)); });
+  FC.cpf.addEventListener('input', () => { FC.cpf.value = fmtCpf(NG.soDigitos(FC.cpf.value).slice(0, 11));
+    // a autorização é de cada titular: outro CPF pede a marca de novo
+    if (cpfConsultado && NG.soDigitos(FC.cpf.value) !== cpfConsultado) { cpfConsultado = ''; FC.autorizado.checked = false; travar(); } });
   const travar = () => { btnCred.disabled = btnPadrao.disabled = rodandoCred || !FC.autorizado.checked; };
   FC.autorizado.addEventListener('change', travar);
   function abrirCredito(padrao) {
@@ -1011,14 +1016,17 @@
   function renderCred(r) {
     const formas = r.formas_liberadas || [];
     let [rot, cor, txt] = ROT[r.resultado] || [r.resultado, 'warn', ''];
+    const deFic = credFic && (r.endereco || {}).origem === 'padrao';
+    if (deFic && r.resultado === 'email_invalido') txt = 'A Nio recusou o e-mail da lista fictícia, não o do cliente. O crédito não foi lido: avise o administrador para trocar o e-mail da lista.';
+    if (deFic && r.resultado === 'contato_repetido') txt = 'A Nio recusou o celular da lista fictícia, não o do cliente. O crédito não foi lido: avise o administrador.';
     if (r.resultado === 'aprovado_parcial') rot = `Aprovado — ${formas.map((f) => FORMA[f] || f).join(', ')}`;
     const e = r.endereco || {};
     const padrao = e.origem === 'padrao';
     const lista = [];
     if (/^aprovado/.test(r.resultado) && !padrao) lista.push(BT.pedido);
     if (['sem_viabilidade', 'complemento_fora_lista'].includes(r.resultado)) lista.push('<button type="button" class="btn btn-acc" data-padrao>Consultar com o endereço padrão</button>');
-    if (r.resultado === 'email_invalido') lista.push('<button type="button" class="btn btn-acc" data-email-trocar>Corrigir o e-mail</button>');
-    if (r.resultado === 'contato_repetido') lista.push('<button type="button" class="btn btn-acc" data-contato>Trocar celular</button>');
+    if (r.resultado === 'email_invalido' && !deFic) lista.push('<button type="button" class="btn btn-acc" data-email-trocar>Corrigir o e-mail</button>');
+    if (r.resultado === 'contato_repetido' && !deFic) lista.push('<button type="button" class="btn btn-acc" data-contato>Trocar celular</button>');
     if (r.resultado === 'erro_receita' || r.resultado === 'erro') lista.push('<button type="button" class="btn" data-denovo>Tentar de novo</button>');
     acoesCred = lista;
     const ofertas = padrao ? [] : (r.ofertas || []).filter((o) => o.nome || o.preco);
@@ -1038,7 +1046,9 @@
       </div></details>
       ${ofertas.length ? `<details class="cob2-mais"><summary>Ofertas para este endereço (${ofertas.length})</summary><div class="cred-ofertas">${ofertas.map((o) =>
         `<div class="d-l"><span>${esc(o.nome)}</span><b>${esc([o.velocidade, o.preco, o.fidelidade === true ? 'com fidelidade' : o.fidelidade === false ? 'sem fidelidade' : ''].filter(Boolean).join(' · '))}</b></div>`).join('')}</div></details>` : ''}
-      ${!r.popup && r.texto_tela && r.resultado === 'nao_classificado' ? `<details class="cob2-mais" open><summary>Texto da tela</summary><div class="cred-popup">${esc(r.texto_tela)}</div></details>` : ''}`;
+      ${!r.popup && r.texto_tela && r.resultado === 'nao_classificado' ? `<details class="cob2-mais" open><summary>Texto da tela</summary><div class="cred-popup">${esc(r.texto_tela)}</div></details>` : ''}
+      ${deFic && seguidas.length > 1 ? `<details class="cob2-mais" open><summary>CPFs consultados em seguida (${seguidas.length})</summary><div class="cred-ofertas">${seguidas.map((x) =>
+        `<div class="d-l"><span class="mono">${esc(x.cpf)}</span><span>${esc(x.nome)}</span><b>${esc((ROT[x.res] || [x.res])[0])}</b></div>`).join('')}</div></details>` : ''}`;
     credEl.hidden = false;
     credEl.style.cssText = 'display:flex;flex-direction:column;gap:8px';
     document.querySelector('.cob2-corpo').scrollTop = 0;
@@ -1113,7 +1123,13 @@
       s = await NG.creditoStatus(s.job_id);
     }
     cred = { estado: 'pronto', r: s };
+    cpfConsultado = NG.soDigitos(FC.cpf.value);
+    if (padrao && credFic) {
+      seguidas.unshift({ cpf: s.cpf_mascara || '', nome: s.nome_receita || '', res: s.resultado });
+      seguidas.length = Math.min(seguidas.length, 20);
+    }
     renderCred(s);
+    if (padrao && credFic && cpfConsultado) { FC.cpf.focus(); FC.cpf.select(); }   // é só digitar o próximo
     viabDoCredito(s, end);
     registrarConsulta('credito', end, s.resultado, { formas: s.formas_liberadas || null, padrao: !!padrao, ficticio: !!(padrao && credFic), cache: !!s.cache },
       // 26/11 (0423, Ricardo: "Sim, grava"): com um lead escolhido, o nome da Receita vai para a ficha dele — o banco decide

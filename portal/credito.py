@@ -602,6 +602,23 @@ class SessaoCaida(Exception):
     pass
 
 
+class SequenciaPerdida(Exception):
+    """17/12: a troca de CPF no mesmo pedido não saiu como esperado ANTES de o CPF novo ir ao portal → caminho completo."""
+
+
+# 17/12/2026 (Ricardo: "fazer essas consultas trocando apenas o CPF/CNPJ"): o popup do crédito traz "Consultar outro CPF/CNPJ".
+# Só na consulta com dados fictícios (params['sequencia']): o pedido de rascunho fica aberto e o CPF seguinte entra nele.
+RE_TROCAR = re.compile(r'^\s*consultar outro cpf(\s*/\s*cnpj)?\s*$', re.I)
+SEQ_RESULTADOS = ('aprovado_todas', 'aprovado_cartao', 'aprovado_parcial', 'negado', 'negado_antifraude', 'negado_debito')
+
+
+def pode_seguir(params, resultado, popup):
+    """O pedido pode ficar aberto para o próximo CPF? Só dados fictícios, só com veredito e só com o botão no popup."""
+    p = params or {}
+    return bool(p.get('sequencia') is True and (p.get('modo') or 'credito') == 'credito' and p.get('origem_endereco') == 'padrao'
+                and resultado in SEQ_RESULTADOS and any(RE_TROCAR.match(str(b)) for b in (popup or {}).get('botoes') or []))
+
+
 class Parar(Exception):
     """Fim antecipado com resultado (popup, sem viabilidade…)."""
 
@@ -627,8 +644,14 @@ class Consulta:
         self.trava = None
         self.print_viab = None   # 25/11: print da viabilidade tirado no meio da consulta de crédito (Etapa 2)
         self.respostas = []
-        self.out = {'pedido_portal': None, 'nome_receita': None, 'endereco': None, 'popup': None,
-                    'formas_liberadas': [], 'ofertas': [], 'etapa_parada': None}
+        self.aberta = False      # 17/12: o pedido ficou aberto, à espera do próximo CPF
+        self.nome_anterior = None
+        self.out = self._out_vazio()
+
+    @staticmethod
+    def _out_vazio():
+        return {'pedido_portal': None, 'nome_receita': None, 'endereco': None, 'popup': None,
+                'formas_liberadas': [], 'ofertas': [], 'etapa_parada': None}
 
     # ---------------------------------------------------------------- utilidades de página
     def _rota(self, route, request):
@@ -1166,6 +1189,8 @@ class Consulta:
         self.pos_etapa2 = True           # a partir daqui, interesse/pré-venda na rede = trava
         self.ler_pedido()
         self.preencher(cpf, so_digitos(self.p['cpf']))
+        if so_digitos(cpf.input_value()) != so_digitos(self.p['cpf']):
+            raise Parar('erro', motivo='o campo do CPF não ficou com o CPF pedido')   # nunca ler o crédito de outro CPF
         tentativas = 0
         while True:
             b = self.botao(r'^\s*buscar\s*$')
@@ -1177,7 +1202,7 @@ class Consulta:
                 if pp:
                     return ('popup', pp)
                 nome = self.page.evaluate(NOME_JS)
-                if nome:
+                if nome and nome != self.nome_anterior:     # o nome do CPF anterior ainda na tela não vale
                     return ('nome', nome)
                 return None
             r = self.esperar(pronto, 45, passo=1)    # Receita 5–20 s
@@ -1284,17 +1309,59 @@ class Consulta:
             raise Parar('nao_classificado', texto_tela=self.texto_tela(), motivo='Etapa 5 sem formas habilitadas')
         raise Parar(cls)
 
+    # ---------------------------------------------------------------- troca de CPF no mesmo pedido (17/12)
+    def fechar(self):
+        self.aberta = False
+        try:
+            self.page.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def trocar_cpf(self):
+        """Clica "Consultar outro CPF/CNPJ" e espera a Etapa 3 vazia do CPF anterior. Qualquer surpresa → SequenciaPerdida
+        (nada do CPF novo foi ao portal ainda)."""
+        try:
+            pp = self.popup()
+            b = self.botao(r'^\s*consultar outro cpf')     # sem a barra de "CPF/CNPJ": ela quebra o seletor do Playwright
+            if not pp or not b:
+                raise SequenciaPerdida('o popup do crédito não está mais na tela')
+            self.clicar(b)
+            if not self.esperar(lambda: not self.popup() and self.campo('documento', 'CPF/CNPJ'), 20):
+                raise SequenciaPerdida('a Etapa 3 não reabriu')
+        except SequenciaPerdida:
+            raise
+        except Exception as e:  # noqa: BLE001   (inclui trava de rede e de clique)
+            raise SequenciaPerdida(f'{type(e).__name__}: {sem_pii(e)}') from None
+
+    def rodar_seguinte(self, params, progresso=None):
+        """O próximo CPF no pedido que ficou aberto: mesmo endereço e contato, Etapas 3–5 de novo."""
+        self.aberta = False
+        self.nome_anterior = self.out.get('nome_receita')
+        endereco = self.out.get('endereco')
+        self.p = dict(params, endereco=self.p['endereco'], contato=self.p['contato'], origem_endereco=self.p['origem_endereco'])
+        self.progresso = progresso or (lambda **k: None)
+        self.trava, self.respostas, self.print_viab = None, [], None
+        self.out = dict(self._out_vazio(), endereco=endereco, seguida=True)
+        self._ir_etapa(3)
+        t0 = time.time()
+        self.trocar_cpf()
+        return self._executar(t0, seguinte=True)
+
     # ---------------------------------------------------------------- execução
     def rodar(self):
         t0 = time.time()
         self.page = self.ctx.new_page()
         self.page.route('**/*', self._rota)
         self.page.on('response', self._resposta)
+        return self._executar(t0)
+
+    def _executar(self, t0, seguinte=False):
         resultado, extra = 'erro', {}
         try:
-            self.etapa0()
-            self.etapa1()
-            self.etapa2()
+            if not seguinte:
+                self.etapa0()
+                self.etapa1()
+                self.etapa2()
             if self.modo == 'viabilidade':     # etapa2 sempre para no modo viabilidade; isto é cinto de segurança
                 raise Parar('erro', motivo='modo viabilidade passou da Etapa 2 (bloqueado)')
             self.etapa3()
@@ -1326,10 +1393,9 @@ class Consulta:
             self.ler_pedido_seguro()
             self.amostras_corpos = self._ler_amostras()
             self.print_jpeg = self.print_seguro(resultado)
-            try:
-                self.page.close()        # para sair de qualquer popup: fechar a página, nunca um botão dele
-            except Exception:  # noqa: BLE001
-                pass
+            self.aberta = not self.trava and pode_seguir(self.p, resultado, self.out.get('popup'))
+            if not self.aberta:
+                self.fechar()            # para sair de qualquer popup: fechar a página, nunca um botão dele
         out = dict(self.out)
         out.update(resultado=resultado, etapa_parada=self.etapa or None, ms=int((time.time() - t0) * 1000))
         if extra.get('motivo'):

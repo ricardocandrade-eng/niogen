@@ -73,6 +73,7 @@ SEGREDO = (os.environ.get('NIO_PORTAL_SERVICO_SECRET') or '').strip()
 LIMITE_MIN = 40
 FILA_MAX = 3
 JOB_TTL = 30 * 60
+SEQ_TTL = 8 * 60          # 17/12: o pedido da consulta com dados fictícios espera o próximo CPF por até 8 min
 CACHE_TTL = 24 * 3600
 # Só veredito de crédito entra no cache de 24 h. Erro, erro da Receita, sem viabilidade e não classificado podem
 # ser refeitos (ex.: "Consultar com o endereço padrão" depois de um endereço do cliente sem viabilidade).
@@ -158,8 +159,17 @@ class Operador:
         self.estado = {'logado': False, 'plano': None, 'obtido_em': None, 'ultimo_uso': None, 'ultimo_erro': None,
                        'ultimo_erro_em': None, 'meta': {}}
         self.chamadas = deque()
+        self.seq = None           # 17/12: (Consulta aberta, hora) — dados fictícios à espera do próximo CPF
+
+    def largar_seq(self, so_vencida=False):
+        """Fecha o pedido que esperava o próximo CPF. Qualquer outro uso do portal passa por aqui antes: dois pedidos abertos
+        no mesmo login poderiam se misturar."""
+        if self.seq and (not so_vencida or time.time() - self.seq[1] > SEQ_TTL):
+            c, self.seq = self.seq[0], None
+            c.fechar()
 
     def _abrir(self):
+        self.largar_seq()
         if self.nav is None or not self.nav.is_connected():
             canal = (os.environ.get('NIO_PORTAL_CANAL') or '').strip() or None      # 'chrome' = Chrome do sistema
             headless = os.environ.get('NIO_PORTAL_HEADLESS', '1') != '0'
@@ -223,7 +233,24 @@ class Operador:
         return r
 
     def consultar_credito(self, params, cfg, progresso):
-        """Uma consulta numa página nova do mesmo contexto (herda o login). Sessão caída → login 1× e recomeça."""
+        """Uma consulta numa página nova do mesmo contexto (herda o login). Sessão caída → login 1× e recomeça.
+        17/12: dados fictícios com um pedido ainda aberto → só troca o CPF nele (Etapas 3–5)."""
+        self.largar_seq(so_vencida=True)
+        if self.seq and params.get('sequencia') is True and params.get('cpf') != self.seq[0].p.get('cpf'):
+            c, self.seq = self.seq[0], None
+            try:
+                out = c.rodar_seguinte(params, progresso)
+                if c.aberta:
+                    self.seq = (c, time.time())
+                self.estado['ultimo_uso'] = agora()
+                return out, getattr(c, 'amostras_corpos', []), (getattr(c, 'print_jpeg', None), None)
+            except cr.SequenciaPerdida as e:
+                pl.log(f'crédito: troca de CPF não seguiu ({cr.sem_pii(e)}) — caminho completo')
+                c.fechar()
+            except cr.SessaoCaida:
+                c.fechar()
+                self.login()
+        self.largar_seq()
         if self.ctx is None or not self.estado.get('logado'):
             self.login()
         for tentativa in (1, 2):
@@ -236,6 +263,8 @@ class Operador:
                     pl.log('crédito: o portal deu "ocorreu um erro" na Etapa 2 — nova tentativa em página nova')
                     time.sleep(4)
                     continue
+                if c.aberta:
+                    self.seq = (c, time.time())
                 self.estado['ultimo_uso'] = agora()
                 return out, getattr(c, 'amostras_corpos', []), (getattr(c, 'print_jpeg', None), getattr(c, 'print_viab', None))
             except cr.SessaoCaida:
@@ -247,6 +276,7 @@ class Operador:
 
     def consultar_os(self, params):
         """Uma leitura da Consulta OS numa página nova do mesmo contexto. Sessão caída → login 1× e recomeça."""
+        self.largar_seq()
         if self.ctx is None or not self.estado.get('logado'):
             self.login()
         for tentativa in (1, 2):
@@ -272,6 +302,7 @@ class Operador:
     def rodar_dashboard(self, abas, meses):
         """25/11: Dashboard com a SESSÃO GUARDADA do login de gestão (exceção da regra 5). Contexto próprio, separado do login
         do portal (TT837725): dois logins no mesmo contexto não convivem. A sessão renovada volta para o arquivo."""
+        self.largar_seq()
         if self.nav is None or not self.nav.is_connected():
             canal = (os.environ.get('NIO_PORTAL_CANAL') or '').strip() or None
             self.nav = self.pw.chromium.launch(headless=os.environ.get('NIO_PORTAL_HEADLESS', '1') != '0', channel=canal,
@@ -326,7 +357,11 @@ def thread_navegador():
         pl.log(f'login inicial falhou ({f.codigo}: {f}) — o serviço segue e tenta de novo no próximo pedido')
     OP_PRONTO.set()
     while True:
-        t = FILA.get()
+        try:
+            t = FILA.get(timeout=30)
+        except queue.Empty:
+            OP.largar_seq(so_vencida=True)      # ninguém pediu o próximo CPF: fecha o rascunho
+            continue
         try:
             t.resultado = t.fn(OP)
         except Exception as e:  # noqa: BLE001
@@ -443,7 +478,8 @@ def _rodar_job(job_id, params, cfg):
             CACHE[params['chave']] = (time.time(), out)
         cr.gravar_amostra(cfg['amostras'], job_id, out, corpos)
         log_credito(job_id, modo if modo != 'credito' else params['origem_endereco'], out['resultado'], out.get('ms'), out.get('etapa_parada'),
-                    extra=(out.get('motivo') or '')[:120] if out['resultado'] in ('erro', 'nao_classificado') else '')
+                    extra=(out.get('motivo') or '')[:120] if out['resultado'] in ('erro', 'nao_classificado')
+                    else 'troca de CPF' if out.get('seguida') else '')
         return None
     FILA.put(Tarefa(tarefa))
 
@@ -520,7 +556,8 @@ def novo_job_credito(b):
         JOBS[job_id] = {**base, 'estado': 'fila', 'etapa_atual': 0}
         if fic:
             endereco, contato = proximo_ficticio(cfg)
-        params = {'cpf': cpf, 'endereco': endereco, 'contato': contato, 'origem_endereco': origem_end, 'chave': chave}
+        params = {'cpf': cpf, 'endereco': endereco, 'contato': contato, 'origem_endereco': origem_end, 'chave': chave,
+                  'sequencia': fic}
         _rodar_job(job_id, params, cfg)
         return 202, _publico(JOBS[job_id])
 
