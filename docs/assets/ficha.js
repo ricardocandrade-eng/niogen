@@ -4460,7 +4460,29 @@ Registrar?`)) return;
   // Copia inteiro, com o "SA-". Pedido antigo, refeito, tem outro SA: não vale.
   function chipSA(v) {
     const l = (d.osTrilha || []).find((x) => x.numero_ba && NG.soDigitos(x.pedido) === NG.soDigitos(v.nio_os));
-    return v.nio_os && l ? `<span class="fc-chip os" title="Código do agendamento na Nio. Muda quando a instalação é reagendada."><span>${esc(l.numero_ba)}</span>${btCopiar(l.numero_ba, 'o código SA')}</span>` : '';
+    return v.nio_os && l ? `<span class="fc-chip os" title="Código do agendamento na Nio. Muda quando a instalação é reagendada."><span>${esc(l.numero_ba)}</span>${btCopiar(l.numero_ba, 'o código SA')}</span>` : esperaSA(v);
+  }
+  // 0559: a OS acabou de ser gravada e o robô a busca na Nio em ~1–2 min. A ficha aberta olha o banco de 15 em 15 s (até 6 min) e
+  // troca só o chip — sem redesenhar, para não apagar o que a pessoa está digitando.
+  let saEspera = null;
+  function esperaSA(v) {
+    if (!ehBO() || !v.nio_os || !v.nio_os_em || v.instalado_em || v.status === 'saida' || Date.now() - new Date(v.nio_os_em) > 10 * 60000) return '';
+    if (!saEspera || saEspera.id !== v.id) {
+      if (saEspera) clearInterval(saEspera.t);
+      const eu = saEspera = { id: v.id, n: 0 };
+      eu.t = setInterval(async () => {
+        eu.n += 1;
+        if (eu.n > 24 || !d || !d.v || d.v.id !== eu.id) { clearInterval(eu.t); if (saEspera === eu && eu.n <= 24) saEspera = null; const x = eu.n > 24 && document.querySelector('[data-sa-espera]'); if (x) x.remove(); return; }
+        const r = await NG.sb.from('os_leituras').select('lido_em, status_agendamento, agendamento_data, janela, pedido, numero_ba').eq('venda_id', eu.id).not('numero_ba', 'is', null).order('lido_em', { ascending: false }).limit(1);
+        if (r.error || !r.data || !r.data.length || !d || !d.v || d.v.id !== eu.id) return;
+        if (NG.soDigitos(r.data[0].pedido) !== NG.soDigitos(d.v.nio_os)) return;
+        clearInterval(eu.t); saEspera = null;
+        d.osTrilha = [r.data[0], ...(d.osTrilha || [])];
+        const x = document.querySelector('[data-sa-espera]');
+        if (x) x.outerHTML = chipSA(d.v);
+      }, 15000);
+    }
+    return saEspera.n > 24 ? '' : '<span class="fc-chip os" data-sa-espera title="O robô está buscando o código do agendamento na Nio."><span>SA: buscando na Nio…</span></span>';
   }
 
   // ---------- Agora + pendência ----------

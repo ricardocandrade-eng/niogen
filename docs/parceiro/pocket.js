@@ -335,6 +335,33 @@
             ${o.pendencia ? `<div class="os-pend"><span>Pendência</span> <b>${esc(o.pendencia)}</b></div>` : ''}
           </div>`;
   }
+  async function copiarTexto(txt, bt, aviso, feito) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+      ta.remove();
+    }
+    if (!ok) { toast('Não deu para copiar neste celular.', 'bad'); return; }
+    toast(aviso);
+    const antes = bt.innerHTML;
+    bt.innerHTML = `${ICO.ok}${feito}`;
+    setTimeout(() => { if (bt.isConnected) bt.innerHTML = antes; }, 2000);
+  }
+  // 17/12 (Ricardo: "um botão de copiar no Pocket"): os mesmos campos do Copiar da tela Instalações, com o texto da Nio
+  function textoVenda(v) {
+    const o = v.os;
+    return [
+      `Data agendamento: ${o.data ? [ddmmaaaa(o.data), o.janela].filter(Boolean).join(' · ') : 'sem data'}`,
+      `Cliente: ${v.cliente_nome || v.primeiro_nome || '—'}`,
+      `OS: ${o.os}`,
+      `SA: ${o.sa || 'aguardando a Nio'}`,
+      `Status: ${o.status_nio || o.nome}`,
+      `Pendência: ${o.pendencia || 'nenhuma'}`,
+    ].join('\n');
+  }
   async function telaVendas() {
     render('<div class="carregando">Carregando…</div>', 'vendas');
     try { if (!RES) await carregarResumo(); await carregarVendas(); } catch (e) { return erroCarga(e); }
@@ -369,10 +396,15 @@
           <div class="datas">${esc(datas(v))}</div>
           ${linhasOS(v)}
           ${v.detalhe ? `<div class="obs">${v.situacao === 'nao_aprovada' ? 'Motivo: ' : ''}${esc(v.detalhe)}</div>` : ''}
+          ${v.os ? `<button type="button" class="bt sec peq" data-copiar-venda="${esc(v.venda_id)}">${ICO.copiar}Copiar os dados</button>` : ''}
           ${v.pode_reenviar ? `<button type="button" class="bt peq" data-reenviar="${esc(v.venda_id)}">Já falei com o cliente — pode ligar de novo</button>` : ''}
         </div>`).join('') : `<div class="vazio">${lista.length ? 'Nada neste filtro.' : 'Você ainda não enviou vendas.'}</div>`}</div>
       ${!lista.length ? `<a class="bt" href="#enviar">${ICO.mais}Enviar a primeira venda</a>` : ''}`, 'vendas');
     $tela.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { filtroVendas = b.dataset.f; telaVendas(); }));
+    $tela.querySelectorAll('[data-copiar-venda]').forEach((b) => b.addEventListener('click', () => {
+      const v = lista.find((x) => x.venda_id === b.dataset.copiarVenda);
+      if (v) copiarTexto(textoVenda(v), b, 'Copiado. É só colar no WhatsApp.', 'Copiado');
+    }));
     $tela.querySelectorAll('[data-reenviar]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       try { const r = await rpc('parceiro_reenviar_venda', { p_venda: b.dataset.reenviar, p_obs: null }); toast(r.mensagem || 'Pronto.'); telaVendas(); }
@@ -427,7 +459,7 @@
       const cp = ev.target.closest('[data-copiar]');
       if (cp) {
         const plano = (TAB.planos || []).find((x) => String(x.id) === cp.dataset.copiar);
-        if (plano) copiarTexto(textoCliente(plano), cp);
+        if (plano) copiarTexto(textoCliente(plano), cp, 'Oferta copiada. Cole no WhatsApp do cliente.', 'Copiada');
       }
     });
     const $f = document.getElementById('cid-filtro');
@@ -455,22 +487,6 @@
         `Oferta para ${nome}/${uf}, sujeita à cobertura no seu endereço (confiro pelo CEP e número).`,
       ].filter((l) => l !== null).join('\n');
     }
-    async function copiarTexto(txt, bt) {
-      let ok = false;
-      try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
-        const ta = document.createElement('textarea');
-        ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
-        ta.remove();
-      }
-      if (!ok) { toast('Não deu para copiar neste celular.', 'bad'); return; }
-      toast('Oferta copiada. Cole no WhatsApp do cliente.');
-      const antes = bt.innerHTML;
-      bt.innerHTML = `${ICO.ok}Copiada`;
-      setTimeout(() => { if (bt.isConnected) bt.innerHTML = antes; }, 2000);
-    }
-
     function corpoPlanos() {
       if (!pl.cid) return '<div class="vazio">Escolha a cidade do cliente para ver os planos e quanto você ganha em cada um.</div>';
       const [uf, nome, cluster] = pl.cid;

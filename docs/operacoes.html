@@ -36,7 +36,7 @@
 <script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
 <script src="assets/sidebar.js?v=161226-agenciaviso"></script>
 <script src="assets/conversa.js?v=161226-cnpj"></script>
-<script src="assets/ficha.js?v=171226-sa"></script>
+<script src="assets/ficha.js?v=171226-sa2"></script>
 <script src="assets/vendasos.js?v=171226-sa"></script>
 <style>
   /* radar da biometria da Nio (gaveta recolhida no fim da tela) */
@@ -283,7 +283,7 @@
   // 11/12 (0523, Ricardo: "sem que eu precise ficar atualizando a todo momento"): a rotina lê sozinha, por faixas, e a tela diz
   // QUANDO conferiu. O carimbo é um por volta (os_rotina), não por OS; a tela só mostra.
   const T_VARRER = 'Lê agora, no portal da Nio, todas as OS em andamento (uns 15 segundos por OS, uma de cada vez; se o robô estiver numa consulta de crédito ou viabilidade, a leitura espera a vez). Em geral não precisa: o Operador de OS já confere sozinho, e a hora da última conferência está no alto da tela. Só roda uma leitura por vez; depois de uma leitura feita há um intervalo mínimo, igual para toda a equipe.';
-  const T_ROTINA = 'O Operador de OS confere sozinho no portal da Nio, das 7h às 21h: as instalações de hoje e as OS novas ainda sem o código SA a cada 15 min; as de amanhã, as sem data e as com pendência a cada 30 min; todas as abertas de hora em hora; as instaladas, 1 vez ao dia (7h). Esta tela se atualiza sozinha a cada minuto. A coluna "Mudou na Nio" só anda quando a Nio muda algo na OS.';
+  const T_ROTINA = 'O Operador de OS confere sozinho no portal da Nio, das 7h às 21h: a OS nova, 1 a 2 min depois de gravada (a qualquer hora); as instalações de hoje a cada 15 min; as de amanhã, as sem data e as com pendência a cada 30 min; todas as abertas de hora em hora; as instaladas, 1 vez ao dia (7h). Esta tela se atualiza sozinha a cada minuto. A coluna "Mudou na Nio" só anda quando a Nio muda algo na OS.';
   const quandoCurto = (x) => (NG.diaSP(x) === hoje() ? hm(x) : `${NG.fmtData(x).slice(0, 5)} ${hm(x)}`);
   function renderRotina() {
     const el = document.getElementById('rotina');
