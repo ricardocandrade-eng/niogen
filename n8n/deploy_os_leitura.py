@@ -22,6 +22,9 @@
 # pedido, a execução acaba ali (uma leitura no banco, nenhuma gravação). Com pedido, roda a volta 'abertas' com teto de 40 OS
 # e fecha com os_varredura_fechar(). A trava (uma por vez + intervalo) fica no banco, em os_varredura_pedir().
 #
+# 17/12 (0559, Ricardo: "aparecer logo em seguida a gravação da OS"): sem varredura pedida, os_varredura_proxima devolve tipo 'novas'
+# quando há OS recém-gravada e nunca lida; a mesma volta de 1 min lê só essas (o código SA chega em ~1–2 min).
+#
 # O que o robô faz no portal está em portal/consulta_os.py (só "Filtros" e "Filtrar"; rede em lista branca; regra 5).
 # Crédito e viabilidade da Mari têm prioridade: operador ocupado responde 429. Desde 11/12 (0523) a volta ESPERA 15 s e pede de
 # novo (até 8 vezes por OS e só nos primeiros 9 min da volta); antes a OS era pulada e a varredura pedida pela tela terminava com
@@ -71,7 +74,7 @@ JS_VOLTA = r"""
 // "abertas" | "instaladas" }. Agendado: decide pela hora de Brasília (0523: por faixas).
 const varredura = $json.id ? Number($json.id) : null;
 const b = ($json.body && typeof $json.body === 'object') ? $json.body : {};
-let tipo = varredura ? 'abertas' : (['hoje', 'proximas', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);
+let tipo = varredura ? 'abertas' : $json.tipo === 'novas' ? 'novas' : (['hoje', 'proximas', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);
 if (!tipo) {
   const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
   const h = Number(p.find((x) => x.type === 'hour').value), m = Number(p.find((x) => x.type === 'minute').value);
@@ -200,7 +203,7 @@ def build(ids):
     add('2w · Tem varredura?', 'n8n-nodes-base.if', 2, {
         'conditions': {'options': {'caseSensitive': True, 'leftValue': '', 'typeValidation': 'loose'},
                        'conditions': [{'id': str(uuid.uuid5(uuid.NAMESPACE_URL, 'niogen/os_leitura/2w/c')),
-                                       'leftValue': '={{ Number($json.id) > 0 }}', 'rightValue': '',
+                                       'leftValue': "={{ Number($json.id) > 0 || $json.tipo === 'novas' }}", 'rightValue': '',
                                        'operator': {'type': 'boolean', 'operation': 'true', 'singleValue': True}}],
                        'combinator': 'and'}, 'options': {}}, 0, 400)
     add('2 · Qual volta', 'n8n-nodes-base.code', 2,

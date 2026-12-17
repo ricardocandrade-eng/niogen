@@ -107,7 +107,7 @@
           "conditions": [
             {
               "id": "77c556c7-7bcb-587f-a8eb-655908b9979b",
-              "leftValue": "={{ Number($json.id) > 0 }}",
+              "leftValue": "={{ Number($json.id) > 0 || $json.tipo === 'novas' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -131,7 +131,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Varredura pedida pela tela (vem do \"2v\"): { id } → todas as abertas. Rota de teste: { \"tipo\": \"hoje\" | \"proximas\" |\n// \"abertas\" | \"instaladas\" }. Agendado: decide pela hora de Brasília (0523: por faixas).\nconst varredura = $json.id ? Number($json.id) : null;\nconst b = ($json.body && typeof $json.body === 'object') ? $json.body : {};\nlet tipo = varredura ? 'abertas' : (['hoje', 'proximas', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);\nif (!tipo) {\n  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());\n  const h = Number(p.find((x) => x.type === 'hour').value), m = Number(p.find((x) => x.type === 'minute').value);\n  const q = Math.floor(m / 15);   // 0 = :00 · 1 = :15 · 2 = :30 · 3 = :45\n  tipo = (h === 7 && q === 0) ? 'instaladas' : (q === 0 || (h === 7 && q === 2)) ? 'abertas' : q === 2 ? 'proximas' : 'hoje';\n}\nreturn [{ json: { tipo, varredura, limite: varredura ? 40 : 40, inicio: Date.now() } }];"
+        "jsCode": "// Varredura pedida pela tela (vem do \"2v\"): { id } → todas as abertas. Rota de teste: { \"tipo\": \"hoje\" | \"proximas\" |\n// \"abertas\" | \"instaladas\" }. Agendado: decide pela hora de Brasília (0523: por faixas).\nconst varredura = $json.id ? Number($json.id) : null;\nconst b = ($json.body && typeof $json.body === 'object') ? $json.body : {};\nlet tipo = varredura ? 'abertas' : $json.tipo === 'novas' ? 'novas' : (['hoje', 'proximas', 'abertas', 'instaladas'].includes(b.tipo) ? b.tipo : null);\nif (!tipo) {\n  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());\n  const h = Number(p.find((x) => x.type === 'hour').value), m = Number(p.find((x) => x.type === 'minute').value);\n  const q = Math.floor(m / 15);   // 0 = :00 · 1 = :15 · 2 = :30 · 3 = :45\n  tipo = (h === 7 && q === 0) ? 'instaladas' : (q === 0 || (h === 7 && q === 2)) ? 'abertas' : q === 2 ? 'proximas' : 'hoje';\n}\nreturn [{ json: { tipo, varredura, limite: varredura ? 40 : 40, inicio: Date.now() } }];"
       },
       "name": "2 · Qual volta",
       "type": "n8n-nodes-base.code",
