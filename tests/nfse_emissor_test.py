@@ -85,6 +85,26 @@ confere('valor 380.00, ISS não retido, sem pAliq', g('n:valores/n:vServPrest/n:
         and g('n:valores/n:trib/n:tribMun/n:tpRetISSQN') == '1' and g('n:valores/n:trib/n:tribMun/n:pAliq') is None)
 confere('dhEmi com fuso -03:00 e 1 min antes', g('n:dhEmi') == '2026-11-18T09:53:24-03:00', g('n:dhEmi'))
 
+# IR retido pela Nio (Ricardo, 18/12/2026: "o imposto de renda precisa ser deduzido"): 1,5 % do valor, como no pedido de compra
+import copy  # noqa: E402
+CFG_IR = copy.deepcopy(CFG)
+CFG_IR['servico']['irrf_pct'] = 1.5
+
+
+def com_ir(valor, cfg=CFG_IR, amb='producao', lei='20260209'):
+    d = E.montar_dps(cfg, ambiente=amb, serie='1', numero='9', valor=valor, competencia='2026-11-18',
+                     itens=[('4500166710', '10')], emissao=emissao)
+    E.validar(d, lei)
+    return d.findtext(f'.//{{{E.NS}}}tribFed/{{{E.NS}}}vRetIRRF'), d.findtext(f'.//{{{E.NS}}}vServ')
+
+
+confere('IR de 1,5 %: 7226 -> 108.39, valor do servico continua cheio', com_ir('7226') == ('108.39', '7226.00'), str(com_ir('7226')))
+confere('IR de 1,5 %: 2860 -> 42.90 (igual ao pedido de compra da Nio)', com_ir('2860')[0] == '42.90')
+confere('IR passa no XSD da producao restrita', com_ir('7226', amb='restrita', lei='20261020')[0] == '108.39')
+confere('IR ate R$ 10 e dispensado: 380 -> sem tribFed', com_ir('380')[0] is None)
+confere('IR arredonda o meio centavo para cima (2861 -> 42.92)', com_ir('2861')[0] == '42.92', str(com_ir('2861')))
+confere('sem irrf_pct na config a nota sai como antes', com_ir('7226', cfg=CFG)[0] is None)
+
 dois = E.montar_dps(CFG, ambiente='restrita', serie='1', numero='2', valor='430', competencia='2026-11-18',
                     itens=[('4500000001', '10'), ('4500000002', '20')], emissao=emissao)
 confere('dois pedidos = uma linha por item', dois.findtext(f'.//{{{E.NS}}}xDescServ') ==

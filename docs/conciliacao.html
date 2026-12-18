@@ -1059,6 +1059,7 @@
       <section class="secao"><h3 class="secao-tit">A nota</h3><div class="dados">
         ${lin('Tomador', `${esc(pv.tomador.nome)}<br><span class="mono">${esc(pv.tomador.cnpj)}</span>`)}
         ${lin('Valor', `<b>${esc(NG.fmtMoeda(Number(pv.valor)))}</b>`)}
+        ${Number(pv.irrf) > 0 ? lin('IR retido pela Nio', esc(NG.fmtMoeda(Number(pv.irrf)))) + lin('Líquido a receber', `<b>${esc(NG.fmtMoeda(Number(pv.liquido)))}</b>`) : ''}
         ${lin('Serviço', `${esc(pv.servico.cod_trib_nacional)} / ${esc(pv.servico.cod_trib_municipal || '-')}`)}
         ${lin('Descrição', `<span class="mono">${esc(pv.descricao)}</span>`)}
         ${lin('DPS', `série ${esc(pv.serie)} · nº ${esc(pv.numero)}`)}
@@ -1114,7 +1115,7 @@
     const pg = temNf && p.nf_enviada_em ? `<form class="secao" id="form-pg">
         <h3 class="secao-tit">Pagamento recebido</h3>
         <label class="campo"><span>Caiu na conta em</span><input name="pago" type="date" required max="${hoje}" value="${hoje}"></label>
-        <label class="campo"><span>Valor recebido (R$)</span><input name="valor" type="number" min="0.01" step="0.01" required value="${Number(p.valor || 0).toFixed(2)}" inputmode="decimal"></label>
+        <label class="campo"><span>Valor recebido (R$)</span><input name="valor" type="number" min="0.01" step="0.01" required value="${Number(p.liquido ?? p.valor ?? 0).toFixed(2)}" inputmode="decimal"></label>${Number(p.irrf) > 0 ? `<p class="muted">Pedido de ${esc(NG.fmtMoeda(p.valor))} menos o IR de ${esc(NG.fmtMoeda(p.irrf))} retido pela Nio. Confira no extrato do banco.</p>` : ''}
       </form>` : '';
     document.getElementById('d-corpo').innerHTML = `<div class="faixa ${temNf ? 'amarelo' : 'vermelho'}"><b>${temNf ? (p.nf_enviada_em ? 'Aguardando pagamento' : 'NF emitida, falta enviar') : 'NF a emitir'}</b><span>A Nio não informa a NF nem o pagamento: o registro é daqui.</span></div>${nf}${pg}`;
     document.getElementById('d-botoes').innerHTML = `<div class="dir">${pg ? '<button type="submit" form="form-pg" class="btn btn-acc">Registrar pagamento</button>' : ''}<button type="submit" form="form-nf" class="btn ${pg ? 'btn-ghost' : 'btn-acc'}">Salvar NF</button></div>`;
@@ -1135,7 +1136,7 @@
       const { data: r, error } = await NG.sb.rpc('ciclo_pagamento_registrar', { p_documento: p.documento_compras, p_item: String(p.item),
         p_pago_em: fd.get('pago'), p_valor: Number(fd.get('valor')) });
       if (error) { NG.toast(NG.msgErro(error), 'bad'); return; }
-      NG.toast(r.bate ? 'Pagamento registrado: bate com o pedido.' : `Pagamento registrado, mas ${NG.fmtMoeda(r.pago)} ≠ pedido ${NG.fmtMoeda(r.valor_pedido)}: conferir e contestar.`, r.bate ? 'ok' : 'bad');
+      NG.toast(r.bate ? 'Pagamento registrado: bate com o pedido.' : `Pagamento registrado, mas ${NG.fmtMoeda(r.pago)} ≠ pedido ${NG.fmtMoeda(r.valor_pedido)}${Number(r.irrf) > 0 ? ` (líquido ${NG.fmtMoeda(r.liquido)})` : ''}: conferir e contestar.`, r.bate ? 'ok' : 'bad');
       NG.gaveta.fechar();
       await carregar();
     });

@@ -23,6 +23,7 @@
 #   · "enviar" exige --confirmo e, antes de mandar, pergunta à Sefin (HEAD /dps/{id}) se aquela DPS já virou nota —
 #     se já virou, NÃO reenvia (evita NF em dobro depois de um envio que caiu no meio);
 #   · produção só com --ambiente producao escrito por extenso.
+from decimal import Decimal, ROUND_HALF_UP
 import argparse
 import base64
 import datetime as dt
@@ -85,6 +86,16 @@ def dinheiro(v):
 
 def pct(v):
     return f'{round(float(v), 2):.2f}'
+
+
+def irrf_retido(serv, valor):
+    """IR na fonte que a Nio desconta do pagamento (config servico.irrf_pct; 1,5 % na comissão, como vem no pedido de compra).
+    Até R$ 10,00 a retenção é dispensada. Devolve Decimal (0 = não retém)."""
+    p = Decimal(str(serv.get('irrf_pct') or 0))
+    if not 0 <= p < 100:
+        raise ErroNFSe('irrf_pct inválido na config.')
+    ir = (Decimal(dinheiro(valor)) * p / 100).quantize(Decimal('0.01'), ROUND_HALF_UP)
+    return ir if ir > 10 else Decimal('0.00')
 
 
 def id_dps(c_loc_emi, cnpj, serie, numero):
@@ -202,6 +213,9 @@ def montar_dps(cfg, *, ambiente, serie, numero, valor, competencia, itens, emiss
     E('tribISSQN', tm, '1')                                   # operação tributável
     E('tpRetISSQN', tm, '2' if serv.get('iss_retido') else '1')
     # pAliq não vai: o município de incidência parametriza a alíquota (na NF nº 1 a Sefin aplicou 5 %)
+    ir = irrf_retido(serv, valor)
+    if ir:
+        E('vRetIRRF', E('tribFed', tr), f'{ir:.2f}')      # retido pela Nio; a Sefin calcula o valor líquido
     tt = E('totTrib', tr)
     tot = serv.get('tributos_aprox_pct')
     if tot:

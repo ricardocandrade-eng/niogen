@@ -51,7 +51,8 @@ def previa(b):
     amb = b['ambiente']
     itens = [(b['documento'], b.get('item') or '10')]
     para, cc = ([ce['remetente']], []) if amb == 'restrita' else (ce['para'], ce.get('cc') or [])
-    return {'ambiente': amb, 'tomador': {'nome': cfg['tomador']['nome'], 'cnpj': E.so_digitos(cfg['tomador']['cnpj'])},
+    ir = E.irrf_retido(cfg['servico'], b['valor'])
+    return {'ambiente': amb, 'irrf': f'{ir:.2f}', 'liquido': f"{float(E.dinheiro(b['valor'])) - float(ir):.2f}", 'tomador': {'nome': cfg['tomador']['nome'], 'cnpj': E.so_digitos(cfg['tomador']['cnpj'])},
             'servico': {'cod_trib_nacional': cfg['servico']['cod_trib_nacional'], 'cod_trib_municipal': cfg['servico'].get('cod_trib_municipal')},
             'descricao': E.descricao_pedido(itens), 'valor': E.dinheiro(b['valor']),
             'email': {'para': para, 'cc': cc, 'titulo': M.titulo(ce['razao_social'], ciclo_ok(b['ciclo_nio'])),
