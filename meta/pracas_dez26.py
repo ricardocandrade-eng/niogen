@@ -11,7 +11,7 @@ import campanha1_jf as c
 CAMPANHA, VERBA = '120258270267790211', 10000
 MODELO = '2620830565087912'   # criativo do HA (C3): de onde vêm as artes do BH_03 e a lista de recursos desligados
 # A Meta soma o piso dos conjuntos PAUSADOS da campanha (1885648): piso baixo aqui; quem divide a verba são os tetos (52+32+23 = 107 para 100).
-CJ = {'BH': ('120258270267850211', 3000, 5200), 'CWB': ('120258270284740211', 1500, 3200), 'MOC': ('120258270284930211', 1000, 2300)}
+CJ = {'BH': ('120258270267850211', 1000, 5200), 'CWB': ('120258270284740211', 1000, 3200), 'MOC': ('120258270284930211', 700, 2300)}
 POS = {'publisher_platforms': ['facebook', 'instagram'], 'facebook_positions': ['feed'],
        'instagram_positions': ['stream', 'story', 'reels'], 'device_platforms': ['mobile', 'desktop']}
 REG = 'R$ 95/mês no cartão (R$ 110 no boleto)'
