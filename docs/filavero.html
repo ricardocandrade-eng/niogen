@@ -107,7 +107,7 @@
     return;
   }
   const ADMIN = eu.perfil === 'admin';
-  const NOME_TPL = { nio_fv_a1: 'A1 · preço travado', nio_fv_a2: 'A2 · quanto você paga', nio_fv_b1: 'B1 · internet não chegou' };
+  const NOME_TPL = { nio_fv_a1: 'A1 · preço travado', nio_fv_a2: 'A2 · quanto você paga', nio_fv_a3: 'A3 · quanto você paga (responde aqui)', nio_fv_a4: 'A4 · preço que sobe', nio_fv_b1: 'B1 · internet não chegou' };
   const n = (v) => NG.fmtNum(v || 0);
   const pct = (a, b) => (b ? `${(100 * a / b).toFixed(1).replace('.', ',')}%` : '—');
   const ST = { novo: 'Novo (sem filtro)', apto: 'Apto', enviado: 'Enviado', respondeu: 'Falou com a Mari', ja_cliente_nio: 'Já cliente Nio',

@@ -24,6 +24,9 @@ if sys.platform == 'win32':
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NPX = 'npx.cmd' if sys.platform == 'win32' else 'npx'
 WABA_FILA = '2949716945407409'  # 02/12/2026: número movido para a WABA "BM - Dharma Telecom Ricardo - Chatwoot Inc" (antes 974428375341104, Apoio Nio)
+# 28/12/2026: a Meta ainda procura os MODELOS do 0150 na WABA antiga ("Apoio Nio"): o nio_fv_a4 aprovado só na nova dava 132001 e
+# passou a ser aceito assim que foi aprovado na antiga. Modelo novo e leitura de nota: sempre aqui.
+WABA_MODELOS = '974428375341104'
 GRAPH = 'https://graph.facebook.com/v21.0'
 RODAPE = 'Revendedor autorizado Nio · Responda SAIR para não receber'
 
@@ -51,6 +54,11 @@ TEMPLATES = [
      'corpo': 'Oi, {{1}}! Quanto você paga hoje na internet de casa? 👀\n'
               'Já tem fibra Nio {{2}}: 600 Mega por R$ 95/mês no cartão (R$ 110 no boleto), com preço fixo até 2030.\n'
               'Toque no botão que eu te mostro em 2 minutos.'},
+    # A4 (28/12, Ricardo: "Pode enviar o A4 e colocar o teste na frente"): dor do preço que sobe; mesmos botões do A2 (teste A2 x A4).
+    {'nome': 'nio_fv_a4', 'codigo': 'A4',
+     'corpo': 'Oi, {{1}}! Sua internet sobe de preço todo ano e continua lenta? 😕\n\n'
+              'A fibra da Nio já chegou {{2}}: 600 Mega por *R$ 95/mês no cartão* (R$ 110 no boleto), com *preço fixo até 2030*.\n\n'
+              'Sem pacote de TV embutido na conta. Mais de 3 milhões de clientes já usam.'},
     {'nome': 'nio_fv_b1', 'codigo': 'B1',
      'corpo': 'Oi, {{1}}! Sua internet fibra ainda não chegou? 📡\n'
               'Boa notícia: a fibra da Nio já chegou {{2}}. De 600 Mega a 1 Giga, a partir de R$ 95/mês no cartão, '
@@ -105,7 +113,7 @@ def sql(q):
 
 
 def main():
-    atuais = {m['name']: m for m in graph('GET', f'/{WABA_FILA}/message_templates?fields=name,status,id,category,'
+    atuais = {m['name']: m for m in graph('GET', f'/{WABA_MODELOS}/message_templates?fields=name,status,id,category,'
                                                  'rejected_reason&limit=100').get('data', [])}
     if '--status' in sys.argv:
         estado = {}
@@ -127,7 +135,7 @@ def main():
         if '--enviar' not in sys.argv:
             print(f"[dry-run] {json.dumps(payload(t), ensure_ascii=False)}")
             continue
-        print(f"{t['nome']}: {graph('POST', f'/{WABA_FILA}/message_templates', payload(t))}")
+        print(f"{t['nome']}: {graph('POST', f'/{WABA_MODELOS}/message_templates', payload(t))}")
 
 
 if __name__ == '__main__':

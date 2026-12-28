@@ -28,6 +28,9 @@ ID_KEY = 'fila_vero_disparo_workflow_id'
 PHONE_FILA = '1124589070738034'
 PHONE_MARI = '1342993658907403'
 WABA_FILA = '2949716945407409'  # 02/12/2026: número movido para a WABA "BM - Dharma Telecom Ricardo - Chatwoot Inc" (antes 974428375341104, Apoio Nio)
+# 28/12/2026: a Meta ainda procura os MODELOS do 0150 na WABA antiga ("Apoio Nio"): o nio_fv_a4 aprovado só na nova dava 132001 e
+# passou a ser aceito assim que foi aprovado na antiga. Modelo novo e leitura de nota: sempre aqui.
+WABA_MODELOS = '974428375341104'
 GRAPH = 'https://graph.facebook.com/v21.0'
 
 MONTAR = r"""
@@ -135,7 +138,7 @@ def build(ids):
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'options': {'timeout': 20000}}, 220, 320, credentials=wa_cred, retryOnFail=True, maxTries=3, waitBetweenTries=5000)
     add('B2b · Graph nota dos templates', 'n8n-nodes-base.httpRequest', 4.2, {
-        'method': 'GET', 'url': f'{GRAPH}/{WABA_FILA}/message_templates?fields=name,status,quality_score&limit=100',
+        'method': 'GET', 'url': f'{GRAPH}/{WABA_MODELOS}/message_templates?fields=name,status,quality_score&limit=100',
         'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth',
         'options': {'timeout': 20000, 'response': {'response': {'neverError': True}}}}, 330, 440, credentials=wa_cred,
         onError='continueRegularOutput', notes='0267: nota dos nio_fv_* — template rebaixado sai do disparo.', notesInFlow=True)
