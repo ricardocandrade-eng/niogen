@@ -140,5 +140,36 @@ confere('empresa: extras não repetem o telefone', !/Outro telefone/.test(C.extr
 confere('WhatsApp com letra não é trocado pelo contato', C.ler('NOME : A Bc\nCPF : 11144477735\nWHATSAPP : 3290000000z\nCONTATO : 32900000004')[0].avisos.some((x) => /letra/.test(x)));
 confere('rótulo "Conta" sozinho continua ignorado', !C.ler('NOME : A Bc\nCPF : 11144477735\nConta: 12345-6')[0].contato);
 
+// 28/12: ficha sem rótulo — nome na 1ª linha, endereço numa frase só e CEP sozinho (antes: "Falta o nome · Falta o CEP · Falta o número")
+const [e] = C.ler('PADARIA INVENTADA LTDA\nCnpj 11.222.333/0001-81 \nCpf 11144477735\nEmail padaria.@exemplo.com\nTel: 51900000001\nPlano 1giga\nEndereco:\nRua Inventada Martins num 1088 no bairro Centro, em Canoas - RS\n90000190');
+confere('sem rótulo: nome, CEP e número', e.nome === 'PADARIA INVENTADA LTDA' && e.cep === '90000190' && e.numero === '1088', e);
+confere('sem rótulo: endereço separado', e.logradouro === 'Rua Inventada Martins' && e.bairro === 'Centro' && e.cidade === 'Canoas' && e.uf === 'RS', e);
+confere('sem rótulo: só o e-mail com ponto antes do @ é aviso; o deduzido vira nota', e.avisos.length === 1 && /ponto fora/.test(e.avisos[0]) && e.notas.some((x) => /CEP, nome, número/.test(x)), [e.avisos, e.notas]);
+
+const [g] = C.ler('Bom dia\nSegue venda nova\nMaria Teste da Silva\n111.444.777-35\n(32) 90000-0001\nmaria@exemplo.com\nAv. Brasil, 250, apto 302, São Mateus, Juiz de Fora - MG, CEP 36000-001\n600 mega\nBoleto');
+confere('nada com rótulo: pessoa inteira', g.nome === 'Maria Teste da Silva' && g.cpf === '11144477735' && g.whatsapp === '32900000001' && g.email === 'maria@exemplo.com' && g.forma === 'boleto' && g.plano_mb === 600 && !g.avisos.length, g);
+confere('nada com rótulo: endereço inteiro', g.logradouro === 'Av. Brasil' && g.numero === '250' && g.complemento === 'apto 302' && g.bairro === 'São Mateus' && g.cidade === 'Juiz de Fora' && g.uf === 'MG' && g.cep === '36000001', g);
+
+const end = (t) => { const x = C.ler('NOME: A Bc\nCPF: 11144477735\nEndereço: ' + t)[0]; return [x.logradouro, x.numero, x.complemento, x.bairro, x.cidade, x.uf].map((v) => v || '').join('|'); };
+for (const [t, q] of [
+  ['Rua 25 de Março, 100', 'Rua 25 de Março|100||||'],
+  ['Rua 25 de Março 100 Centro', 'Rua 25 de Março|100||Centro||'],
+  ['Rua 13', 'Rua 13|||||'],
+  ['Rua 13, 45', 'Rua 13|45||||'],
+  ['Rua das Flores nº 12A casa 2', 'Rua das Flores|12A|casa 2|||'],
+  ['Rua das Flores n° 12 - Centro - Canoas/RS', 'Rua das Flores|12||Centro|Canoas|RS'],
+  ['Rua das Flores, 12 - Canoas - RS', 'Rua das Flores|12|||Canoas|RS'],
+  ['Rua das Flores, s/n, bairro Boa Vista', 'Rua das Flores|S/N||Boa Vista||'],
+  ['Rua das Flores quadra 5 lote 10', 'Rua das Flores quadra 5 lote 10|||||'],
+  ['Rodovia BR 101', 'Rodovia BR 101|||||'],
+  ['Rua Nova', 'Rua Nova|||||'],
+]) confere('endereço: ' + t, end(t) === q, end(t));
+
+confere('rótulo vence a linha solta', C.ler('Loja do Fulano Teste\nNOME : Ana Bc\nCPF : 11144477735')[0].nome === 'Ana Bc');
+confere('depois do endereço, linha solta não vira nome', C.ler('CPF: 11144477735\nRua Nova 10\nBoa Vista')[0].nome === null);
+confere('forma ou saudação não vira nome', C.ler('Boa tarde pessoal\nCPF: 11144477735\nCartão de crédito')[0].nome === null);
+confere('data de nascimento só com números não vira CEP', C.ler('NOME: A Bc\nCPF: 11144477735\n01021990')[0].cep === null);
+confere('número da casa na linha de baixo do endereço', C.ler('NOME: A Bc\nCPF: 11144477735\nRua Nova\n77')[0].numero === '77');
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : '\ntudo certo');
 process.exit(falhas ? 1 : 0);

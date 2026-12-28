@@ -59,7 +59,8 @@
     while (max < Math.min(4, p.length - 1) && !/[\d()]/.test(p[max])) max++;
     for (let n = max; n >= 1; n--) {
       const c = campoDe(rotulo(p.slice(0, n).join(' ')));
-      if (c) return { campo: c, valor: p.slice(n).join(' ').trim() };
+      // "Rua Tal 10" sem dois pontos: "Rua" é parte do endereço, não rótulo
+      if (c) return { campo: c, valor: (c === 'logradouro' && /^rua$/i.test(p[0]) ? p : p.slice(n)).join(' ').trim() };
     }
     if (p.length <= 4) { const c = campoDe(rotulo(l)); if (c) return { campo: c, valor: '' }; }
     return null;
@@ -130,10 +131,123 @@
   }
   const nomeBonito = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
+  // 28/12 (Ricardo: "não reconhece todos os dados"): vendedor que manda sem rótulo — nome na 1ª linha, endereço numa frase só,
+  // CEP sozinho. O rótulo sempre vence; aqui só se preenche o que faltou, e o que foi deduzido vira nota para conferir.
+  const UFS = 'AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO';
+  const VIA = /^(rua|r\.|avenida|av\b|travessa|tv\b|alameda|al\.|estrada|rodovia|praca|beco|servidao|largo|viela)/i;
+  const COMPL = /^(apto?|apartamento|casa|bloco|bl|fundos|sala|loja|sobrado|andar|lote|lt|quadra|qd)\b/i;
+  const CEP_FMT = /(?:\bcep\s*:?\s*)?\b(\d{2}\.?\d{3}-\d{3}|\d{8})(?!\d)/i;
+  const NAO_NOME = /\b(boleto|cartao|debito|credito|pix|plano|giga|mega|manha|tarde|bom dia|boa noite|segue|ficha|venda|vendas|dados|pedido|instalacao|instalar|agendar|agendamento|favor|obrigad[oa]|cliente|cadastro|confirmad[oa]|bairro|cidade|endereco|vencimento|urgente|contrato|internet|fibra)\b/;
+  const pareceData = (d) => /^(0[1-9]|[12]\d|3[01])(0[1-9]|1[0-2])(19[2-9]\d|20[01]\d)$/.test(d);
+
+  function acharCep(txt) {
+    const m = String(txt || '').match(CEP_FMT);
+    if (!m) return null;
+    const d = dig(m[1]);
+    if (/^\d{8}$/.test(m[1]) && !/cep/i.test(m[0]) && pareceData(d)) return null;
+    return { cep: d, resto: (txt.slice(0, m.index) + ' ' + txt.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() };
+  }
+
+  // "Rua Tal num 10 no bairro Centro, em Canoas - RS" → { logradouro, numero, complemento, bairro, cidade, uf } (só o que achar)
+  function lerEndereco(txt) {
+    const t = String(txt || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+    const s = semAcento(t);   // mesmo comprimento do t: as posições valem para os dois
+    const r = {};
+    let m = s.match(/[\s,\-–]+(?:numero|num|n[º°o]?)\s*[.:]?\s*[º°]?\s*(\d{1,6}(?:\s?[a-z])?)(?![\da-z])/i)
+      || s.match(/[\s,\-–]+(s\s?\/\s?n)[º°o]?(?![a-z])/i)
+      || s.match(/\s*,\s*(\d{1,6}[a-z]?)(?![\da-z])(?!\s+de\s)/i);
+    if (!m) {
+      // número sem marca: "Rua Tal 10" ou "Rua Tal 10 Centro"; nunca o do nome da rua ("Rua 13", "Rua 25 de Março", "quadra 5", "BR 101")
+      const re = /\s(\d{1,6}[a-z]?)(?=$|[\s,\-–])(?!\s+de\s)/gi;
+      let x;
+      while ((x = re.exec(s))) {
+        const antes = s.slice(0, x.index).replace(VIA, '').trim();
+        if (!/[a-z]{2}/i.test(antes) || /\b(quadra|qd|lote|lt|bloco|bl|apto?|apartamento|casa|sala|loja|km|br|[a-z]{2}-?)$/i.test(antes)) continue;
+        m = x; break;
+      }
+    }
+    let resto = '';
+    if (m) {
+      r.numero = m[1].replace(/\s/g, '').toUpperCase();
+      r.logradouro = t.slice(0, m.index).replace(/[\s,\-–]+$/, '');
+      resto = t.slice(m.index + m[0].length);
+    } else {
+      const b = s.search(/[\s,\-–]+(no\s+)?bairro\b/i);
+      if (b > 0) { r.logradouro = t.slice(0, b).trim(); resto = t.slice(b); }
+    }
+    const u = resto.match(new RegExp('(?:^|[\\s,/\\-–(]+)(' + UFS + ')[\\s.)]*$')) || resto.match(new RegExp('\\s*[/\\-–,]\\s*(' + UFS + ')[\\s.)]*$', 'i'));
+    if (u) { r.uf = u[1].toUpperCase(); resto = resto.slice(0, u.index); }
+    const partes = resto.replace(/(^|[\s,])(?:no\s+)?bairro\s*:?\s+/i, '$1|B|').replace(/\s+(?:em|na cidade de|cidade(?: de)?)\s+/i, '|,C|')
+      .split(/[,;–]|\s-\s|\/|(?=\|B\|)/).map((p) => p.replace(/^[\s\-|.]+(?=[^BC|])|[\s\-|.]+$/g, '').trim()).filter(Boolean);
+    const soltos = [];
+    for (const p of partes) {
+      const k = p.match(/^\|?([BC])\|\s*(.+)$/);
+      if (k) { const c = k[1] === 'B' ? 'bairro' : 'cidade'; if (!r[c]) r[c] = k[2]; }
+      else if (COMPL.test(semAcento(p))) r.complemento = r.complemento ? r.complemento + ', ' + p : p;
+      else if (/[a-zà-ú]{3}/i.test(p)) soltos.push(p.replace(/^em\s+/i, ''));
+    }
+    // sem rótulo: "…, Centro, Canoas - RS" = bairro e cidade; um só com UF é a cidade, sem UF é o bairro
+    if (!r.cidade && soltos.length && (r.bairro || soltos.length > 1 || r.uf)) r.cidade = soltos.pop();
+    if (!r.bairro && soltos.length) r.bairro = soltos[0];
+    return r;
+  }
+
+  function completar(f, soltas) {
+    const deduzido = [];
+    const por = (c, v, diz) => { if (!v || f[c]) return false; f[c] = v; if (diz) deduzido.push(diz); return true; };
+    let iEnd = f.iEnd === undefined ? Infinity : f.iEnd;
+    const nomes = [];
+    for (const { i, txt } of soltas) {
+      let t = txt;
+      const n = rotulo(t);
+      const em = t.match(/[^\s:<>]+@[^\s<>]+/);
+      if (em) { por('email', em[0], 'e-mail'); continue; }
+      if (/^(no |em )?(boleto( bancario)?|cartao( de credito)?|debito( automatico| em conta)?)$/.test(n)) { por('forma', t); continue; }
+      if (/^\d+([.,]\d+)?\s*(giga|gb|g|mega|mb)s?\b/i.test(t)) { por('plano', t); continue; }
+      if (VIA.test(semAcento(t)) && !f.logradouro) { f.logradouro = t; iEnd = i; deduzido.push('endereço'); continue; }
+      const doc = t.match(/\d{2}\.?\d{3}\.?\d{3}\/\d{4}-?\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|(?<!\d)\d{14}(?!\d)/);
+      if (doc) {
+        por(dig(doc[0]).length === 14 ? 'cnpj' : 'cpf', doc[0], dig(doc[0]).length === 14 ? 'CNPJ' : 'CPF');
+        t = t.replace(doc[0], ' ').replace(/\b(cnpj|cpf)\b\s*:?/i, ' ').replace(/\s+/g, ' ').replace(/^[\s\-–,:]+|[\s\-–,:]+$/g, '');
+        if (!t) continue;
+      }
+      if (/^[\d\s().+\-]+$/.test(t)) {
+        const c = acharCep(t);
+        if (c && !c.resto) { if (por('cep', c.cep, 'CEP')) iEnd = Math.min(iEnd, i); continue; }
+        const d = dig(t);
+        if (d.length === 11 && !f.cpf && !/[()+\s]/.test(t) && cpfValido(d)) { por('cpf', d, 'CPF'); continue; }
+        if (d.length >= 10 && d.length <= 13) { if (!f.whatsapp && !f.contato) por('whatsapp', t, 'WhatsApp'); continue; }
+        if (d.length <= 5 && i === iEnd + 1 && !lerEndereco(f.logradouro).numero) por('numero', t, 'número');
+        continue;
+      }
+      const c = acharCep(t);
+      if (c) { por('cep', c.cep, 'CEP'); iEnd = Math.min(iEnd, i); continue; }
+      const empresa = /\b(ltda|me|mei|eireli|epp|s\/?a)\b\.?$/i.test(t);
+      if (!NAO_NOME.test(n.replace(/\//g, ' ')) && (empresa || !/\d/.test(t)) && /^[^:?!]{5,80}$/.test(t) && /[a-zà-ú]{2,}\S*\s+\S*[a-zà-ú]/i.test(t)) nomes.push({ i, t });
+    }
+    // nome: a primeira linha solta antes do endereço (depois dele, linha solta costuma ser bairro ou cidade)
+    const nm = nomes.find((x) => x.i < iEnd);
+    if (nm) por('nome', nm.t, 'nome');
+
+    if (f.logradouro) {
+      const c = acharCep(f.logradouro);
+      if (c) { por('cep', c.cep); f.logradouro = c.resto.replace(/[\s,\-–]+$/, ''); }
+      if (!f.numero) {
+        const e = lerEndereco(f.logradouro);
+        if (e.logradouro) f.logradouro = e.logradouro;
+        por('numero', e.numero, 'número');
+        for (const k of ['complemento', 'bairro', 'cidade', 'uf']) por(k, e[k]);
+      }
+    }
+    delete f.iEnd;
+    f.deduzido = deduzido;
+  }
+
   // Um bloco de texto → uma ficha
   function lerBloco(bloco) {
     const linhas = bloco.split(/\r?\n/);
     const f = { bruto: bloco.trim() };
+    const soltas = [];   // linhas sem rótulo nenhum
     let ultimo = null;
     for (let i = 0; i < linhas.length; i++) {
       const lido = lerLinha(linhas[i]);
@@ -148,18 +262,23 @@
           if (!valor || (temCaixas(valor) && temCaixas(prox))) { valor = valor ? `${valor} ${prox}` : prox; i = j; j++; continue; }
           break;
         }
-        if (campo !== 'ignorar' && valor && !(campo in f)) f[campo] = valor;
+        if (campo !== 'ignorar' && valor && !(campo in f)) { f[campo] = valor; if (campo === 'logradouro') f.iEnd = i; }
         ultimo = campo;
       } else if (ultimo && /^\(/.test(linhas[i].trim()) && f[ultimo] && temCaixas(f[ultimo])) {
         f[ultimo] += ' ' + linhas[i].trim();
+      } else {
+        const txt = linhas[i].replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+        if (txt) soltas.push({ i, txt });
       }
     }
+    completar(f, soltas);
     return montarFicha(f);
   }
 
   function montarFicha(f) {
     const avisos = [];   // vermelho: precisa corrigir antes de enviar
     const notas = [];    // cinza: conferir
+    if (f.deduzido && f.deduzido.length) notas.push(`Lido sem rótulo, conferir: ${f.deduzido.join(', ')}`);
     const docs = [f.cpf, f.cnpj, f.doc].filter(Boolean).map(dig);
     let cpf = docs.find((d) => d.length === 11) || '';
     let cnpj = docs.find((d) => d.length === 14) || '';
@@ -186,6 +305,7 @@
 
     const email = String(f.email || '').trim().toLowerCase().replace(/\s+/g, '');
     if (email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) avisos.push(`E-mail estranho ("${email}")`);
+    else if (/^\.|\.@|\.\./.test(email)) avisos.push(`E-mail com ponto fora do lugar ("${email}")`);
 
     const cep = dig(f.cep);
     if (!cep) avisos.push('Falta o CEP');
