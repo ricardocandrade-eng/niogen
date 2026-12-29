@@ -35,10 +35,10 @@
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=281226-partes"></script>
 <script src="assets/sidebar.js?v=161226-agenciaviso"></script>
 <script src="assets/conversa.js?v=161226-cnpj"></script>
-<script src="assets/ficha.js?v=171226-sa2"></script>
+<script src="assets/ficha.js?v=281226-partes"></script>
 <style>
   /* 24/11/2026 (Ricardo: "seletor de quinzena com setas laterais", "pegada mais de conciliação financeira", "cards no topo com gráficos").
      Cores das séries = as do Placar (previsto azul, pago verde), validadas no fundo #161A21 (dataviz validate_palette: todas PASS). */
@@ -768,9 +768,9 @@
 
   // ---------- parceiros PAP (0550): o que veio no extrato e pode ser pago a eles ----------
   // A situação de cada lançamento vem do banco (v_parceiro_extrato); aqui só se agrupa por parceiro e por venda.
-  const PAP_SIT = { a_liberar: ['Veio no extrato', 'warn'], liberado: ['Liberado', 'ok'], pago: ['Pago', 'dim'], nao_veio: ['Não veio neste extrato', 'dim'],
+  const PAP_SIT = { na_instalacao: ['Paga na instalação', 'ok'], a_liberar: ['Veio no extrato', 'warn'], liberado: ['Liberado', 'ok'], pago: ['Pago', 'dim'], nao_veio: ['Não veio neste extrato', 'dim'],
     estornada: ['A Nio estornou', 'bad'], cancelada_na_nio: ['Cancelada na Nio', 'bad'], saiu_do_extrato: ['Liberada, mas saiu do extrato', 'bad'] };
-  const PAP_ORDEM = ['saiu_do_extrato', 'cancelada_na_nio', 'estornada', 'a_liberar', 'liberado', 'nao_veio', 'pago'];
+  const PAP_ORDEM = ['saiu_do_extrato', 'cancelada_na_nio', 'estornada', 'a_liberar', 'liberado', 'na_instalacao', 'nao_veio', 'pago'];
   let papSel = [];   // um item por parceiro no período
   function renderPap() {
     const el = document.getElementById('pap');
@@ -782,10 +782,15 @@
     el.hidden = !doPer.length;
     if (!doPer.length) { el.innerHTML = ''; papSel = []; return; }
     const porParc = new Map();
+    // 0563: a 1ª parte (paga na instalação) não passa por aqui: vira uma nota na linha e não entra no valor a liberar
+    const comResto = new Set(doPer.filter((x) => x.tipo !== 'comissao_instalacao').map((x) => x.venda_id));
     doPer.forEach((x) => {
       if (!porParc.has(x.parceiro_id)) porParc.set(x.parceiro_id, { id: x.parceiro_id, nome: x.parceiro_nome, vendas: new Map() });
       const vs = porParc.get(x.parceiro_id).vendas;
       const v = vs.get(x.venda_id) || { id: x.venda_id, lead: x.lead_numero, nome: x.cliente_nome, inst: x.instalado_em, valor: 0, sit: x.situacao, lib: x.liberado_em };
+      if (x.tipo === 'comissao_instalacao') v.p1 = x;
+      if (x.tipo === 'comissao_instalacao' && comResto.has(x.venda_id)) { v.semSit = !vs.has(x.venda_id); vs.set(x.venda_id, v); return; }
+      if (v.semSit) { v.sit = x.situacao; v.semSit = false; }
       v.valor += Number(x.valor);
       if (PAP_ORDEM.indexOf(x.situacao) < PAP_ORDEM.indexOf(v.sit)) v.sit = x.situacao;   // manda a situação que pede mais atenção
       v.lib = v.lib || x.liberado_em;
@@ -802,7 +807,7 @@
         const [txt, cls] = PAP_SIT[v.sit] || [v.sit, 'dim'];
         const marca = v.sit === 'a_liberar' && souAdmin;
         const desfaz = souAdmin && v.lib && v.sit !== 'pago' ? `<button type="button" class="btn btn-ghost btn-sm" data-pap-desfazer="${esc(v.id)}">Desfazer</button>` : '';
-        return `<div class="cq-pap-l"><label>${marca ? `<input type="checkbox" data-pap="${i}" value="${esc(v.id)}" checked>` : ''}<span><b>${esc(v.nome || '—')}</b> <small>${v.lead ? `L-${esc(v.lead)} · ` : ''}instalada ${esc(v.inst ? NG.fmtDiaISO(NG.diaSP(v.inst)).slice(0, 5) : '—')}</small></span></label>
+        return `<div class="cq-pap-l"><label>${marca ? `<input type="checkbox" data-pap="${i}" value="${esc(v.id)}" checked>` : ''}<span><b>${esc(v.nome || '—')}</b> <small>${v.lead ? `L-${esc(v.lead)} · ` : ''}instalada ${esc(v.inst ? NG.fmtDiaISO(NG.diaSP(v.inst)).slice(0, 5) : '—')}${v.p1 ? ` · 1ª parte ${esc(NG.fmtMoeda(v.p1.valor))} ${v.p1.status === 'pago' ? 'já paga' : 'em Pagamentos'}` : ''}</small></span></label>
           <span class="chip ${cls}">${esc(txt)}${v.sit === 'liberado' ? ` ${esc(NG.fmtDiaISO(NG.diaSP(v.lib)).slice(0, 5))}` : ''}</span>${desfaz}<span class="v">${esc(NG.fmtMoeda(v.valor))}</span></div>`;
       }).join('');
       return `<div class="cq-ped"><div class="cq-ped-cab"><h3>Parceiro PAP · ${esc(p.nome)}</h3><small>${esc(resumo)}</small></div>

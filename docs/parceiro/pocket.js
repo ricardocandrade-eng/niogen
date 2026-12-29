@@ -122,7 +122,7 @@
     fone: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 13a8 8 0 0 1 16 0v4a2 2 0 0 1-2 2h-1v-6h3M4 13v4a2 2 0 0 0 2 2h1v-6H4"/></svg>',
     casa: '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H3z"/><path d="M10 20v-5h4v5"/></svg>',
   };
-  function blocoNio() {
+  function blocoNio(prog) {
     const vant = [
       ['cadeado', 'Preço fixo até janeiro de 2030', 'Sem reajuste todo ano. É o argumento que mais fecha venda.'],
       ['fibra', '100% fibra óptica', 'A fibra chega até dentro da casa do cliente.'],
@@ -147,7 +147,7 @@
         <ol class="passos-nio">
           <li><span><b>Você indica.</b> Manda pelo app o nome, o endereço e o WhatsApp do cliente.</span></li>
           <li><span><b>A gente liga para o cliente,</b> faz o pedido na Nio e agenda a instalação.</span></li>
-          <li><span><b>Instalou, você recebe no pagamento da quinzena,</b> sempre numa sexta, direto no seu Pix.</span></li></ol>
+          ${prog && prog.parte_na_instalacao ? '<li><span><b>Instalou, você já recebe uma parte</b> na sexta seguinte. O restante sai quando a Nio paga. Tudo direto no seu Pix.</span></li>' : '<li><span><b>Instalou, você recebe no pagamento da quinzena,</b> sempre numa sexta, direto no seu Pix.</span></li>'}</ol>
         <p class="sub">Depois que o cadastro for aprovado, o app mostra quanto você ganha em cada plano.</p></div>`;
   }
 
@@ -155,7 +155,7 @@
   async function carregarPrograma() { try { return (await rpc('parceiro_programa')) || { incentivos: false }; } catch (e) { return { incentivos: false }; } }
   function comoGanha(prog, noApp) {
     const inc = prog && prog.incentivos === true;
-    const itens = [`<div class="ganha-item"><b>Comissão por cliente instalado</b><p>Um valor fixo por plano, pago quando a instalação é confirmada. ${noApp ? 'Veja os valores em "Quanto você ganha por plano", aqui embaixo.' : 'Os valores de cada plano aparecem no app assim que o seu cadastro for aprovado.'}</p></div>`];
+    const itens = [`<div class="ganha-item"><b>Comissão por cliente instalado</b><p>Um valor fixo por plano${prog && prog.parte_na_instalacao ? ': uma parte na sexta seguinte à instalação confirmada, o restante quando a Nio paga' : ', pago quando a instalação é confirmada'}. ${noApp ? 'Veja os valores em "Quanto você ganha por plano", aqui embaixo.' : 'Os valores de cada plano aparecem no app assim que o seu cadastro for aprovado.'}</p></div>`];
     if (inc && (prog.degraus || []).length) {
       itens.push(`<div class="ganha-item"><b>Ajuda de custo por pontos no mês</b><p>Cada R$ 1 de plano instalado vale 1 ponto. Quanto mais pontos no mês, maior a ajuda (vale o maior degrau):</p>
         <div class="degraus-lista">${prog.degraus.map((d) => `<div><span>${esc(d.nome || 'Degrau')}</span><span>${numero(d.pontos)} pontos</span><b>${moeda(d.premio)}</b></div>`).join('')}</div></div>`);
@@ -177,7 +177,7 @@
     termo = t;
     const md = termo && termo.texto && window.NGMarkdown ? window.NGMarkdown.render(termo.texto).html : esc((termo && termo.texto) || '');
     render(`${voltar('Seja parceiro', 'entrar')}
-      ${blocoNio()}
+      ${blocoNio(prog)}
       ${comoGanha(prog, false)}
       <h2 id="cadastro" style="margin-top:8px">Faça o seu cadastro</h2>
       <form id="f-seja" class="lista" novalidate style="gap:14px">
@@ -275,10 +275,10 @@
     const receber = pr
       ? `<div class="cartao heroi"><div class="rot">${esc(diaSemana(pr.recebe_em))}, ${ddmm(pr.recebe_em)} você recebe</div>
           <div class="grande">${moeda(pr.valor)}</div>
-          <div style="font-size:14px;color:var(--suave)">${numero(pr.vendas)} ${Number(pr.vendas) === 1 ? 'venda instalada' : 'vendas instaladas'}${pr.instalacoes_de ? ` de ${ddmm(pr.instalacoes_de)} a ${ddmm(pr.instalacoes_ate)}` : ''}</div></div>`
+          <div style="font-size:14px;color:var(--suave)">${numero(pr.vendas)} ${Number(pr.vendas) === 1 ? 'venda instalada' : 'vendas instaladas'}${pr.tem_parte ? ' · inclui 1ª parte' : ''}${pr.instalacoes_de ? ` de ${ddmm(pr.instalacoes_de)} a ${ddmm(pr.instalacoes_ate)}` : ''}</div></div>`
       : Number(RES.a_confirmar && RES.a_confirmar.valor) > 0
         ? `<div class="cartao heroi"><div class="rot">Você vai receber</div><div class="grande">${moeda(RES.a_confirmar.valor)}</div><div class="sub">Data a confirmar. A gente avisa a sexta.</div></div>`
-        : `<div class="cartao heroi"><div class="rot">Você recebe a cada 15 dias</div><div style="font-size:16px">Quando a sua venda for instalada, o valor e a sexta do pagamento aparecem aqui.</div></div>`;
+        : `<div class="cartao heroi"><div class="rot">${Number(RES.parte_instalacao) > 0 ? 'Você recebe em duas partes' : 'Você recebe a cada 15 dias'}</div><div style="font-size:16px">Quando a sua venda for instalada, o valor e a sexta do pagamento aparecem aqui.</div></div>`;
     const mesAtual = hojeSP().slice(0, 7);
     const inc = RES.incentivos === true;   // 0319: desligado (ou ainda sem a chave) = só comissão
     const garantia = inc && pts && pts.garantia_ate && String(pts.garantia_ate).slice(0, 7) >= mesAtual
@@ -772,7 +772,7 @@
     const montar = () => {
       $tela.innerHTML = html();
       const sel = lista.find((p) => String(p.plano_id) === String(envio.plano) && (p.formas || []).includes(envio.forma));
-      document.getElementById('p-ganha').innerHTML = sel && sel.comissao != null ? faixa('verde', `Você ganha ${moeda(sel.comissao)} nesta venda`, 'Quando a instalação for feita. Recebe no pagamento da quinzena, numa sexta.') : '';
+      document.getElementById('p-ganha').innerHTML = sel && sel.comissao != null ? faixa('verde', `Você ganha ${moeda(sel.comissao)} nesta venda`, textoRecebe(sel.comissao)) : '';
       document.getElementById('p-enviar').disabled = !sel || envio.enviando;
       $tela.querySelectorAll('input[name=forma]').forEach((i) => i.addEventListener('change', () => { envio.forma = i.value; guardar(); montar(); }));
       $tela.querySelectorAll('input[name=plano]').forEach((i) => i.addEventListener('change', () => { envio.plano = i.value; guardar(); montar(); }));
@@ -812,10 +812,18 @@
     montar();
   }
 
+  // 0563: quando o dinheiro da venda cai, na regra vigente (RES não existe no link de formulário, que não mostra valor)
+  function textoRecebe(comissao) {
+    const parte = Math.min(Number((RES || {}).parte_instalacao) || 0, Number(comissao) || 0);
+    if (!parte) return 'Quando a instalação for feita. Recebe no pagamento da quinzena, numa sexta.';
+    const resto = Number(comissao) - parte;
+    return `Instalou: ${moeda(parte)} na sexta seguinte.${resto > 0 ? ` Mais ${moeda(resto)} quando a Nio pagar.` : ''}`;
+  }
+
   function telaEnviada() {
     const r = envio.ok || {};
     render(`<div style="padding-top:32px" class="lista">${faixa('verde', 'Enviada.', r.mensagem ? r.mensagem.replace(/^Enviada\.\s*/, '') : 'A gente liga para o cliente.')}
-      ${r.comissao != null ? `<div class="cartao"><div class="rot">Esta venda vale</div><div class="grande">${moeda(r.comissao)}</div><div class="sub">Quando instalar. Acompanhe em Minhas vendas.</div></div>` : ''}</div>
+      ${r.comissao != null ? `<div class="cartao"><div class="rot">Esta venda vale</div><div class="grande">${moeda(r.comissao)}</div><div class="sub">${esc(textoRecebe(r.comissao))} Acompanhe em Minhas vendas.</div></div>` : ''}</div>
       <div class="acoes"><button type="button" class="bt" id="n-outra">${ICO.mais}Enviar outra venda</button>${FORM ? '' : '<a class="bt sec" href="#vendas">Ver minhas vendas</a>'}</div>`, 'inicio');
     document.getElementById('n-outra').addEventListener('click', () => { limparEnvio(); telaEnviar(); });
     if (!FORM) $tela.querySelector('a[href="#vendas"]').addEventListener('click', () => limparEnvio());
@@ -883,17 +891,21 @@
     (PAGS || []).forEach((g) => { if (g.tipo === 'largada') return; const k = g.vence_em || 'confirmar'; (porDia[k] = porDia[k] || []).push(g); });
     const soma = (l) => l.reduce((s, g) => s + Number(g.valor || 0), 0);
     const cal = (RES.calendario || []).filter((c) => c.recebe_em >= hoje);
+    // 0563: a 1ª parte cai numa sexta que pode não ser de fechamento de quinzena: entra como dia próprio
+    Object.keys(porDia).filter((k) => k !== 'confirmar' && k >= hoje && !cal.some((c) => c.recebe_em === k) && porDia[k].some((g) => g.status === 'previsto'))
+      .forEach((k) => cal.push({ recebe_em: k }));
+    cal.sort((a, b) => (a.recebe_em < b.recebe_em ? -1 : 1));
     const prox = cal.map((c) => {
       const l = (porDia[c.recebe_em] || []).filter((g) => g.status === 'previsto');
       return `<div class="cartao pequeno"><div class="linha"><b>${esc(diaSemana(c.recebe_em))}, ${ddmm(c.recebe_em)}</b><span class="num" style="font-size:18px;color:${l.length ? 'var(--verde)' : 'var(--mudo)'}">${l.length ? moeda(soma(l)) : '—'}</span></div>
-        <div class="sub">Instaladas de ${ddmm(c.de)} a ${ddmm(c.ate)}${c.confirmado ? '' : ' · data prevista'}</div></div>`;
+        <div class="sub">${c.de ? `Instaladas de ${ddmm(c.de)} a ${ddmm(c.ate)}${c.confirmado ? '' : ' · data prevista'}` : `1ª parte de ${numero(l.length)} ${l.length === 1 ? 'venda' : 'vendas'}`}</div></div>`;
     }).join('');
     const aConf = (porDia.confirmar || []).filter((g) => g.status === 'previsto');
     const pagos = Object.entries(porDia).filter(([k, l]) => k !== 'confirmar' && l.some((g) => g.status === 'pago')).sort((a, b) => (a[0] < b[0] ? 1 : -1));
-    const ext = (PAGS || []).slice(0, 60).map((g) => `<div class="d-l"><span>${esc(g.tipo_texto)}${g.venda_primeiro_nome ? ` · ${esc(g.venda_primeiro_nome)}` : ''}<br><small>${g.status === 'pago' ? `pago ${ddmm(g.pago_em || g.vence_em)}` : g.vence_em ? `sexta ${ddmm(g.vence_em)}` : 'data a confirmar'}</small></span>
+    const ext = (PAGS || []).slice(0, 60).map((g) => `<div class="d-l"><span>${esc(g.tipo_texto)}${g.venda_primeiro_nome ? ` · ${esc(g.venda_primeiro_nome)}` : ''}<br><small>${g.status === 'pago' ? `pago ${ddmm(g.pago_em || g.vence_em)}` : g.vence_em ? `${esc(diaSemana(g.vence_em).toLowerCase())} ${ddmm(g.vence_em)}` : 'data a confirmar'}</small></span>
         <b class="${Number(g.valor) < 0 ? 'neg' : ''}">${moeda(g.valor)}${g.tem_comprovante && g.comprovante_path ? `<br><button type="button" class="link-bt" data-comp="${esc(g.comprovante_path)}">Comprovante</button>` : ''}</b></div>`).join('');
     if (!VENDAS) { try { await carregarVendas(); } catch (e) { VENDAS = []; } }
-    render(`<h1>Pagamentos</h1><p class="sub">O pagamento é a cada 15 dias, sempre numa sexta: na sexta seguinte ao dia em que a Nio paga as instalações da quinzena.</p>
+    render(`<h1>Pagamentos</h1><p class="sub">${Number(RES.parte_instalacao) > 0 ? `Cada venda instalada paga ${moeda(RES.parte_instalacao)} na sexta seguinte à confirmação. O restante sai na sexta depois que a Nio paga a quinzena.` : 'O pagamento é a cada 15 dias, sempre numa sexta: na sexta seguinte ao dia em que a Nio paga as instalações da quinzena.'}</p>
       ${cartaoGanhos(false)}
       <div class="lista"><div class="rot">Próximas sextas</div>${prox || '<div class="vazio">O calendário das próximas sextas ainda não saiu.</div>'}
         ${aConf.length ? `<div class="cartao pequeno"><div class="linha"><b>Data a confirmar</b><span class="num" style="font-size:18px">${moeda(soma(aConf))}</span></div><div class="sub">A gente avisa a sexta assim que a Nio divulgar o ciclo.</div></div>` : ''}</div>

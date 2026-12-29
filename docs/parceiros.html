@@ -26,10 +26,10 @@
 <link rel="stylesheet" href="assets/app.css?v=101226-1308">
 <script src="config.js?v=111126-12"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=141226-convag"></script>
+<script src="assets/semnome.js?v=141226"></script><script src="assets/app.js?v=281226-partes"></script>
 <script src="assets/sidebar.js?v=161226-agenciaviso"></script>
 <script src="assets/conversa.js?v=161226-cnpj"></script>
-<script src="assets/ficha.js?v=171226-sa2"></script>
+<script src="assets/ficha.js?v=281226-partes"></script>
 </head>
 <body>
 <div class="app">
@@ -198,7 +198,7 @@
     const noMes = vs.filter((v) => NG.diaSP(v.criado_em).slice(0, 7) === mes.slice(0, 7)).length;
     const emConf = vs.filter((v) => v.conferencia_status === 'pendente');
     const atrasadas = emConf.filter((v) => v.conferencia_prazo_ate && new Date(v.conferencia_prazo_ate) < new Date());
-    const semComissao = vs.filter((v) => CONFIRMADA(v) && !PAG.some((g) => g.venda_id === v.id && g.tipo === 'comissao') && !(comissaoDe(p.id, v.plano_id) > 0));
+    const semComissao = vs.filter((v) => CONFIRMADA(v) && !PAG.some((g) => g.venda_id === v.id && (g.tipo === 'comissao' || g.tipo === 'comissao_instalacao')) && !(comissaoDe(p.id, v.plano_id) > 0));
     return { vs, noMes, emConf, atrasadas, semComissao };
   }
   function proximo(p) {

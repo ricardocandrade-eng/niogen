@@ -390,7 +390,7 @@
       parc = {
         max: (rcfg.data || {}).conferencia_max_tentativas || 3,
         comissaoValor: valor,
-        temPagamentoComissao: (rpag.data || []).some((x) => x.tipo === 'comissao'),
+        temPagamentoComissao: (rpag.data || []).some((x) => x.tipo === 'comissao' || x.tipo === 'comissao_instalacao'),
       };
     }
     const abertura = [...(re.data || [])].reverse().find((e) => e.tipo === 'conferencia' && (e.detalhe || {}).para === 'pendente');
